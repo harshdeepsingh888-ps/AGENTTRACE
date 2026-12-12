@@ -9,7 +9,12 @@ import { generateApiKey } from "../src/modules/auth/api-keys";
 import { createApiKeysRepository, type ApiKeysRepository } from "../src/modules/auth/api-keys.repo";
 import { validateSpanBatch } from "../src/modules/tracing/span-validation";
 import { decodeCursor } from "../src/modules/tracing/cursor";
-import { createTracingRepository, type TracingRepository } from "../src/modules/tracing/tracing.repo";
+import {
+  createTracingRepository,
+  lockTraces,
+  TRACE_LOCK_NAMESPACE,
+  type TracingRepository,
+} from "../src/modules/tracing/tracing.repo";
 import { getTraceDetail, listTraces } from "../src/modules/tracing/tracing.service";
 import type { IngestSpan, ProjectId, TraceId } from "../src/modules/tracing/types";
 
@@ -267,6 +272,83 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       error_count: 1,
     });
     assert.deepEqual(await statusOf([llm]), { status: "ok", root_span_id: null, error_count: 0 });
+  });
+
+  test("trace locks are taken in lock-key order, not trace-id order", async () => {
+    const projectId = await newProject();
+
+    async function lockKey(traceId: TraceId): Promise<number> {
+      const result = await pool.query<{ key: number }>(
+        `SELECT hashtext($1::text || '/' || $2) AS key`,
+        [projectId, traceId],
+      );
+      return Number(result.rows[0]?.key);
+    }
+
+    // Two traces whose ids sort the opposite way round from their lock
+    // keys, so locking in id order and in key order differ.
+    let firstId: TraceId;
+    let secondId: TraceId;
+    for (;;) {
+      [firstId, secondId] = [newTraceId(), newTraceId()].sort() as [TraceId, TraceId];
+      if ((await lockKey(firstId)) > (await lockKey(secondId))) {
+        break;
+      }
+    }
+    const highKeyTrace = firstId;
+    const lowKeyTrace = secondId;
+
+    // pg_locks shows the int4 key as an unsigned oid.
+    const highKey = await lockKey(highKeyTrace);
+    const highOid = highKey < 0 ? highKey + 2 ** 32 : highKey;
+    const label = (lock: { key: string }) => (Number(lock.key) === highOid ? "high" : "low");
+
+    /**
+     * Holds one trace's lock in another transaction, lets lockTraces block
+     * on it, and reports which of the two keys it had taken by then and
+     * which it was waiting for.
+     */
+    async function lockWhileHeld(heldTrace: TraceId) {
+      const holder = await pool.connect();
+      const locker = await pool.connect();
+      try {
+        await holder.query("BEGIN");
+        await lockTraces(holder, projectId, [heldTrace]);
+        const pidResult = await locker.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+        await locker.query("BEGIN");
+        // Ids in sorted order, as ingestSpans would pass them.
+        const locking = lockTraces(locker, projectId, [firstId, secondId]);
+        locking.catch(() => {});
+
+        const deadline = Date.now() + 5_000;
+        for (;;) {
+          const locks = await pool.query<{ key: string; granted: boolean }>(
+            `SELECT objid::bigint AS key, granted FROM pg_locks
+              WHERE locktype = 'advisory' AND pid = $1 AND classid = $2 AND objsubid = 2`,
+            [pidResult.rows[0]?.pid, TRACE_LOCK_NAMESPACE],
+          );
+          const taken = locks.rows.filter((lock) => lock.granted).map(label);
+          const waitingFor = locks.rows.filter((lock) => !lock.granted).map(label);
+          if (waitingFor.length > 0) {
+            await holder.query("ROLLBACK");
+            await locking;
+            await locker.query("ROLLBACK");
+            return { taken, waitingFor };
+          }
+          assert.ok(Date.now() < deadline, "lockTraces never blocked");
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+      } finally {
+        // Destroying the connections ends their sessions, which releases
+        // any lock a failed assertion left behind.
+        holder.release(true);
+        locker.release(true);
+      }
+    }
+
+    // The low key comes first, although its trace id sorts second.
+    assert.deepEqual(await lockWhileHeld(highKeyTrace), { taken: ["low"], waitingFor: ["high"] });
+    assert.deepEqual(await lockWhileHeld(lowKeyTrace), { taken: [], waitingFor: ["low"] });
   });
 
   test("concurrent batches for one trace are all counted", async () => {

@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
 import type { JsonObject, JsonValue } from "../../shared/json";
 import type {
@@ -41,7 +41,7 @@ export interface TracingRepository {
  * per-trace ingest locks. The two-int4 key space is separate from the
  * single-bigint one the migration runner locks in, so they cannot collide.
  */
-const TRACE_LOCK_NAMESPACE = 41_022;
+export const TRACE_LOCK_NAMESPACE = 41_022;
 
 /**
  * Serializes concurrent ingests of the same trace for the rest of the
@@ -49,13 +49,33 @@ const TRACE_LOCK_NAMESPACE = 41_022;
  * could each recompute the summary without seeing the other's uncommitted
  * spans, and the last commit would leave an undercount.
  *
- * Locks are taken in the order of `sortedTraceIds` (unnest preserves array
- * order), so two batches touching the same traces cannot deadlock. A hash
- * collision only serializes two unrelated traces, which is harmless.
+ * Locks are taken in ascending lock-key order, so two batches touching
+ * overlapping traces queue on the same key first and cannot deadlock.
+ * Sorting by the key, not the trace id, keeps that true when two trace
+ * ids hash to the same key: the collision then only serializes two
+ * unrelated traces, and taking one key twice in a transaction is allowed.
+ *
+ * The ORDER BY decides the order the locks are taken in because Postgres
+ * evaluates volatile functions in the select list after sorting (in
+ * EXPLAIN VERBOSE the lock call sits above the Sort). The integration suite
+ * checks the order through pg_locks.
  */
 const LOCK_TRACES_SQL = `
-  SELECT pg_advisory_xact_lock($1::int4, hashtext($2::text || '/' || trace_id))
-  FROM unnest($3::text[]) AS trace_id`;
+  SELECT pg_advisory_xact_lock($1::int4, k.lock_key)
+  FROM (
+    SELECT hashtext($2::text || '/' || trace_id) AS lock_key
+    FROM unnest($3::text[]) AS trace_id
+  ) AS k
+  ORDER BY k.lock_key`;
+
+/** Takes the per-trace ingest locks; exported so tests can check their order. */
+export async function lockTraces(
+  client: Pick<PoolClient, "query">,
+  projectId: ProjectId,
+  traceIds: readonly TraceId[],
+): Promise<void> {
+  await client.query(LOCK_TRACES_SQL, [TRACE_LOCK_NAMESPACE, projectId, traceIds]);
+}
 
 /**
  * All spans arrive as one JSONB array parameter, which keeps a 1000-span
@@ -307,13 +327,13 @@ export function createTracingRepository(pool: Pool): TracingRepository {
      * touched trace summary is written, or nothing is.
      */
     async ingestSpans(projectId, spans) {
-      const traceIds: TraceId[] = [...new Set(spans.map((span) => span.traceId))].sort();
+      const traceIds: TraceId[] = [...new Set(spans.map((span) => span.traceId))];
       const client = await pool.connect();
       let brokenConnection: Error | undefined;
 
       try {
         await client.query("BEGIN");
-        await client.query(LOCK_TRACES_SQL, [TRACE_LOCK_NAMESPACE, projectId, traceIds]);
+        await lockTraces(client, projectId, traceIds);
         const inserted = await client.query<{ trace_id: TraceId }>(INSERT_SPANS_SQL, [
           projectId,
           JSON.stringify(spans),
@@ -321,7 +341,7 @@ export function createTracingRepository(pool: Pool): TracingRepository {
 
         // Only traces that gained spans need a new summary; a pure retry
         // leaves summaries, including updated_at, untouched.
-        const changedTraceIds = [...new Set(inserted.rows.map((row) => row.trace_id))].sort();
+        const changedTraceIds = [...new Set(inserted.rows.map((row) => row.trace_id))];
         if (changedTraceIds.length > 0) {
           await client.query(UPSERT_TRACE_SUMMARIES_SQL, [projectId, changedTraceIds]);
         }
