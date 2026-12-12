@@ -95,6 +95,34 @@ async function onlyLlmSpan(sent: () => Promise<ExportedSpan[]>): Promise<Exporte
   return spans[0] as ExportedSpan;
 }
 
+interface ExpectedLlmSpan {
+  status?: "ok" | "error";
+  provider: "openai" | "anthropic";
+  model: string;
+  inputTokens: number | undefined;
+  outputTokens: number | undefined;
+  output: unknown;
+  /** The stream was abandoned: agenttrace.stream.incomplete is set. */
+  incomplete?: boolean;
+}
+
+/** Checks all of a span's status, provider, model, tokens and output. */
+function assertLlmSpan(span: ExportedSpan, expected: ExpectedLlmSpan): void {
+  assert.equal(span.kind, "llm");
+  assert.equal(span.status, expected.status ?? "ok");
+  assert.equal(span.provider, expected.provider);
+  assert.equal(span.model, expected.model);
+  assert.equal(span.inputTokens, expected.inputTokens);
+  assert.equal(span.outputTokens, expected.outputTokens);
+  assert.deepEqual(span.output, expected.output);
+  assert.equal(span.attributes?.[STREAM_INCOMPLETE_ATTRIBUTE], expected.incomplete === true ? true : undefined);
+}
+
+/** What the caller got, as it would be serialized: `undefined` fields dropped. */
+function asJson(value: unknown): unknown {
+  return JSON.parse(JSON.stringify(value)) as unknown;
+}
+
 async function readAll<T>(iterable: AsyncIterable<T>): Promise<T[]> {
   const items: T[] = [];
   for await (const item of iterable) {
@@ -159,15 +187,23 @@ const STREAM_REQUEST = {
   stream_options: { include_usage: true },
 };
 
+const COMPLETION_SPAN: ExpectedLlmSpan = {
+  provider: "openai",
+  model: GPT_VERSION,
+  inputTokens: 11,
+  outputTokens: 5,
+  output: { role: "assistant", content: "Hello from the API!", refusal: null },
+};
+
 function assertStreamedChatSpan(span: ExportedSpan): void {
-  assert.equal(span.status, "ok");
   assert.equal(span.name, `chat ${GPT}`);
-  assert.equal(span.provider, "openai");
-  assert.equal(span.model, GPT_VERSION);
-  assert.deepEqual(span.output, { role: "assistant", content: "Hello there" });
-  assert.equal(span.inputTokens, 9);
-  assert.equal(span.outputTokens, 2);
-  assert.equal(span.attributes?.[STREAM_INCOMPLETE_ATTRIBUTE], undefined);
+  assertLlmSpan(span, {
+    provider: "openai",
+    model: GPT_VERSION,
+    inputTokens: 9,
+    outputTokens: 2,
+    output: { role: "assistant", content: "Hello there" },
+  });
 }
 
 const RESPONSES_MODEL = "gpt-4.1-mini";
@@ -219,6 +255,14 @@ const RESPONSE_EVENTS: SseEvent[] = [
 ].map(([type, fields], sequence) => responseEvent(type as string, fields as Record<string, unknown>, sequence));
 const FIRST_DELTA = RESPONSE_EVENTS.findIndex((event) => event.event === "response.output_text.delta");
 
+const RESPONSE_SPAN: ExpectedLlmSpan = {
+  provider: "openai",
+  model: RESPONSE.model,
+  inputTokens: 20,
+  outputTokens: 6,
+  output: RESPONSE.output,
+};
+
 // --- Anthropic fixtures ------------------------------------------------------
 
 const CLAUDE = "claude-sonnet-4-5";
@@ -261,14 +305,23 @@ const MESSAGE_EVENTS: SseEvent[] = [
 
 const CLAUDE_REQUEST = { model: CLAUDE, max_tokens: 256, messages: [{ role: "user" as const, content: "Hi" }] };
 
+const MESSAGE_SPAN: ExpectedLlmSpan = {
+  provider: "anthropic",
+  model: CLAUDE_VERSION,
+  inputTokens: 14,
+  outputTokens: 6,
+  output: { role: "assistant", content: MESSAGE.content },
+};
+
 function assertStreamedClaudeSpan(span: ExportedSpan): void {
-  assert.equal(span.status, "ok");
   assert.equal(span.name, `chat ${CLAUDE}`);
-  assert.equal(span.provider, "anthropic");
-  assert.equal(span.model, CLAUDE_VERSION);
-  assert.deepEqual(span.output, { role: "assistant", content: [{ type: "text", text: "Hello there" }] });
-  assert.equal(span.inputTokens, 25);
-  assert.equal(span.outputTokens, 7);
+  assertLlmSpan(span, {
+    provider: "anthropic",
+    model: CLAUDE_VERSION,
+    inputTokens: 25,
+    outputTokens: 7,
+    output: { role: "assistant", content: [{ type: "text", text: "Hello there" }] },
+  });
 }
 
 // --- OpenAI Chat Completions -------------------------------------------------
@@ -283,11 +336,8 @@ describe("openai chat.completions.create", () => {
 
     assert.equal(completion.choices[0]?.message.content, "Hello from the API!");
     const span = await onlyLlmSpan(sent);
-    assert.equal(span.status, "ok");
-    assert.equal(span.model, GPT_VERSION);
-    assert.equal(span.inputTokens, 11);
-    assert.equal(span.outputTokens, 5);
-    assert.deepEqual(span.output, { role: "assistant", content: "Hello from the API!", refusal: null });
+    assert.equal(span.name, `chat ${GPT}`);
+    assertLlmSpan(span, COMPLETION_SPAN);
     assert.deepEqual(span.input, { model: GPT, messages: [{ role: "user", content: "Hi" }] });
   });
 
@@ -302,8 +352,7 @@ describe("openai chat.completions.create", () => {
     assert.equal(data.choices[0]?.message.content, "Hello from the API!");
     assert.equal(response.status, 200);
     assert.equal(request_id, "req_compat");
-    const span = await onlyLlmSpan(sent);
-    assert.equal(span.outputTokens, 5);
+    assertLlmSpan(await onlyLlmSpan(sent), COMPLETION_SPAN);
   });
 
   test("a stream read with for await", async () => {
@@ -367,11 +416,15 @@ describe("openai chat.completions.create", () => {
 
     assert.equal(received.length, 2);
     assert.equal(stream.controller.signal.aborted, true);
-    const span = await onlyLlmSpan(sent);
-    assert.equal(span.status, "ok");
-    assert.equal(span.attributes?.[STREAM_INCOMPLETE_ATTRIBUTE], true);
-    assert.deepEqual(span.output, { role: "assistant", content: "Hello" });
-    assert.equal(span.inputTokens, undefined);
+    // The text so far; the usage chunk never came.
+    assertLlmSpan(await onlyLlmSpan(sent), {
+      provider: "openai",
+      model: GPT_VERSION,
+      inputTokens: undefined,
+      outputTokens: undefined,
+      output: { role: "assistant", content: "Hello" },
+      incomplete: true,
+    });
   });
 
   test("the chat.completions.stream() helper", async () => {
@@ -414,11 +467,17 @@ describe("openai chat.completions.create", () => {
     });
 
     assert.deepEqual(completion.choices[0]?.message.parsed, { city: "Oslo" });
-    const span = await onlyLlmSpan(sent);
-    assert.equal(span.status, "ok");
-    assert.equal(span.model, GPT_VERSION);
-    assert.equal(span.outputTokens, 5);
-    assert.equal((span.output as { content?: unknown }).content, '{"city":"Oslo"}');
+    // The message the caller got, `parsed` included.
+    assertLlmSpan(await onlyLlmSpan(sent), {
+      ...COMPLETION_SPAN,
+      output: asJson(completion.choices[0]?.message),
+    });
+    assert.deepEqual((await onlyLlmSpan(sent)).output, {
+      role: "assistant",
+      content: '{"city":"Oslo"}',
+      refusal: null,
+      parsed: { city: "Oslo" },
+    });
   });
 
   test(".asResponse(): the body is left for the caller; the span ends without output", async () => {
@@ -430,10 +489,14 @@ describe("openai chat.completions.create", () => {
       .asResponse();
 
     assert.deepEqual(await response.json(), COMPLETION);
-    const span = await onlyLlmSpan(sent);
-    assert.equal(span.status, "ok");
-    assert.equal(span.output, undefined);
-    assert.equal(span.model, GPT);
+    // The body was never parsed: the model is the request's.
+    assertLlmSpan(await onlyLlmSpan(sent), {
+      provider: "openai",
+      model: GPT,
+      inputTokens: undefined,
+      outputTokens: undefined,
+      output: undefined,
+    });
   });
 
   test("an HTTP 400: the caller gets the client's own APIError, the span is an error", async () => {
@@ -453,10 +516,17 @@ describe("openai chat.completions.create", () => {
     assert.equal(caught.status, 400);
     assert.equal(caught.code, "model_not_found");
     const span = await onlyLlmSpan(sent);
-    assert.equal(span.status, "error");
+    assert.equal(span.name, "chat nope");
+    assertLlmSpan(span, {
+      status: "error",
+      provider: "openai",
+      model: "nope",
+      inputTokens: undefined,
+      outputTokens: undefined,
+      output: undefined,
+    });
     assert.equal(span.error?.type, "BadRequestError");
     assert.equal(span.error?.message, caught.message);
-    assert.equal(span.name, "chat nope");
   });
 });
 
@@ -471,14 +541,9 @@ describe("openai responses.create", () => {
 
     assert.equal(response.output_text, "Hi from Responses");
     const span = await onlyLlmSpan(sent);
-    assert.equal(span.status, "ok");
     assert.equal(span.name, `chat ${RESPONSES_MODEL}`);
-    assert.equal(span.provider, "openai");
-    assert.equal(span.model, RESPONSE.model);
+    assertLlmSpan(span, RESPONSE_SPAN);
     assert.deepEqual(span.input, { model: RESPONSES_MODEL, input: "Say hi" });
-    assert.deepEqual(span.output, RESPONSE.output);
-    assert.equal(span.inputTokens, 20);
-    assert.equal(span.outputTokens, 6);
     assert.deepEqual(span.attributes?.["gen_ai.response.finish_reasons"], ["completed"]);
   });
 
@@ -493,12 +558,7 @@ describe("openai responses.create", () => {
       events.map((event) => event.type),
       RESPONSE_EVENTS.map((event) => event.event),
     );
-    const span = await onlyLlmSpan(sent);
-    assert.equal(span.status, "ok");
-    assert.equal(span.model, RESPONSE.model);
-    assert.deepEqual(span.output, RESPONSE.output);
-    assert.equal(span.inputTokens, 20);
-    assert.equal(span.outputTokens, 6);
+    assertLlmSpan(await onlyLlmSpan(sent), RESPONSE_SPAN);
   });
 
   test("streaming, abandoned before response.completed: the text so far, marked incomplete", async () => {
@@ -515,11 +575,15 @@ describe("openai responses.create", () => {
     }
 
     assert.equal(seen, FIRST_DELTA + 1);
-    const span = await onlyLlmSpan(sent);
-    assert.equal(span.attributes?.[STREAM_INCOMPLETE_ATTRIBUTE], true);
-    assert.equal(span.output, "Hi from ");
-    assert.equal(span.model, RESPONSE.model);
-    assert.equal(span.inputTokens, undefined);
+    // The model from response.created, the text from the deltas so far.
+    assertLlmSpan(await onlyLlmSpan(sent), {
+      provider: "openai",
+      model: RESPONSE.model,
+      inputTokens: undefined,
+      outputTokens: undefined,
+      output: "Hi from ",
+      incomplete: true,
+    });
   });
 
   test("the responses.stream() helper", async () => {
@@ -533,10 +597,7 @@ describe("openai responses.create", () => {
 
     assert.equal(final.output_text, "Hi from Responses");
     assert.deepEqual(deltas, ["Hi from ", "Responses"]);
-    const span = await onlyLlmSpan(sent);
-    assert.equal(span.status, "ok");
-    assert.deepEqual(span.output, RESPONSE.output);
-    assert.equal(span.outputTokens, 6);
+    assertLlmSpan(await onlyLlmSpan(sent), RESPONSE_SPAN);
   });
 
   test("the responses.parse() helper", async () => {
@@ -546,11 +607,10 @@ describe("openai responses.create", () => {
     const parsed = await client.responses.parse({ model: RESPONSES_MODEL, input: "Say hi" });
 
     assert.equal(parsed.output_text, "Hi from Responses");
-    const span = await onlyLlmSpan(sent);
     // The output the caller got: parse() adds `parsed` to each text part.
-    assert.deepEqual(span.output, JSON.parse(JSON.stringify(parsed.output)));
+    const span = await onlyLlmSpan(sent);
+    assertLlmSpan(span, { ...RESPONSE_SPAN, output: asJson(parsed.output) });
     assert.equal((span.output as Array<{ content: Array<{ parsed?: unknown }> }>)[0]?.content[0]?.parsed, null);
-    assert.equal(span.inputTokens, 20);
   });
 
   test("a response.failed event ends the span with status error", async () => {
@@ -570,7 +630,7 @@ describe("openai responses.create", () => {
 
     assert.equal(received.length, 2);
     const span = await onlyLlmSpan(sent);
-    assert.equal(span.status, "error");
+    assertLlmSpan(span, { ...RESPONSE_SPAN, status: "error", output: [] });
     assert.deepEqual(
       { type: span.error?.type, message: span.error?.message },
       { type: "server_error", message: "The model failed to respond" },
@@ -590,14 +650,9 @@ describe("anthropic messages.create", () => {
 
     assert.deepEqual(reply.content, MESSAGE.content);
     const span = await onlyLlmSpan(sent);
-    assert.equal(span.status, "ok");
     assert.equal(span.name, `chat ${CLAUDE}`);
-    assert.equal(span.provider, "anthropic");
-    assert.equal(span.model, CLAUDE_VERSION);
+    assertLlmSpan(span, MESSAGE_SPAN);
     assert.deepEqual(span.input, CLAUDE_REQUEST);
-    assert.deepEqual(span.output, { role: "assistant", content: MESSAGE.content });
-    assert.equal(span.inputTokens, 14);
-    assert.equal(span.outputTokens, 6);
   });
 
   test(".withResponse()", async () => {
@@ -608,8 +663,7 @@ describe("anthropic messages.create", () => {
 
     assert.equal(data.id, "msg_compat");
     assert.equal(response.status, 200);
-    const span = await onlyLlmSpan(sent);
-    assert.equal(span.outputTokens, 6);
+    assertLlmSpan(await onlyLlmSpan(sent), MESSAGE_SPAN);
   });
 
   test(".asResponse(): the body is left for the caller; the span ends without output", async () => {
@@ -619,9 +673,13 @@ describe("anthropic messages.create", () => {
     const response = await client.messages.create(CLAUDE_REQUEST).asResponse();
 
     assert.deepEqual(await response.json(), MESSAGE);
-    const span = await onlyLlmSpan(sent);
-    assert.equal(span.status, "ok");
-    assert.equal(span.output, undefined);
+    assertLlmSpan(await onlyLlmSpan(sent), {
+      provider: "anthropic",
+      model: CLAUDE,
+      inputTokens: undefined,
+      outputTokens: undefined,
+      output: undefined,
+    });
   });
 
   test("a stream read with for await", async () => {
@@ -681,11 +739,7 @@ describe("anthropic beta.messages.create", () => {
     // The beta endpoint: the same URL, with the betas in a header.
     assert.equal(api.requests[0]?.url, "http://anthropic.test/v1/messages");
     assert.equal(api.requests[0]?.headers.get("anthropic-beta"), "context-management-2025-06-27");
-    const span = await onlyLlmSpan(sent);
-    assert.equal(span.provider, "anthropic");
-    assert.equal(span.model, CLAUDE_VERSION);
-    assert.deepEqual(span.output, { role: "assistant", content: MESSAGE.content });
-    assert.equal(span.inputTokens, 14);
+    assertLlmSpan(await onlyLlmSpan(sent), MESSAGE_SPAN);
   });
 
   test("the beta.messages.stream() helper", async () => {
@@ -732,7 +786,13 @@ describe("anthropic beta.messages.create", () => {
       spans.map((span) => span.attributes?.["gen_ai.response.id"]),
       ["msg_turn_1", "msg_turn_2"],
     );
-    assert.ok(spans.every((span) => span.status === "ok" && span.model === CLAUDE_VERSION));
+    assertLlmSpan(spans[0] as ExportedSpan, { ...MESSAGE_SPAN, output: { role: "assistant", content: toolUse.content } });
+    assertLlmSpan(spans[1] as ExportedSpan, { ...MESSAGE_SPAN, output: { role: "assistant", content: answer.content } });
+    // The second turn sent the tool's result back.
+    const lastSent = (api.requests[1]?.body?.messages as Array<{ content: unknown }> | undefined)?.at(-1);
+    assert.deepEqual(lastSent?.content, [
+      { type: "tool_result", tool_use_id: "toolu_1", content: "14°C in Oslo" },
+    ]);
   });
 });
 
