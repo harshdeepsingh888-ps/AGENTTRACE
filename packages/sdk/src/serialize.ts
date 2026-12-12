@@ -387,6 +387,22 @@ export interface SerializedError {
  * `throw null`) get a message and no type; getters that throw are read
  * as missing.
  */
+/**
+ * The error's type: its name, or its class's name when the name is the
+ * inherited "Error". SDK error classes often leave name unset: openai's
+ * BadRequestError has the name "Error".
+ */
+function errorType(error: object, name: unknown): string | undefined {
+  if (name === "Error") {
+    const constructor = safeGet(error, "constructor");
+    const className = typeof constructor === "function" ? safeGet(constructor, "name") : undefined;
+    if (typeof className === "string" && className !== "" && className !== "Object") {
+      return clampLabel(className);
+    }
+  }
+  return clampLabel(name);
+}
+
 export function describeError(error: unknown): SerializedError {
   if (error === null || (typeof error !== "object" && typeof error !== "function")) {
     return { message: clampText(safeString(error), MAX_ERROR_TEXT_LENGTH) };
@@ -405,7 +421,7 @@ export function describeError(error: unknown): SerializedError {
   }
 
   const result: SerializedError = { message: clampText(text, MAX_ERROR_TEXT_LENGTH) };
-  const type = clampLabel(name);
+  const type = errorType(error, name);
   if (type !== undefined) {
     result.type = type;
   }

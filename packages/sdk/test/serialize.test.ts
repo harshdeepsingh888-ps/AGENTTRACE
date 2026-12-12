@@ -318,6 +318,19 @@ test("describeError takes an Error's name, message and stack", () => {
   assert.match(described.stack ?? "", /TypeError: bad/);
 });
 
+test("describeError takes the class name when the name is the inherited Error", () => {
+  // Like openai's APIError subclasses, which leave name as "Error".
+  class BadRequestError extends Error {}
+  class NamedError extends Error {
+    override name = "CustomName";
+  }
+
+  assert.equal(describeError(new BadRequestError("400 bad")).type, "BadRequestError");
+  assert.equal(describeError(new NamedError("x")).type, "CustomName");
+  assert.equal(describeError(new Error("plain")).type, "Error");
+  assert.equal(describeError({ name: "Error", message: "object" }).type, "Error");
+});
+
 test("describeError handles thrown non-Errors without a type", () => {
   assert.deepEqual(describeError(null), { message: "null" });
   assert.deepEqual(describeError(undefined), { message: "undefined" });

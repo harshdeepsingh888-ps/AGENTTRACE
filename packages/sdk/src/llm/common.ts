@@ -4,6 +4,8 @@ import type { AgentTrace } from "../types";
 
 /** Set on an abandoned stream's span: the consumer stopped before the end. */
 export const STREAM_INCOMPLETE_ATTRIBUTE = "agenttrace.stream.incomplete";
+export const RESPONSE_ID_ATTRIBUTE = "gen_ai.response.id";
+export const FINISH_REASONS_ATTRIBUTE = "gen_ai.response.finish_reasons";
 
 /**
  * Marks a method this SDK wrapped. Symbol.for, so an ESM and a CJS copy
@@ -20,17 +22,24 @@ export interface LlmWrapperOptions {
   agentTrace?: AgentTrace;
 }
 
+/**
+ * A failure the provider reports inside a successful HTTP response (a
+ * Responses API response with status "failed"), returned by an adapter so
+ * the span ends with status error. Nothing is thrown to the caller.
+ */
+export type ReportedFailure = Error | void;
+
 /** Collects a streamed response chunk by chunk. */
 export interface StreamAccumulator {
   add(chunk: unknown): void;
   /** Records what was collected (output, model, usage) on the span. */
-  finish(span: RecordingSpan): void;
+  finish(span: RecordingSpan): ReportedFailure;
 }
 
-/** What differs between providers. */
+/** What differs between providers and APIs. */
 export interface LlmAdapter {
   provider: string;
-  recordResponse(span: RecordingSpan, response: unknown): void;
+  recordResponse(span: RecordingSpan, response: unknown): ReportedFailure;
   createStreamAccumulator(): StreamAccumulator;
 }
 
@@ -95,15 +104,16 @@ function instrumentIterator(
       return;
     }
     finished = true;
+    let failure: ReportedFailure = undefined;
     try {
-      accumulator.finish(span);
+      failure = accumulator.finish(span);
       if (incomplete) {
         span.setSdkAttribute(STREAM_INCOMPLETE_ATTRIBUTE, true);
       }
     } catch (error) {
       tracer.report("internal", "Could not read a streamed LLM response", error);
     }
-    span.end(outcome.ok ? { ok: true, value: undefined } : outcome);
+    span.end(endOutcome(outcome, failure));
   };
 
   return {
@@ -144,11 +154,59 @@ function instrumentIterator(
   };
 }
 
+/** The outcome to end a span with: an error thrown, else a reported failure, else ok. */
+function endOutcome(outcome: Outcome, failure: ReportedFailure): Outcome {
+  if (!outcome.ok) {
+    return outcome;
+  }
+  return failure instanceof Error ? { ok: false, error: failure } : { ok: true, value: undefined };
+}
+
+function isAsyncIterator(value: unknown): value is AsyncIterator<unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof safeGet(value, "next") === "function"
+  );
+}
+
 /**
- * Makes iterating `stream` feed the span, by replacing its
- * Symbol.asyncIterator on the instance itself, so the object the caller
- * gets is still the provider's Stream (instanceof, .controller and all).
- * False if the stream cannot be instrumented.
+ * Replaces the function `stream[key]` on the instance itself with one that
+ * instruments the first iterator it returns. Later iterators pass through
+ * untouched, so each chunk reaches the accumulator exactly once. False if
+ * the property cannot be replaced.
+ */
+function replaceIteratorSource(
+  stream: object,
+  key: PropertyKey,
+  source: (...args: unknown[]) => unknown,
+  descriptor: PropertyDescriptor,
+  instrument: (iterator: AsyncIterator<unknown>) => AsyncIterator<unknown>,
+): boolean {
+  if (descriptor.writable !== true && descriptor.configurable !== true) {
+    return false;
+  }
+  Object.defineProperty(stream, key, {
+    ...descriptor,
+    value: function (this: unknown, ...args: unknown[]): unknown {
+      const iterator = Reflect.apply(source, this, args);
+      return isAsyncIterator(iterator) ? instrument(iterator) : iterator;
+    },
+  });
+  return true;
+}
+
+/**
+ * Makes reading `stream` feed the span, without replacing the stream: the
+ * caller still gets the provider's own Stream object, with its instanceof
+ * checks, .controller and other methods unchanged. False if the stream
+ * cannot be instrumented.
+ *
+ * OpenAI's and Anthropic's Stream keep their chunk source as an own
+ * function property, `iterator`, and read every chunk through it: for
+ * await, toReadableStream(), and tee(), which OpenAI's calls directly
+ * rather than through Symbol.asyncIterator. So that property is
+ * instrumented when there is one, and Symbol.asyncIterator otherwise.
  */
 function instrumentStream(
   stream: object,
@@ -156,24 +214,33 @@ function instrumentStream(
   span: RecordingSpan,
   tracer: Tracer,
 ): boolean {
+  let instrumented = false;
+  const instrument = (iterator: AsyncIterator<unknown>): AsyncIterator<unknown> => {
+    if (instrumented) {
+      return iterator;
+    }
+    instrumented = true;
+    return instrumentIterator(iterator, accumulator, span, tracer);
+  };
+
+  const own = Object.getOwnPropertyDescriptor(stream, "iterator");
+  if (own !== undefined && typeof own.value === "function") {
+    if (replaceIteratorSource(stream, "iterator", own.value, own, instrument)) {
+      return true;
+    }
+  }
+
   const original = safeGet(stream, Symbol.asyncIterator);
   if (typeof original !== "function") {
     return false;
   }
-  let instrumented = false;
-  Object.defineProperty(stream, Symbol.asyncIterator, {
-    configurable: true,
-    writable: true,
-    value: function (this: unknown) {
-      const iterator = Reflect.apply(original, this, []) as AsyncIterator<unknown>;
-      if (instrumented) {
-        return iterator;
-      }
-      instrumented = true;
-      return instrumentIterator(iterator, accumulator, span, tracer);
-    },
-  });
-  return true;
+  return replaceIteratorSource(
+    stream,
+    Symbol.asyncIterator,
+    original as (...args: unknown[]) => unknown,
+    { configurable: true, writable: true, enumerable: false },
+    instrument,
+  );
 }
 
 /** Records a settled response; a stream's span stays open until it is consumed. */
@@ -184,17 +251,18 @@ function onResponse(
   streamed: boolean,
   value: unknown,
 ): void {
+  let failure: ReportedFailure = undefined;
   try {
     if (streamed && typeof value === "object" && value !== null) {
       if (instrumentStream(value, adapter.createStreamAccumulator(), span, tracer)) {
         return;
       }
     }
-    adapter.recordResponse(span, value);
+    failure = adapter.recordResponse(span, value);
   } catch (error) {
     tracer.report("internal", "Could not read an LLM response", error);
   }
-  span.end({ ok: true, value: undefined });
+  span.end(endOutcome({ ok: true, value: undefined }, failure));
 }
 
 /**
@@ -245,21 +313,19 @@ export function traceLlmCall(
     throw error;
   }
 
-  let then: unknown;
-  if ((typeof result === "object" && result !== null) || typeof result === "function") {
-    then = safeGet(result, "then");
-  }
+  const then = isObjectLike(result) ? safeGet(result, "then") : undefined;
   if (typeof then !== "function") {
     onResponse(adapter, tracer, active, streamed, result);
     return result;
   }
+  const onValue = (value: unknown) => onResponse(adapter, tracer, active, streamed, value);
   try {
-    // Registered before the caller can await, so a stream is instrumented
-    // before the caller first iterates it.
-    Reflect.apply(then, result, [
-      (value: unknown) => onResponse(adapter, tracer, active, streamed, value),
-      (error: unknown) => active.end({ ok: false, error }),
-    ]);
+    if (!observeApiPromise(result as object, active, onValue)) {
+      // A plain promise: observing it reads nothing the caller would not.
+      // Registered before the caller can await, so a stream is instrumented
+      // before the caller first iterates it.
+      whenSettled(result, onValue, (error) => active.end({ ok: false, error }));
+    }
   } catch (error) {
     tracer.report("internal", "Could not observe an LLM call's promise", error);
     active.end({ ok: true, value: undefined });
@@ -267,17 +333,197 @@ export function traceLlmCall(
   return result;
 }
 
+function isObjectLike(value: unknown): value is object {
+  return (typeof value === "object" && value !== null) || typeof value === "function";
+}
+
+/**
+ * Calls `onFulfilled` or `onRejected` once `value` settles, at once if it
+ * is not a thenable. Never throws, and leaves no unhandled rejection: it
+ * runs inside the client's own calls, and recording must not fail them.
+ */
+function whenSettled(
+  value: unknown,
+  onFulfilled: (value: unknown) => void,
+  onRejected: (error: unknown) => void,
+): void {
+  const safely = (record: (arg: unknown) => void) => (arg: unknown) => {
+    try {
+      record(arg);
+    } catch {
+      // Recording failed; the call's result is unaffected.
+    }
+  };
+  try {
+    const then = isObjectLike(value) ? safeGet(value, "then") : undefined;
+    if (typeof then === "function") {
+      Reflect.apply(then, value, [safely(onFulfilled), safely(onRejected)]);
+    } else {
+      safely(onFulfilled)(value);
+    }
+  } catch {
+    // An odd thenable: the call goes on unobserved.
+  }
+}
+
+/** What the span of one APIPromise and the promises derived from it share. */
+interface ApiPromiseObservation {
+  span: RecordingSpan;
+  onValue: (value: unknown) => void;
+  /** The span has its outcome: the first parse, an error, or a raw response. */
+  settled: boolean;
+  /** Some promise of this request has begun to parse the response. */
+  parseBegun: boolean;
+}
+
+function settleObservation(observation: ApiPromiseObservation, record: () => void): void {
+  if (!observation.settled) {
+    observation.settled = true;
+    record();
+  }
+}
+
+/**
+ * Replaces the function `promise[key]` with `replacement(original)`, as an
+ * own property. False if it is missing or cannot be replaced.
+ */
+function hookFunction(
+  promise: object,
+  key: string,
+  replacement: (original: (...args: unknown[]) => unknown) => (...args: unknown[]) => unknown,
+): boolean {
+  const original = safeGet(promise, key);
+  if (typeof original !== "function") {
+    return false;
+  }
+  const own = Object.getOwnPropertyDescriptor(promise, key);
+  if (own !== undefined && own.writable !== true && own.configurable !== true) {
+    return false;
+  }
+  try {
+    Object.defineProperty(promise, key, {
+      ...(own ?? { enumerable: false }),
+      configurable: own?.configurable ?? true,
+      writable: own?.writable ?? true,
+      value: replacement(original as (...args: unknown[]) => unknown),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Observes an APIPromise, the promise openai's and @anthropic-ai/sdk's
+ * methods return, through the client's own parse, without parsing it.
+ *
+ * An APIPromise reads the response body when it is parsed: when the caller
+ * awaits it or calls withResponse(). Calling its then() here would read the
+ * body before the caller does, and break what reads it again:
+ * asResponse() hands the caller the body unread, and the parse() helpers
+ * (chat.completions.parse(), responses.parse()) derive a second promise
+ * with _thenUnwrap() that parses the same response again. So instead:
+ *
+ * - `parseResponse`, an own property each parse calls, is wrapped to
+ *   record the first parse, whoever starts it;
+ * - _thenUnwrap() is wrapped so that a derived promise is observed the
+ *   same way, for the same span: whichever parses first is recorded;
+ * - HTTP and network errors are seen on `responsePromise`, which holds no
+ *   body;
+ * - a response taken with asResponse() before any parse has begun may
+ *   never be parsed, so the span ends then, without output.
+ *
+ * False if `promise` is not an APIPromise; nothing is changed then.
+ */
+function observeApiPromise(
+  promise: object,
+  span: RecordingSpan,
+  onValue: (value: unknown) => void,
+): boolean {
+  return hookApiPromise(promise, { span, onValue, settled: false, parseBegun: false });
+}
+
+function hookApiPromise(promise: object, observation: ApiPromiseObservation): boolean {
+  const responsePromise = safeGet(promise, "responsePromise");
+  const responseThen = isObjectLike(responsePromise) ? safeGet(responsePromise, "then") : undefined;
+  const parse = Object.getOwnPropertyDescriptor(promise, "parseResponse");
+  if (typeof responseThen !== "function" || typeof parse?.value !== "function") {
+    return false;
+  }
+  const fail = (error: unknown) =>
+    settleObservation(observation, () => observation.span.end({ ok: false, error }));
+
+  const hooked = hookFunction(promise, "parseResponse", (original) =>
+    function (this: unknown, ...args: unknown[]): unknown {
+      observation.parseBegun = true;
+      const parsed = Reflect.apply(original, this, args);
+      if (!observation.settled) {
+        whenSettled(parsed, (value) => settleObservation(observation, () => observation.onValue(value)), fail);
+      }
+      return parsed;
+    },
+  );
+  if (!hooked) {
+    return false;
+  }
+  whenSettled(responsePromise, () => {}, fail);
+
+  hookFunction(promise, "_thenUnwrap", (original) =>
+    function (this: unknown, ...args: unknown[]): unknown {
+      const derived = Reflect.apply(original, this, args);
+      if (isObjectLike(derived)) {
+        try {
+          hookApiPromise(derived, observation);
+        } catch {
+          // The derived promise works as it is; only its parse goes unseen.
+        }
+      }
+      return derived;
+    },
+  );
+
+  hookFunction(promise, "asResponse", (original) =>
+    function (this: unknown, ...args: unknown[]): unknown {
+      const response = Reflect.apply(original, this, args);
+      whenSettled(
+        response,
+        () => {
+          if (!observation.parseBegun) {
+            settleObservation(observation, () => observation.span.end({ ok: true, value: undefined }));
+          }
+        },
+        () => {},
+      );
+      return response;
+    },
+  );
+  return true;
+}
+
+/** The object at `path` under `root` (client.chat.completions), if there is one. */
+export function resourceAt(root: unknown, path: readonly string[]): object | undefined {
+  let current: unknown = root;
+  for (const key of path) {
+    if (typeof current !== "object" || current === null) {
+      return undefined;
+    }
+    current = safeGet(current, key);
+  }
+  return typeof current === "object" && current !== null ? current : undefined;
+}
+
 /**
  * Replaces `resource[method]` on the instance with a traced version.
- * Wrapping twice does nothing; a missing method is left alone.
+ * Wrapping twice does nothing; a missing method is left alone, and so is
+ * one that cannot be replaced (a frozen resource). Never throws.
  */
 export function patchMethod(
-  resource: unknown,
+  resource: object | undefined,
   method: string,
   adapter: LlmAdapter,
   options: LlmWrapperOptions | undefined,
 ): void {
-  if (typeof resource !== "object" || resource === null) {
+  if (resource === undefined) {
     return;
   }
   const original = safeGet(resource, method);
@@ -288,12 +534,16 @@ export function patchMethod(
   const traced = function (this: unknown, ...args: unknown[]): unknown {
     return traceLlmCall(adapter, original as Method, this, args, options);
   };
-  Object.defineProperty(traced, WRAPPED_MARK, { value: true });
-  Object.defineProperty(traced, "name", { value: original.name, configurable: true });
-  Object.defineProperty(resource, method, {
-    configurable: true,
-    writable: true,
-    enumerable: false,
-    value: traced,
-  });
+  try {
+    Object.defineProperty(traced, WRAPPED_MARK, { value: true });
+    Object.defineProperty(traced, "name", { value: original.name, configurable: true });
+    Object.defineProperty(resource, method, {
+      configurable: true,
+      writable: true,
+      enumerable: false,
+      value: traced,
+    });
+  } catch {
+    // An unexpected client shape: leave it untraced rather than break it.
+  }
 }

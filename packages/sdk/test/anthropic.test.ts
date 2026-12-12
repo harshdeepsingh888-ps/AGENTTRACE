@@ -7,6 +7,7 @@ import {
   createFakeAnthropic,
   FakeAPIError,
   FakeAPIPromise,
+  FakeResource,
   FakeStream,
 } from "./helpers/fake-llm";
 import { createTestTrace, only } from "./helpers/test-trace";
@@ -227,5 +228,34 @@ test("wrapping twice records each call once", async () => {
   await anthropic.messages.create({ model: "claude-test-1", max_tokens: 10, messages: [] });
 
   assert.equal(anthropic, client);
+  assert.equal((await sent()).length, 1);
+});
+
+test("beta.messages.create is traced like messages.create", async () => {
+  const { at, sent } = createTestTrace();
+  const { client, betaMessages } = createFakeAnthropic(() => MESSAGE);
+  const anthropic = wrapAnthropic(client, { agentTrace: at });
+  const params = { model: "claude-test", max_tokens: 64, messages: [], betas: ["some-beta"] };
+
+  const returned = anthropic.beta.messages.create(params);
+  assert.equal(returned, betaMessages.calls[0]?.returned);
+  assert.equal(await returned, MESSAGE);
+
+  const [span] = await sent();
+  assert.equal(span?.name, "chat claude-test");
+  assert.equal(span?.provider, "anthropic");
+  assert.deepEqual(span?.input, params);
+  assert.deepEqual(span?.output, { role: "assistant", content: MESSAGE.content });
+  assert.equal(span?.inputTokens, 17);
+  assert.equal(span?.outputTokens, 4);
+});
+
+test("a client without beta is wrapped as before", async () => {
+  const { at, sent } = createTestTrace();
+  const messages = new FakeResource(() => MESSAGE);
+  const client = { messages };
+
+  assert.equal(wrapAnthropic(client, { agentTrace: at }), client);
+  await client.messages.create({ model: "claude-test" });
   assert.equal((await sent()).length, 1);
 });
