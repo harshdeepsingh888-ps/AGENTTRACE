@@ -1,6 +1,6 @@
 import type { Graph, NodeId, PipelineGraph } from "../graph/types";
 import { executeGraph } from "../execution/executor";
-import { executeGraphFromNode } from "../execution/partial-executor";
+import { assertRerunPreconditions, executeGraphFromNode } from "../execution/partial-executor";
 import type {
   ExecutionResult,
   NodeExecutionResult,
@@ -10,7 +10,14 @@ import type {
 } from "../execution/types";
 import type { NodeRunnerRegistry } from "../nodes/registry";
 import { runsRepository, type RunsRepository } from "./runs.repo";
-import { RunNotFoundError, type PersistedNodeResult, type PersistedRunDetail, type RunId } from "./types";
+import { RerunPreconditionError } from "../../shared/errors";
+import {
+  RunNotFoundError,
+  type PersistedNodeResult,
+  type PersistedRun,
+  type PersistedRunDetail,
+  type RunId,
+} from "./types";
 
 export interface RunsServiceDeps {
   executeGraph: (graph: Graph, registry: NodeRunnerRegistry) => Promise<ExecutionResult>;
@@ -152,6 +159,9 @@ function buildCachedOutputs(
  * database-independent partial executor. Only nodes that actually
  * re-execute (the target and its descendants) get node_results rows in
  * the new run - cached ancestors are not duplicated into it.
+ *
+ * Every check that can reject the rerun runs before createRun, so a
+ * request that can never start leaves no orphaned "failed" run behind.
  */
 export async function rerunFromNode(
   sourceRunId: RunId,
@@ -166,8 +176,18 @@ export async function rerunFromNode(
     throw new RunNotFoundError(sourceRunId);
   }
 
-  const { graph } = sourceRunDetail.run;
+  const { graph, status } = sourceRunDetail.run;
+
+  // An unfinished run's node results are still being written, so its
+  // cache would be an arbitrary partial snapshot.
+  if (status === "pending" || status === "running") {
+    throw new RerunPreconditionError(
+      `Run ${sourceRunId} is still ${status}; it can be rerun once it has finished`,
+    );
+  }
+
   const cachedOutputs = buildCachedOutputs(sourceRunDetail.nodeResults);
+  assertRerunPreconditions(graph, targetNodeId, cachedOutputs);
 
   const runId = await repository.createRun(graph);
 
@@ -181,4 +201,12 @@ export async function getRun(
   deps: Pick<RunsServiceDeps, "repository"> = defaultDeps,
 ): Promise<PersistedRunDetail | null> {
   return deps.repository.getRunById(runId);
+}
+
+/** The `limit` most recent runs, newest first, without node results. */
+export async function listRuns(
+  limit: number,
+  deps: Pick<RunsServiceDeps, "repository"> = defaultDeps,
+): Promise<PersistedRun[]> {
+  return deps.repository.listRuns(limit);
 }

@@ -1,7 +1,17 @@
 import { Router } from "express";
 
-export const runsRouter = Router();
+import { createRunsController, type RunsControllerDeps } from "./runs.controller";
 
-runsRouter.get("/", (_request, response) => {
-  response.status(200).json({ message: "Runs route working" });
-});
+export type RunsRouterDeps = RunsControllerDeps;
+
+export function createRunsRouter(deps: RunsRouterDeps): Router {
+  const router = Router();
+  const controller = createRunsController(deps);
+
+  router.post("/", controller.createRun);
+  router.get("/", controller.listRuns);
+  router.get("/:id", controller.getRun);
+  router.post("/:id/rerun", controller.rerun);
+
+  return router;
+}

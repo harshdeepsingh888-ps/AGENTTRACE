@@ -228,7 +228,10 @@ test("a fail node and a misconfigured node both become failed node results, not 
   const registry = createDefaultNodeTypeRegistry();
 
   const failed = await executeGraph(graph, buildNodeRunnerRegistry(graph, registry));
-  const invalid = await executeGraph(misconfigured, buildNodeRunnerRegistry(misconfigured, registry));
+  const invalid = await executeGraph(
+    misconfigured,
+    buildNodeRunnerRegistry(misconfigured, registry),
+  );
 
   assert.equal(failed.status, "failed");
   const boom = failed.nodeResults[1];

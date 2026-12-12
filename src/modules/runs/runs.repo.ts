@@ -15,6 +15,7 @@ export interface RunsRepository {
   insertNodeResult(runId: RunId, result: NodeExecutionResult): Promise<void>;
   finalizeRun(runId: RunId, status: NodeExecutionStatus): Promise<void>;
   getRunById(runId: RunId): Promise<PersistedRunDetail | null>;
+  listRuns(limit: number): Promise<PersistedRun[]>;
 }
 
 // Raw column shapes as returned by node-postgres. Kept private to this
@@ -201,10 +202,29 @@ export async function getRunById(runId: RunId): Promise<PersistedRunDetail | nul
   };
 }
 
+/**
+ * The `limit` most recent runs, newest first. `id` breaks ties because
+ * created_at is the inserting transaction's start time, which two runs can
+ * share; without a tiebreaker their relative order could change between
+ * calls.
+ */
+export async function listRuns(limit: number): Promise<PersistedRun[]> {
+  const result = await pool.query<RunRow>(
+    `SELECT id, status, graph, created_at, started_at, completed_at
+     FROM runs
+     ORDER BY created_at DESC, id DESC
+     LIMIT $1`,
+    [limit],
+  );
+
+  return result.rows.map(mapRunRow);
+}
+
 export const runsRepository: RunsRepository = {
   createRun,
   markRunRunning,
   insertNodeResult,
   finalizeRun,
   getRunById,
+  listRuns,
 };

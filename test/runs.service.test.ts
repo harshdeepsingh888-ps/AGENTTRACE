@@ -13,8 +13,10 @@ import type { RunsRepository } from "../src/modules/runs/runs.repo";
 import {
   executeAndPersistRun,
   getRun,
+  listRuns,
   rerunFromNode,
 } from "../src/modules/runs/runs.service";
+import { RerunPreconditionError } from "../src/shared/errors";
 import {
   RunNotFoundError,
   type PersistedNodeResult,
@@ -98,6 +100,11 @@ function createFakeRepository(): RunsRepository {
         run: { ...run },
         nodeResults: [...(nodeResultsByRun.get(runId) ?? [])],
       };
+    },
+
+    async listRuns(limit) {
+      // Map iteration is insertion order, so reversing gives newest first.
+      return [...runs.values()].reverse().slice(0, limit).map((run) => ({ ...run }));
     },
   };
 }
@@ -868,5 +875,118 @@ test("rerun: a cleanup finalizeRun failure does not mask the original error", as
         repository: spyRepository,
       }),
     (error: unknown) => error === originalError,
+  );
+});
+
+// ---------------------------------------------------------------------
+// rerunFromNode: preconditions are checked before the new run is created
+// ---------------------------------------------------------------------
+
+function spyOnCreateRun(repository: RunsRepository): {
+  repository: RunsRepository;
+  createRunCalls: () => number;
+} {
+  let calls = 0;
+  return {
+    repository: {
+      ...repository,
+      async createRun(graph) {
+        calls += 1;
+        return repository.createRun(graph);
+      },
+    },
+    createRunCalls: () => calls,
+  };
+}
+
+test("rerun: missing required cache is rejected before any new run is created", async () => {
+  const repository = createFakeRepository();
+  const sourceRegistry = createNodeRunnerRegistry();
+  sourceRegistry.registerNodeRunner("A", async () => "source-A-output");
+  sourceRegistry.registerNodeRunner("B", async () => {
+    throw new Error("B failed in the source run");
+  });
+  const sourceRunId = await executeAndPersistRun(rerunBranchingGraph, sourceRegistry, {
+    executeGraph,
+    repository,
+  });
+  const spy = spyOnCreateRun(repository);
+
+  await assert.rejects(
+    () =>
+      rerunFromNode(sourceRunId, "B", createNodeRunnerRegistry(), {
+        executeGraphFromNode,
+        repository: spy.repository,
+      }),
+    (error: unknown) =>
+      error instanceof RerunPreconditionError &&
+      /Missing cached output for parent "C" required by rerun node "D"/.test(error.message),
+  );
+  assert.equal(spy.createRunCalls(), 0);
+  assert.equal((await listRuns(100, { repository })).length, 1);
+});
+
+test("rerun: a target node missing from the graph is rejected before any new run is created", async () => {
+  const repository = createFakeRepository();
+  const sourceRegistry = createNodeRunnerRegistry();
+  registerEchoRunners(sourceRegistry, rerunLinearGraph);
+  const sourceRunId = await executeAndPersistRun(rerunLinearGraph, sourceRegistry, {
+    executeGraph,
+    repository,
+  });
+  const spy = spyOnCreateRun(repository);
+
+  await assert.rejects(
+    () =>
+      rerunFromNode(sourceRunId, "Z", createNodeRunnerRegistry(), {
+        executeGraphFromNode,
+        repository: spy.repository,
+      }),
+    (error: unknown) =>
+      error instanceof RerunPreconditionError &&
+      error.message === "Graph does not contain node: Z",
+  );
+  assert.equal(spy.createRunCalls(), 0);
+});
+
+test("rerun: a source run that is still pending or running is rejected before any new run is created", async () => {
+  for (const status of ["pending", "running"] as const) {
+    const repository = createFakeRepository();
+    const sourceRunId = await repository.createRun(rerunLinearGraph);
+    if (status === "running") {
+      await repository.markRunRunning(sourceRunId);
+    }
+    const spy = spyOnCreateRun(repository);
+
+    await assert.rejects(
+      () =>
+        rerunFromNode(sourceRunId, "B", createNodeRunnerRegistry(), {
+          executeGraphFromNode,
+          repository: spy.repository,
+        }),
+      (error: unknown) =>
+        error instanceof RerunPreconditionError &&
+        error.message.includes(`is still ${status}`),
+    );
+    assert.equal(spy.createRunCalls(), 0, status);
+  }
+});
+
+test("listRuns returns at most `limit` runs from the repository, newest first", async () => {
+  const repository = createFakeRepository();
+  const registry = createNodeRunnerRegistry();
+  registerEchoRunners(registry, rerunLinearGraph);
+  const runIds: RunId[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    runIds.push(
+      await executeAndPersistRun(rerunLinearGraph, registry, { executeGraph, repository }),
+    );
+  }
+
+  const runs = await listRuns(2, { repository });
+
+  assert.deepEqual(
+    runs.map((run) => run.id),
+    [runIds[2], runIds[1]],
   );
 });

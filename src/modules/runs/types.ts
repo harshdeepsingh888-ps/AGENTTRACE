@@ -1,3 +1,4 @@
+import { NotFoundError } from "../../shared/errors";
 import type { NodeId, PipelineGraph } from "../graph/types";
 import type {
   NodeExecutionInput,
@@ -38,7 +39,7 @@ export interface PersistedRunDetail {
   nodeResults: PersistedNodeResult[];
 }
 
-export class RunNotFoundError extends Error {
+export class RunNotFoundError extends NotFoundError {
   constructor(runId: RunId) {
     super(`Run not found: ${runId}`);
     this.name = "RunNotFoundError";

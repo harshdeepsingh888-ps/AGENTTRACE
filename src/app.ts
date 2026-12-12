@@ -1,20 +1,32 @@
 import cors from "cors";
-import express from "express";
+import express, { type Express } from "express";
 
-import { errorHandler } from "./middleware/error.middleware";
-import { runsRouter } from "./modules/runs/runs.routes";
+import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
+import { createRunsRouter, type RunsRouterDeps } from "./modules/runs/runs.routes";
 
-const app = express();
+export interface AppDeps {
+  runs: RunsRouterDeps;
+}
 
-app.use(cors());
-app.use(express.json());
+/**
+ * Builds the app from injected dependencies. Nothing imported here touches
+ * the database, so tests can build an app without PostgreSQL; server.ts is
+ * the one place that wires in the real services.
+ */
+export function createApp(deps: AppDeps): Express {
+  const app = express();
 
-app.get("/health", (_request, response) => {
-  response.status(200).json({ status: "ok" });
-});
+  app.use(cors());
+  app.use(express.json());
 
-app.use("/runs", runsRouter);
+  app.get("/health", (_request, response) => {
+    response.status(200).json({ status: "ok" });
+  });
 
-app.use(errorHandler);
+  app.use("/runs", createRunsRouter(deps.runs));
 
-export { app };
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}

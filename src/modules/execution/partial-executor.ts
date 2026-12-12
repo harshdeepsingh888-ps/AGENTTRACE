@@ -1,3 +1,4 @@
+import { RerunPreconditionError } from "../../shared/errors";
 import type { Graph, NodeId } from "../graph/types";
 import { getAncestors, getDescendants, topologicalSort, validateGraph } from "../graph/graph";
 import type { NodeRunnerRegistry } from "../nodes/registry";
@@ -56,12 +57,68 @@ function assertRequiredCacheIsAvailable(
       }
 
       if (!Object.prototype.hasOwnProperty.call(cachedOutputs, parentId)) {
-        throw new Error(
+        throw new RerunPreconditionError(
           `Missing cached output for parent "${parentId}" required by rerun node "${nodeId}"`,
         );
       }
     }
   }
+}
+
+interface RerunPlan {
+  executionOrder: NodeId[];
+  cachedNodeIds: NodeId[];
+  directParents: Map<NodeId, NodeId[]>;
+}
+
+/**
+ * Works out what a rerun will execute and what it will read from cache,
+ * and rejects it if it can never complete. Runs before any node executes:
+ * if a node in the execution set needs a non-executed parent with no
+ * cached output, running part of the rerun first would waste work (and
+ * any real side effects) on a rerun that cannot finish.
+ */
+function planRerun(
+  graph: Graph,
+  targetNodeId: NodeId,
+  cachedOutputs: Record<NodeId, NodeOutput>,
+): RerunPlan {
+  validateGraph(graph);
+
+  if (!graph.nodes.some((node) => node.id === targetNodeId)) {
+    throw new RerunPreconditionError(`Graph does not contain node: ${targetNodeId}`);
+  }
+
+  const descendants = getDescendants(graph, targetNodeId);
+  const executionSet = new Set<NodeId>([targetNodeId, ...descendants]);
+
+  const fullOrder = topologicalSort(graph);
+  const executionOrder = fullOrder.filter((nodeId) => executionSet.has(nodeId));
+  const cachedNodeIds = computeCachedDependencyNodeIds(graph, executionSet, fullOrder);
+
+  const directParents = buildDirectParents(graph);
+
+  assertRequiredCacheIsAvailable(executionSet, directParents, cachedOutputs);
+
+  return { executionOrder, cachedNodeIds, directParents };
+}
+
+/**
+ * Throws RerunPreconditionError when rerunning `graph` from `targetNodeId`
+ * with `cachedOutputs` cannot succeed: the target is not in the graph, or
+ * a node that will run needs a parent output that is neither re-executed
+ * nor cached. A structurally invalid graph throws validateGraph's error.
+ *
+ * Pure and database-free, and the same check executeGraphFromNode starts
+ * with, so the runs service can call it before creating the new run row:
+ * a rerun that can never start must not leave an orphaned run behind.
+ */
+export function assertRerunPreconditions(
+  graph: Graph,
+  targetNodeId: NodeId,
+  cachedOutputs: Record<NodeId, NodeOutput>,
+): void {
+  planRerun(graph, targetNodeId, cachedOutputs);
 }
 
 function resolveParentOutputs(
@@ -112,22 +169,11 @@ export async function executeGraphFromNode(
   registry: NodeRunnerRegistry,
   cachedOutputs: Record<NodeId, NodeOutput>,
 ): Promise<PartialExecutionResult> {
-  validateGraph(graph);
-
-  const descendants = getDescendants(graph, targetNodeId);
-  const executionSet = new Set<NodeId>([targetNodeId, ...descendants]);
-
-  const fullOrder = topologicalSort(graph);
-  const executionOrder = fullOrder.filter((nodeId) => executionSet.has(nodeId));
-  const cachedNodeIds = computeCachedDependencyNodeIds(graph, executionSet, fullOrder);
-
-  const directParents = buildDirectParents(graph);
-
-  // Fail fast, before running anything: if a node in the execution set
-  // needs a non-executed parent with no cached output, executing part of
-  // the rerun first would waste work (and any real side effects) on a
-  // rerun that can never complete.
-  assertRequiredCacheIsAvailable(executionSet, directParents, cachedOutputs);
+  const { executionOrder, cachedNodeIds, directParents } = planRerun(
+    graph,
+    targetNodeId,
+    cachedOutputs,
+  );
 
   const freshOutputs = new Map<NodeId, NodeOutput>();
   const nodeResults: NodeExecutionResult[] = [];
