@@ -1,13 +1,7 @@
+import type { JsonValue } from "../../shared/json";
 import type { NodeId } from "../graph/types";
 
-export type JsonPrimitive = string | number | boolean | null;
-
-export type JsonValue =
-  | JsonPrimitive
-  | JsonValue[]
-  | { [key: string]: JsonValue };
-
-export type JsonObject = { [key: string]: JsonValue };
+export type { JsonObject, JsonPrimitive, JsonValue } from "../../shared/json";
 
 export type NodeOutput = JsonValue;
 

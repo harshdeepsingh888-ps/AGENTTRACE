@@ -1,8 +1,21 @@
 import { ValidationError } from "../../shared/errors";
+import {
+  isNonEmptyString,
+  isRecord,
+  isUuid,
+  type ParseResult,
+} from "../../shared/validation";
 import type { JsonObject } from "../execution/types";
 import { validateGraph } from "../graph/graph";
 import type { GraphEdge, NodeId, PipelineGraph, PipelineNode } from "../graph/types";
 import { RunNotFoundError, type RunId } from "./types";
+
+export {
+  DEFAULT_LIST_LIMIT,
+  MAX_LIST_LIMIT,
+  parseListLimit,
+  type ParseResult,
+} from "../../shared/validation";
 
 /**
  * Parsing for the runs API. Request bodies arrive as `unknown`; nothing
@@ -11,23 +24,6 @@ import { RunNotFoundError, type RunId } from "./types";
  * graph algorithms or the database.
  */
 
-export type ParseResult<T> = { ok: true; value: T } | { ok: false; problem: string };
-
-export const DEFAULT_LIST_LIMIT = 20;
-export const MAX_LIST_LIMIT = 100;
-
-// Canonical 8-4-4-4-12 form only. Postgres would also accept other
-// spellings, but anything else is not an id this API ever hands out.
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0;
-}
-
 /**
  * Run ids are UUIDs. Checking the format first turns a malformed id into
  * a 404 - from the client's point of view no such run exists - instead of
@@ -35,7 +31,7 @@ function isNonEmptyString(value: unknown): value is string {
  * which would surface as a 500.
  */
 export function parseRunId(value: string): RunId {
-  if (!UUID_PATTERN.test(value)) {
+  if (!isUuid(value)) {
     throw new RunNotFoundError(value);
   }
 
@@ -163,24 +159,4 @@ export function parseRerunBody(body: unknown): NodeId {
   }
 
   return body.nodeId;
-}
-
-/**
- * `?limit=` for GET /runs. Values outside 1..MAX_LIST_LIMIT are rejected
- * rather than clamped, so a client never silently gets fewer runs than it
- * asked for. A repeated parameter arrives as an array and is rejected too.
- */
-export function parseListLimit(value: unknown): number {
-  if (value === undefined) {
-    return DEFAULT_LIST_LIMIT;
-  }
-
-  if (typeof value === "string" && /^\d+$/.test(value)) {
-    const limit = Number(value);
-    if (limit >= 1 && limit <= MAX_LIST_LIMIT) {
-      return limit;
-    }
-  }
-
-  throw new ValidationError(`limit must be an integer from 1 to ${MAX_LIST_LIMIT}`);
 }

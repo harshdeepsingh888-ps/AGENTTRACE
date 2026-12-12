@@ -1,0 +1,25 @@
+# Local development database. Matches DATABASE_URL in .env.example:
+#   postgresql://postgres:postgres@127.0.0.1:5432/agenttrace
+#
+# If something else already uses port 5432, pick another host port and
+# change DATABASE_URL to match:
+#   POSTGRES_PORT=55432 docker compose up -d
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: agenttrace
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - agenttrace-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d agenttrace"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  agenttrace-pgdata:

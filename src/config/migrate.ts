@@ -14,7 +14,8 @@ const MIGRATIONS_DIR = path.resolve(__dirname, "..", "..", "migrations");
 // has no special meaning beyond being unique to this runner within the
 // target database - it must stay constant across releases so every runner
 // agrees on the same key, and must not collide with any other advisory
-// lock key this application takes out (currently none).
+// lock key this application takes out. The per-trace ingest locks
+// (tracing.repo.ts) use the separate two-int4 key space, so they cannot.
 const MIGRATION_ADVISORY_LOCK_KEY = 7_241_984_001;
 
 export interface MigrationFile {
@@ -99,8 +100,15 @@ async function withMigrationLock<T>(
   }
 }
 
-export async function runMigrations(): Promise<string[]> {
-  if (process.env.DATABASE_URL === undefined || process.env.DATABASE_URL.trim() === "") {
+/**
+ * Applies pending migrations to `connectionString` (DATABASE_URL by
+ * default). Taking the connection string as a parameter lets integration
+ * tests migrate their own database with this same runner.
+ */
+export async function runMigrations(
+  connectionString: string | undefined = process.env.DATABASE_URL,
+): Promise<string[]> {
+  if (connectionString === undefined || connectionString.trim() === "") {
     throw new Error("DATABASE_URL is not set. Cannot run migrations.");
   }
 
@@ -108,7 +116,7 @@ export async function runMigrations(): Promise<string[]> {
   // advisory locks belong to the connection/session that acquired them:
   // the lock, migration-state reads/writes, and the unlock must all run on
   // this same connection for the duration of the migration run.
-  const client = new Client({ connectionString: process.env.DATABASE_URL });
+  const client = new Client({ connectionString });
   await client.connect();
 
   try {
