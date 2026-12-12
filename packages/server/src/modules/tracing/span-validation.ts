@@ -229,6 +229,15 @@ function readTokenCount(raw: unknown, field: string, report: Report): number | u
   return raw;
 }
 
+function readSequence(raw: unknown, report: Report): number | undefined {
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 0 || raw > MAX_INT4) {
+    report("sequence", `must be an integer from 0 to ${MAX_INT4}`);
+    return undefined;
+  }
+
+  return raw;
+}
+
 function readCostUsd(raw: unknown, field: string, report: Report): number | undefined {
   if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0 || raw >= COST_USD_LIMIT) {
     report(field, `must be a number from 0 up to (not including) ${COST_USD_LIMIT}`);
@@ -340,6 +349,7 @@ function validateSpan(raw: unknown, index: number, issues: SpanIssue[]): IngestS
   if (startMs !== undefined && endMs !== undefined && endMs < startMs) {
     report("endTime", "must not be earlier than startTime");
   }
+  const sequence = readOptional(raw, "sequence", (value) => readSequence(value, report));
 
   // The database requires status "error" exactly when an error is stored.
   const error = readOptional(raw, "error", (value) => readSpanError(value, report));
@@ -384,6 +394,7 @@ function validateSpan(raw: unknown, index: number, issues: SpanIssue[]): IngestS
     status === undefined ||
     startMs === undefined ||
     endMs === undefined ||
+    sequence === undefined ||
     error === undefined ||
     model === undefined ||
     provider === undefined ||
@@ -404,6 +415,7 @@ function validateSpan(raw: unknown, index: number, issues: SpanIssue[]): IngestS
     status,
     startTime: new Date(startMs).toISOString(),
     endTime: new Date(endMs).toISOString(),
+    sequence,
     error,
     model,
     provider,

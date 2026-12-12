@@ -591,6 +591,80 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     assert.equal(toolNode?.durationMs, 4500);
   });
 
+  test("sequence is stored, read back, and orders spans that start in the same millisecond", async () => {
+    const projectId = await newProject();
+    const traceId = newTraceId();
+    const sameMs = "2026-03-01T10:00:01.000Z";
+    const child = (spanId: string, sequence?: number) => ({
+      traceId,
+      spanId,
+      parentSpanId: "b000000000000001",
+      name: spanId,
+      kind: "tool",
+      status: "ok",
+      startTime: sameMs,
+      endTime: sameMs,
+      ...(sequence === undefined ? {} : { sequence }),
+    });
+    // Two roots in the same millisecond: sequence picks the summary's root,
+    // so it is also the tree's first root.
+    const root = (spanId: string, sequence: number) => ({
+      traceId,
+      spanId,
+      name: spanId,
+      kind: "agent",
+      status: "ok",
+      startTime: "2026-03-01T10:00:00.000Z",
+      endTime: "2026-03-01T10:00:05.000Z",
+      sequence,
+    });
+
+    await tracing.ingestSpans(
+      projectId,
+      validated([
+        child("b0000000000000a1", 3),
+        root("b0000000000000ff", 1),
+        child("b0000000000000a0"),
+        child("b0000000000000f2", 2),
+        root("b000000000000001", 0),
+      ]),
+    );
+
+    const stored = await tracing.getTrace(projectId, traceId);
+    assert.ok(stored !== null);
+    assert.deepEqual(
+      stored.spans.map((span) => [span.spanId, span.sequence]),
+      [
+        ["b000000000000001", 0],
+        ["b0000000000000ff", 1],
+        ["b0000000000000f2", 2],
+        ["b0000000000000a1", 3],
+        // No sequence: after every span of its millisecond that has one.
+        ["b0000000000000a0", null],
+      ],
+    );
+    assert.equal(stored.trace.rootSpanId, "b000000000000001");
+
+    const detail = await getTraceDetail(projectId, traceId, { repository: tracing });
+    assert.equal(detail?.spans[0]?.spanId, "b000000000000001");
+    assert.deepEqual(
+      detail?.spans[0]?.children.map((node) => node.spanId),
+      ["b0000000000000f2", "b0000000000000a1", "b0000000000000a0"],
+    );
+  });
+
+  test("the database rejects a negative sequence", async () => {
+    const projectId = await newProject();
+    const [root] = validated(agentTrace(newTraceId()));
+    assert.ok(root !== undefined);
+
+    // Bypasses the validator to hit spans_sequence_chk.
+    await assert.rejects(
+      () => tracing.ingestSpans(projectId, [{ ...root, sequence: -1 }]),
+      /spans_sequence_chk/,
+    );
+  });
+
   test("getTrace never returns another project's trace", async () => {
     const owner = await newProject();
     const other = await newProject();

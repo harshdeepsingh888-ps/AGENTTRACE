@@ -12,6 +12,7 @@ function span(
   parentSpanId: string | null,
   startSecond = 0,
   durationMs = 1000,
+  sequence: number | null = null,
 ): StoredSpan {
   const start = Date.UTC(2026, 0, 1) + startSecond * 1000;
   return {
@@ -23,6 +24,7 @@ function span(
     status: "ok",
     startTime: new Date(start).toISOString(),
     endTime: new Date(start + durationMs).toISOString(),
+    sequence,
     error: null,
     model: null,
     provider: null,
@@ -77,6 +79,36 @@ test("siblings and roots are ordered by startTime, then spanId", () => {
     "early-root",
     { root: ["d", "b", "c", "a"] },
     "second-root",
+  ]);
+});
+
+test("siblings that start in the same millisecond are ordered by sequence", () => {
+  // Spans started by Promise.all share a millisecond; the SDK numbers
+  // them in the order they started, and spanId (random) must not decide.
+  const tree = buildSpanTree([
+    span("root", null, 0, 10_000, 0),
+    span("ff-third", "root", 1, 0, 3),
+    span("aa-second", "root", 1, 0, 2),
+    span("cc-first", "root", 1, 0, 1),
+  ]);
+
+  assert.deepEqual(shape(tree.roots), [{ root: ["cc-first", "aa-second", "ff-third"] }]);
+});
+
+test("startTime outranks sequence, and spans without one come last within a millisecond", () => {
+  const tree = buildSpanTree([
+    span("root", null, 0, 10_000),
+    // Earlier start wins even with a higher sequence: sequences restart
+    // per client, so they only break ties.
+    span("late-low-seq", "root", 2, 0, 1),
+    span("early-high-seq", "root", 1, 0, 99),
+    span("a-no-seq", "root", 2, 0),
+    span("z-seq", "root", 2, 0, 5),
+    span("b-no-seq", "root", 2, 0),
+  ]);
+
+  assert.deepEqual(shape(tree.roots), [
+    { root: ["early-high-seq", "late-low-seq", "z-seq", "a-no-seq", "b-no-seq"] },
   ]);
 });
 

@@ -643,7 +643,7 @@ test("a span whose parent has not arrived is an orphan until it does", async (t)
   assert.equal(after.trace.name, "agent");
 });
 
-test("siblings are ordered by startTime, then spanId", async (t) => {
+test("siblings are ordered by startTime, then sequence, then spanId", async (t) => {
   const api = await startApi(t);
   const child = (spanId: string, startTime: string) =>
     span({ spanId, parentSpanId: "00f067aa0ba902b7", startTime, endTime: startTime });
@@ -669,6 +669,49 @@ test("siblings are ordered by startTime, then spanId", async (t) => {
       ],
     },
   ]);
+});
+
+test("two siblings started in the same millisecond come back in sequence order", async (t) => {
+  const api = await startApi(t);
+  const sameMs = "2026-01-01T00:00:01.000Z";
+  // Sent in the opposite order, with span ids that sort the other way.
+  const second = span({
+    spanId: "00000000000000a1",
+    parentSpanId: "00f067aa0ba902b7",
+    startTime: sameMs,
+    endTime: sameMs,
+    sequence: 2,
+  });
+  const first = span({
+    spanId: "00000000000000f1",
+    parentSpanId: "00f067aa0ba902b7",
+    startTime: sameMs,
+    endTime: sameMs,
+    sequence: 1,
+  });
+
+  await api.postSpans({ spans: [second, span({ sequence: 0 }), first] });
+
+  const body = (await api.send(`/v1/traces/${TRACE_ID}`)).body as TraceDetailBody;
+  assert.deepEqual(shape(body.spans), [
+    { "00f067aa0ba902b7": ["00000000000000f1", "00000000000000a1"] },
+  ]);
+  const [root] = body.spans;
+  assert.equal(root?.sequence, 0);
+  assert.deepEqual(
+    root?.children.map((child) => child.sequence),
+    [1, 2],
+  );
+});
+
+test("a span sent without a sequence reads back with sequence null", async (t) => {
+  const api = await startApi(t);
+  await api.postSpans({ spans: [span()] });
+
+  const body = (await api.send(`/v1/traces/${TRACE_ID}`)).body as TraceDetailBody;
+  const [root] = body.spans;
+  assert.equal(Object.prototype.hasOwnProperty.call(root, "sequence"), true);
+  assert.equal(root?.sequence, null);
 });
 
 test("another project's trace is a 404, identical to a trace that does not exist", async (t) => {

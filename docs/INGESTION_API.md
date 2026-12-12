@@ -128,6 +128,7 @@ The default is 5,242,880 bytes (5 MiB).
 | `status` | string | yes | `"ok"` or `"error"` |
 | `startTime` | string | yes | Timestamp, see [Timestamps](#timestamps) |
 | `endTime` | string | yes | Timestamp, not earlier than `startTime` |
+| `sequence` | integer or null | no | 0 to 2147483647. The span's position among its trace's spans in the order they started, numbered by the client. Spans that start in the same millisecond (a loop, `Promise.all`) are ordered by it. It only breaks ties: `startTime` is compared first. The SDK sets it; plain HTTP clients can leave it out |
 | `input` | any JSON | no | What the step received. See [input and output](#input-and-output) |
 | `output` | any JSON | no | What the step returned. See [input and output](#input-and-output) |
 | `error` | object or null | when `status` is `"error"` | `{ "message": string, "type"?: string, "stack"?: string }`. Required when `status` is `"error"`. Must be omitted or null when `status` is `"ok"`. `message` may be empty. `type` is 1 to 256 characters. Other keys are dropped |
@@ -271,7 +272,7 @@ new span arrives, so they do not depend on arrival order.
 | --- | --- | --- |
 | `traceId` | string | |
 | `name` | string or null | The root span's `name`. `null` until a span without a parent arrives |
-| `rootSpanId` | string or null | The root span's ID. If there are several roots, the earliest one wins, then the lowest `spanId` |
+| `rootSpanId` | string or null | The root span's ID. If there are several roots, the first in span order wins (see [span nodes](#get-v1tracestraceid)), so it is also the first root of the tree |
 | `status` | `"ok"` or `"error"` | The root span's `status`, so an agent that recovered from a failed tool call is `"ok"` and `errorCount` still shows the failure. Until a root arrives, `"error"` if any span received so far has status `"error"` |
 | `startTime` | string | Earliest span `startTime` |
 | `endTime` | string | Latest span `endTime`. This can be later than the root span's end |
@@ -318,6 +319,7 @@ The API never confirms that a trace exists outside the caller's project.
   - `durationMs` (integer): `endTime − startTime`.
   - `children` (array of span nodes).
 - Children, roots and orphans are each sorted by `startTime`, then
+  `sequence` (spans without one come after those with one), then
   `spanId`.
 - If a client sends parent links that form a cycle, the cycle is cut at
   its earliest span, which is listed under `orphans`.
@@ -376,6 +378,7 @@ curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
       "status": "ok",
       "startTime": "2026-01-15T09:30:00.000Z",
       "endTime": "2026-01-15T09:30:07.250Z",
+      "sequence": 0,
       "error": null,
       "model": null,
       "provider": null,
@@ -396,6 +399,7 @@ curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
           "status": "ok",
           "startTime": "2026-01-15T09:30:00.120Z",
           "endTime": "2026-01-15T09:30:07.100Z",
+          "sequence": 1,
           "error": null,
           "model": "claude-sonnet-5-5",
           "provider": "anthropic",
@@ -418,6 +422,7 @@ curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
               "status": "error",
               "startTime": "2026-01-15T09:30:01.000Z",
               "endTime": "2026-01-15T09:30:06.000Z",
+              "sequence": 2,
               "error": { "type": "TimeoutError", "message": "weather API timed out after 5000 ms" },
               "model": null,
               "provider": null,

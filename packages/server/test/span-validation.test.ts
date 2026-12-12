@@ -60,6 +60,7 @@ test("a minimal span is accepted and normalized with explicit defaults", () => {
     status: "ok",
     startTime: "2026-01-01T00:00:00.000Z",
     endTime: "2026-01-01T00:00:01.000Z",
+    sequence: null,
     error: null,
     model: null,
     provider: null,
@@ -85,10 +86,12 @@ test("a full span keeps every field", () => {
       outputTokens: 0,
       costUsd: 0.00012,
       attributes: { temperature: 0.2, tags: ["a"] },
+      sequence: 7,
     }),
   );
 
   assert.equal(span.parentSpanId, "00f067aa0ba902b8");
+  assert.equal(span.sequence, 7);
   assert.deepEqual(span.input, { messages: [{ role: "user", content: "hi" }] });
   assert.equal(span.output, "hello");
   assert.deepEqual(span.error, { type: "RateLimit", message: "429", stack: "at call()" });
@@ -119,10 +122,12 @@ test("other optional fields treat null as omitted", () => {
       outputTokens: null,
       costUsd: null,
       attributes: null,
+      sequence: null,
     }),
   );
 
   assert.equal(span.parentSpanId, null);
+  assert.equal(span.sequence, null);
   assert.equal(span.error, null);
   assert.deepEqual(span.attributes, {});
 });
@@ -279,6 +284,14 @@ test("token counts must be integers that fit the INTEGER column", () => {
   }
   assertRejects(validSpan({ outputTokens: -5 }), "outputTokens", /integer/);
   acceptOne(validSpan({ inputTokens: 2_147_483_647 }));
+});
+
+test("sequence must be an integer that fits the INTEGER column, from 0", () => {
+  for (const value of [-1, 0.5, 2_147_483_648, "3", true, Number.NaN]) {
+    assertRejects(validSpan({ sequence: value }), "sequence", /integer from 0 to 2147483647/);
+  }
+  assert.equal(acceptOne(validSpan({ sequence: 0 })).sequence, 0);
+  assert.equal(acceptOne(validSpan({ sequence: 2_147_483_647 })).sequence, 2_147_483_647);
 });
 
 test("costUsd must be a non-negative number that fits NUMERIC(14, 8)", () => {

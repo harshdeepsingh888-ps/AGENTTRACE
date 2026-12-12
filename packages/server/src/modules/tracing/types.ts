@@ -37,6 +37,12 @@ export interface IngestSpan {
   status: SpanStatus;
   startTime: string;
   endTime: string;
+  /**
+   * Position among the trace's spans in the order they started, as the
+   * client numbered them. Breaks ties between spans that started in the
+   * same millisecond. Null when the client sent none.
+   */
+  sequence: number | null;
   input?: JsonValue;
   output?: JsonValue;
   /** Present exactly when status is "error". */
@@ -59,7 +65,10 @@ export interface IngestResult {
 /** A stored span as the query API returns it: the ingested fields, read back. */
 export type StoredSpan = IngestSpan;
 
-/** A span in a trace tree. Children are sorted by startTime, then spanId. */
+/**
+ * A span in a trace tree. Children are sorted by startTime, then sequence
+ * (spans without one last), then spanId.
+ */
 export interface SpanNode extends StoredSpan {
   durationMs: number;
   children: SpanNode[];

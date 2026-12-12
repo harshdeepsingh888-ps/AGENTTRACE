@@ -7,11 +7,25 @@ export interface SpanTree {
   orphans: SpanNode[];
 }
 
-/** startTime, then spanId: a total order, so the tree is deterministic. */
-function compareSpans(a: StoredSpan, b: StoredSpan): number {
+/**
+ * startTime, then sequence (spans without one last), then spanId: a total
+ * order, so the tree is deterministic. Sequence alone would not do: it is
+ * per client, and spans from a client that sends none still need an order.
+ * Matches GET_SPANS_SQL in tracing.repo.ts.
+ */
+export function compareSpans(a: StoredSpan, b: StoredSpan): number {
   // Both are normalized UTC ISO strings, so text order is time order.
   if (a.startTime !== b.startTime) {
     return a.startTime < b.startTime ? -1 : 1;
+  }
+  if (a.sequence !== b.sequence) {
+    if (a.sequence === null) {
+      return 1;
+    }
+    if (b.sequence === null) {
+      return -1;
+    }
+    return a.sequence - b.sequence;
   }
   return a.spanId < b.spanId ? -1 : a.spanId > b.spanId ? 1 : 0;
 }

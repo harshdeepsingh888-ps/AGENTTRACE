@@ -97,7 +97,7 @@ export async function lockTraces(
 const INSERT_SPANS_SQL = `
   INSERT INTO spans (
     project_id, trace_id, span_id, parent_span_id, name, kind, status,
-    started_at, ended_at, input, output, error,
+    started_at, ended_at, sequence, input, output, error,
     model, provider, input_tokens, output_tokens, cost_usd, attributes
   )
   SELECT
@@ -110,6 +110,7 @@ const INSERT_SPANS_SQL = `
     s->>'status',
     (s->>'startTime')::timestamptz,
     (s->>'endTime')::timestamptz,
+    (s->>'sequence')::integer,
     s->'input',
     s->'output',
     NULLIF(s->'error', 'null'::jsonb),
@@ -128,7 +129,8 @@ const INSERT_SPANS_SQL = `
  * rather than adjusting it incrementally, so the result does not depend on
  * the order spans and batches arrived in, and re-ingesting is a no-op.
  * The root is the span without a parent; when a buggy client sends
- * several, the earliest (then lowest span_id) wins.
+ * several, the first in span order (see GET_SPANS_SQL) wins, so it is
+ * also the first root of the trace tree.
  *
  * The trace's status is its root span's status: an agent that recovered
  * from a failed tool call succeeded, and error_count still records the
@@ -143,12 +145,12 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
   SELECT
     s.project_id,
     s.trace_id,
-    (array_agg(s.name ORDER BY s.started_at, s.span_id)
+    (array_agg(s.name ORDER BY s.started_at, s.sequence NULLS LAST, s.span_id)
       FILTER (WHERE s.parent_span_id IS NULL))[1],
-    (array_agg(s.span_id ORDER BY s.started_at, s.span_id)
+    (array_agg(s.span_id ORDER BY s.started_at, s.sequence NULLS LAST, s.span_id)
       FILTER (WHERE s.parent_span_id IS NULL))[1],
     COALESCE(
-      (array_agg(s.status ORDER BY s.started_at, s.span_id)
+      (array_agg(s.status ORDER BY s.started_at, s.sequence NULLS LAST, s.span_id)
         FILTER (WHERE s.parent_span_id IS NULL))[1],
       CASE WHEN bool_or(s.status = 'error') THEN 'error' ELSE 'ok' END
     ),
@@ -205,15 +207,17 @@ const GET_TRACE_SQL = `
  * node-postgres turns both SQL NULL and a JSONB null into JS null, so the
  * has_* flags carry the difference between "not recorded" and "recorded
  * as null".
+ *
+ * The order matches compareSpans in trace-tree.ts.
  */
 const GET_SPANS_SQL = `
-  SELECT trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at,
+  SELECT trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
          input IS NOT NULL AS has_input, input,
          output IS NOT NULL AS has_output, output,
          error, model, provider, input_tokens, output_tokens, cost_usd, attributes
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2
-  ORDER BY started_at, span_id`;
+  ORDER BY started_at, sequence NULLS LAST, span_id`;
 
 /** As node-postgres returns it: BIGINT and NUMERIC arrive as strings. */
 interface TraceRow {
@@ -240,6 +244,7 @@ interface SpanRow {
   status: SpanStatus;
   started_at: Date;
   ended_at: Date;
+  sequence: number | null;
   has_input: boolean;
   input: JsonValue;
   has_output: boolean;
@@ -290,6 +295,7 @@ function toStoredSpan(row: SpanRow): StoredSpan {
     status: row.status,
     startTime: row.started_at.toISOString(),
     endTime: row.ended_at.toISOString(),
+    sequence: row.sequence,
     error: row.error,
     model: row.model,
     provider: row.provider,

@@ -1,3 +1,4 @@
+import { compareSpans } from "../../src/modules/tracing/trace-tree";
 import type { TracingRepository } from "../../src/modules/tracing/tracing.repo";
 import type {
   IngestSpan,
@@ -28,14 +29,8 @@ function sumOrNull(values: Array<number | null>): number | null {
   return recorded.length === 0 ? null : recorded.reduce((sum, value) => sum + value, 0);
 }
 
-function byStartThenSpanId(a: IngestSpan, b: IngestSpan): number {
-  return a.startTime === b.startTime
-    ? a.spanId.localeCompare(b.spanId)
-    : a.startTime.localeCompare(b.startTime);
-}
-
 function summarize(traceId: TraceId, spans: IngestSpan[]): TraceSummary {
-  const root = spans.filter((span) => span.parentSpanId === null).sort(byStartThenSpanId)[0];
+  const root = spans.filter((span) => span.parentSpanId === null).sort(compareSpans)[0];
   const startTime = spans.map((span) => span.startTime).sort()[0] ?? "";
   const endTime = spans.map((span) => span.endTime).sort().reverse()[0] ?? "";
   const errorCount = spans.filter((span) => span.status === "error").length;
