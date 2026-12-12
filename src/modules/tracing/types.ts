@@ -1,3 +1,4 @@
+import { NotFoundError } from "../../shared/errors";
 import type { JsonObject, JsonValue } from "../../shared/json";
 
 export type ProjectId = string;
@@ -53,4 +54,63 @@ export interface IngestResult {
   accepted: number;
   /** Spans already stored by an earlier request, left unchanged. */
   duplicates: number;
+}
+
+/** A stored span as the query API returns it: the ingested fields, read back. */
+export type StoredSpan = IngestSpan;
+
+/** A span in a trace tree. Children are sorted by startTime, then spanId. */
+export interface SpanNode extends StoredSpan {
+  durationMs: number;
+  children: SpanNode[];
+}
+
+/** One row of the trace list, recomputed from the trace's spans on ingest. */
+export interface TraceSummary {
+  traceId: TraceId;
+  /** The root span's name; null until the root span arrives. */
+  name: string | null;
+  rootSpanId: SpanId | null;
+  /** "error" if any span errored. */
+  status: SpanStatus;
+  /** Earliest span start. Can move earlier when late spans arrive. */
+  startTime: string;
+  /** Latest span end. */
+  endTime: string;
+  durationMs: number;
+  spanCount: number;
+  errorCount: number;
+  /** Sums over the spans; null when no span recorded the value. */
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+  /** When a new span last arrived. Retries of stored spans do not change it. */
+  updatedAt: string;
+}
+
+/** Keyset position in the newest-first trace list. */
+export interface TraceCursor {
+  startTime: string;
+  traceId: TraceId;
+}
+
+export interface TracePage {
+  traces: TraceSummary[];
+  /** Pass back as ?cursor= for the next page; null on the last page. */
+  nextCursor: string | null;
+}
+
+export interface TraceDetail {
+  trace: TraceSummary;
+  /** Root spans (no parent), each with its subtree. */
+  spans: SpanNode[];
+  /** Spans whose parent has not arrived (yet), each with its subtree. */
+  orphans: SpanNode[];
+}
+
+export class TraceNotFoundError extends NotFoundError {
+  constructor(traceId: string) {
+    super(`Trace not found: ${traceId}`);
+    this.name = "TraceNotFoundError";
+  }
 }

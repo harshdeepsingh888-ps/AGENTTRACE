@@ -10,7 +10,7 @@ import {
   listRuns,
   rerunFromNode,
 } from "./modules/runs/runs.service";
-import { ingestSpans } from "./modules/tracing/tracing.service";
+import { getTraceDetail, ingestSpans, listTraces } from "./modules/tracing/tracing.service";
 
 const DEFAULT_PORT = 4000;
 
@@ -47,6 +47,8 @@ function startServer(): void {
     v1: {
       findProjectIdByApiKey: (key) => findProjectIdByApiKey(key),
       ingestSpans: (projectId, spans) => ingestSpans(projectId, spans),
+      listTraces: (projectId, limit, after) => listTraces(projectId, limit, after),
+      getTraceDetail: (projectId, traceId) => getTraceDetail(projectId, traceId),
       ingestMaxBodyBytes,
     },
   });

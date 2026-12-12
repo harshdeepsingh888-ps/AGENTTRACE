@@ -1,9 +1,39 @@
 import type { Pool } from "pg";
 
-import type { IngestResult, IngestSpan, ProjectId, TraceId } from "./types";
+import type { JsonObject, JsonValue } from "../../shared/json";
+import type {
+  IngestResult,
+  IngestSpan,
+  ProjectId,
+  SpanError,
+  SpanId,
+  SpanKind,
+  SpanStatus,
+  StoredSpan,
+  TraceCursor,
+  TraceId,
+  TraceSummary,
+} from "./types";
 
+export interface ListTracesQuery {
+  /** Rows to return at most. */
+  limit: number;
+  /** Return only traces after this position in newest-first order. */
+  after: TraceCursor | null;
+}
+
+export interface StoredTrace {
+  trace: TraceSummary;
+  spans: StoredSpan[];
+}
+
+/** Every method is scoped to one project: no query can read another's rows. */
 export interface TracingRepository {
   ingestSpans(projectId: ProjectId, spans: readonly IngestSpan[]): Promise<IngestResult>;
+  /** Newest first: started_at DESC, then trace_id DESC. */
+  listTraces(projectId: ProjectId, query: ListTracesQuery): Promise<TraceSummary[]>;
+  /** The trace and all its spans, or null if this project has no such trace. */
+  getTrace(projectId: ProjectId, traceId: TraceId): Promise<StoredTrace | null>;
 }
 
 /**
@@ -38,6 +68,9 @@ const LOCK_TRACES_SQL = `
  * distinction, so its JSON null becomes SQL NULL to satisfy
  * spans_status_error_chk.
  *
+ * RETURNING lists only the spans actually inserted, which tells the
+ * caller which traces changed.
+ *
  * ON CONFLICT DO NOTHING makes retries safe: a span already stored keeps
  * its first-written content.
  */
@@ -67,7 +100,8 @@ const INSERT_SPANS_SQL = `
     (s->>'costUsd')::numeric,
     s->'attributes'
   FROM jsonb_array_elements($2::jsonb) AS s
-  ON CONFLICT (project_id, trace_id, span_id) DO NOTHING`;
+  ON CONFLICT (project_id, trace_id, span_id) DO NOTHING
+  RETURNING trace_id`;
 
 /**
  * Recomputes each touched trace's summary from all of its stored spans
@@ -113,6 +147,140 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
     cost_usd = EXCLUDED.cost_usd,
     updated_at = EXCLUDED.updated_at`;
 
+const TRACE_COLUMNS = `
+  trace_id, name, root_span_id, status, started_at, ended_at, span_count,
+  error_count, input_tokens, output_tokens, cost_usd, updated_at`;
+
+/**
+ * Keyset pagination: the row comparison matches the index order
+ * (project_id, started_at DESC, trace_id DESC), so each page is an index
+ * range scan however deep it is, unlike OFFSET.
+ */
+const LIST_TRACES_SQL = `
+  SELECT ${TRACE_COLUMNS} FROM traces
+  WHERE project_id = $1::uuid
+  ORDER BY started_at DESC, trace_id DESC
+  LIMIT $2`;
+
+const LIST_TRACES_AFTER_SQL = `
+  SELECT ${TRACE_COLUMNS} FROM traces
+  WHERE project_id = $1::uuid AND (started_at, trace_id) < ($3::timestamptz, $4::text)
+  ORDER BY started_at DESC, trace_id DESC
+  LIMIT $2`;
+
+const GET_TRACE_SQL = `
+  SELECT ${TRACE_COLUMNS} FROM traces
+  WHERE project_id = $1::uuid AND trace_id = $2`;
+
+/**
+ * node-postgres turns both SQL NULL and a JSONB null into JS null, so the
+ * has_* flags carry the difference between "not recorded" and "recorded
+ * as null".
+ */
+const GET_SPANS_SQL = `
+  SELECT trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at,
+         input IS NOT NULL AS has_input, input,
+         output IS NOT NULL AS has_output, output,
+         error, model, provider, input_tokens, output_tokens, cost_usd, attributes
+  FROM spans
+  WHERE project_id = $1::uuid AND trace_id = $2
+  ORDER BY started_at, span_id`;
+
+/** As node-postgres returns it: BIGINT and NUMERIC arrive as strings. */
+interface TraceRow {
+  trace_id: TraceId;
+  name: string | null;
+  root_span_id: SpanId | null;
+  status: SpanStatus;
+  started_at: Date;
+  ended_at: Date;
+  span_count: number;
+  error_count: number;
+  input_tokens: string | null;
+  output_tokens: string | null;
+  cost_usd: string | null;
+  updated_at: Date;
+}
+
+interface SpanRow {
+  trace_id: TraceId;
+  span_id: SpanId;
+  parent_span_id: SpanId | null;
+  name: string;
+  kind: SpanKind;
+  status: SpanStatus;
+  started_at: Date;
+  ended_at: Date;
+  has_input: boolean;
+  input: JsonValue;
+  has_output: boolean;
+  output: JsonValue;
+  error: SpanError | null;
+  model: string | null;
+  provider: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cost_usd: string | null;
+  attributes: JsonObject;
+}
+
+/**
+ * BIGINT and NUMERIC as numbers. Token sums stay far below 2^53, and cost
+ * is a float in the API anyway; clients wanting exact decimal arithmetic
+ * should sum span costs themselves.
+ */
+function toNumberOrNull(value: string | null): number | null {
+  return value === null ? null : Number(value);
+}
+
+function toTraceSummary(row: TraceRow): TraceSummary {
+  return {
+    traceId: row.trace_id,
+    name: row.name,
+    rootSpanId: row.root_span_id,
+    status: row.status,
+    startTime: row.started_at.toISOString(),
+    endTime: row.ended_at.toISOString(),
+    durationMs: row.ended_at.getTime() - row.started_at.getTime(),
+    spanCount: row.span_count,
+    errorCount: row.error_count,
+    inputTokens: toNumberOrNull(row.input_tokens),
+    outputTokens: toNumberOrNull(row.output_tokens),
+    costUsd: toNumberOrNull(row.cost_usd),
+    updatedAt: row.updated_at.toISOString(),
+  };
+}
+
+function toStoredSpan(row: SpanRow): StoredSpan {
+  const span: StoredSpan = {
+    traceId: row.trace_id,
+    spanId: row.span_id,
+    parentSpanId: row.parent_span_id,
+    name: row.name,
+    kind: row.kind,
+    status: row.status,
+    startTime: row.started_at.toISOString(),
+    endTime: row.ended_at.toISOString(),
+    error: row.error,
+    model: row.model,
+    provider: row.provider,
+    inputTokens: row.input_tokens,
+    outputTokens: row.output_tokens,
+    costUsd: toNumberOrNull(row.cost_usd),
+    attributes: row.attributes,
+  };
+
+  // Absent means not recorded; a recorded null is kept as null.
+  if (row.has_input) {
+    span.input = row.input;
+  }
+  if (row.has_output) {
+    span.output = row.output;
+  }
+
+  return span;
+}
+
 function toError(value: unknown): Error {
   return value instanceof Error ? value : new Error(String(value));
 }
@@ -137,11 +305,20 @@ export function createTracingRepository(pool: Pool): TracingRepository {
       try {
         await client.query("BEGIN");
         await client.query(LOCK_TRACES_SQL, [TRACE_LOCK_NAMESPACE, projectId, traceIds]);
-        const inserted = await client.query(INSERT_SPANS_SQL, [projectId, JSON.stringify(spans)]);
-        await client.query(UPSERT_TRACE_SUMMARIES_SQL, [projectId, traceIds]);
+        const inserted = await client.query<{ trace_id: TraceId }>(INSERT_SPANS_SQL, [
+          projectId,
+          JSON.stringify(spans),
+        ]);
+
+        // Only traces that gained spans need a new summary; a pure retry
+        // leaves summaries, including updated_at, untouched.
+        const changedTraceIds = [...new Set(inserted.rows.map((row) => row.trace_id))].sort();
+        if (changedTraceIds.length > 0) {
+          await client.query(UPSERT_TRACE_SUMMARIES_SQL, [projectId, changedTraceIds]);
+        }
         await client.query("COMMIT");
 
-        const accepted = inserted.rowCount ?? 0;
+        const accepted = inserted.rows.length;
         return { accepted, duplicates: spans.length - accepted };
       } catch (error) {
         try {
@@ -149,6 +326,55 @@ export function createTracingRepository(pool: Pool): TracingRepository {
         } catch (rollbackError) {
           // The connection is in an unknown state; release(error) below
           // destroys it instead of returning it to the pool.
+          brokenConnection = toError(rollbackError);
+        }
+        throw error;
+      } finally {
+        client.release(brokenConnection);
+      }
+    },
+
+    async listTraces(projectId, { limit, after }) {
+      const result =
+        after === null
+          ? await pool.query<TraceRow>(LIST_TRACES_SQL, [projectId, limit])
+          : await pool.query<TraceRow>(LIST_TRACES_AFTER_SQL, [
+              projectId,
+              limit,
+              after.startTime,
+              after.traceId,
+            ]);
+
+      return result.rows.map(toTraceSummary);
+    },
+
+    /**
+     * Reads the summary and the spans in one REPEATABLE READ snapshot, so
+     * an ingest landing in between cannot make them disagree (say, a
+     * spanCount of 3 next to 4 spans).
+     */
+    async getTrace(projectId, traceId) {
+      const client = await pool.connect();
+      let brokenConnection: Error | undefined;
+
+      try {
+        await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+        const traceResult = await client.query<TraceRow>(GET_TRACE_SQL, [projectId, traceId]);
+        const traceRow = traceResult.rows[0];
+        const spanResult =
+          traceRow === undefined
+            ? undefined
+            : await client.query<SpanRow>(GET_SPANS_SQL, [projectId, traceId]);
+        await client.query("COMMIT");
+
+        if (traceRow === undefined || spanResult === undefined) {
+          return null;
+        }
+        return { trace: toTraceSummary(traceRow), spans: spanResult.rows.map(toStoredSpan) };
+      } catch (error) {
+        try {
+          await client.query("ROLLBACK");
+        } catch (rollbackError) {
           brokenConnection = toError(rollbackError);
         }
         throw error;

@@ -16,6 +16,8 @@ export function createTracingRouter(deps: TracingRouterDeps): Router {
   // express.json's 100kb default, so this route gets its own parser and
   // limit. Oversized bodies become a 413 in the error middleware.
   router.post("/spans", express.json({ limit: deps.ingestMaxBodyBytes }), controller.ingestSpans);
+  router.get("/traces", controller.listTraces);
+  router.get("/traces/:traceId", controller.getTrace);
 
   return router;
 }

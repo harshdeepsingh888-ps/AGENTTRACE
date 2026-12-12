@@ -8,7 +8,9 @@ import { runMigrations } from "../src/config/migrate";
 import { generateApiKey } from "../src/modules/auth/api-keys";
 import { createApiKeysRepository, type ApiKeysRepository } from "../src/modules/auth/api-keys.repo";
 import { validateSpanBatch } from "../src/modules/tracing/span-validation";
+import { decodeCursor } from "../src/modules/tracing/cursor";
 import { createTracingRepository, type TracingRepository } from "../src/modules/tracing/tracing.repo";
+import { getTraceDetail, listTraces } from "../src/modules/tracing/tracing.service";
 import type { IngestSpan, ProjectId, TraceId } from "../src/modules/tracing/types";
 
 /**
@@ -156,8 +158,19 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     const traceId = newTraceId();
     const spans = validated(agentTrace(traceId));
 
+    const updatedAt = async () =>
+      (
+        await pool.query<{ updated_at: Date }>(
+          `SELECT updated_at FROM traces WHERE project_id = $1 AND trace_id = $2`,
+          [projectId, traceId],
+        )
+      ).rows[0]?.updated_at.getTime();
+
     assert.deepEqual(await tracing.ingestSpans(projectId, spans), { accepted: 3, duplicates: 0 });
+    const firstUpdatedAt = await updatedAt();
     assert.deepEqual(await tracing.ingestSpans(projectId, spans), { accepted: 0, duplicates: 3 });
+    // A pure retry does not touch the summary at all.
+    assert.equal(await updatedAt(), firstUpdatedAt);
     assert.deepEqual(await tracing.ingestSpans(projectId, spans.slice(1)), {
       accepted: 0,
       duplicates: 2,
@@ -377,5 +390,146 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       stored.rows.map((row) => row.key_prefix),
       [first.keyPrefix, second.keyPrefix],
     );
+  });
+
+  // -------------------------------------------------------------------
+  // Query API
+  // -------------------------------------------------------------------
+
+  test("getTrace reads back the tree, absent vs null payloads, and numeric types", async () => {
+    const projectId = await newProject();
+    const traceId = newTraceId();
+    const [root, llm, tool] = agentTrace(traceId);
+    await tracing.ingestSpans(
+      projectId,
+      validated([
+        { ...root, input: null, output: { answer: null }, attributes: { "gen_ai.system": "x" } },
+        { ...llm, input: [{ role: "user", content: "hi" }], model: "m", provider: "p" },
+        tool,
+      ]),
+    );
+
+    const detail = await getTraceDetail(projectId, traceId, { repository: tracing });
+
+    assert.ok(detail !== null);
+    assert.deepEqual(detail.trace, {
+      traceId,
+      name: "answer-question",
+      rootSpanId: "a000000000000001",
+      status: "error",
+      startTime: "2026-03-01T10:00:00.000Z",
+      endTime: "2026-03-01T10:00:06.500Z",
+      durationMs: 6500,
+      spanCount: 3,
+      errorCount: 1,
+      inputTokens: 1205,
+      outputTokens: 80,
+      costUsd: 0.0123001,
+      updatedAt: detail.trace.updatedAt,
+    });
+    assert.match(detail.trace.updatedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    assert.deepEqual(detail.orphans, []);
+
+    const [rootNode] = detail.spans;
+    assert.ok(rootNode !== undefined);
+    assert.equal(Object.prototype.hasOwnProperty.call(rootNode, "input"), true);
+    assert.equal(rootNode.input, null);
+    assert.deepEqual(rootNode.output, { answer: null });
+    assert.deepEqual(rootNode.attributes, { "gen_ai.system": "x" });
+    assert.equal(rootNode.durationMs, 5000);
+
+    const [llmNode, toolNode] = rootNode.children;
+    assert.deepEqual(llmNode?.input, [{ role: "user", content: "hi" }]);
+    assert.equal(Object.prototype.hasOwnProperty.call(llmNode, "output"), false);
+    assert.equal(llmNode?.costUsd, 0.0123);
+    assert.equal(llmNode?.inputTokens, 1200);
+    assert.equal(llmNode?.model, "m");
+    assert.equal(Object.prototype.hasOwnProperty.call(toolNode, "input"), false);
+    assert.deepEqual(toolNode?.error, { type: "HTTPError", message: "503" });
+    assert.equal(toolNode?.costUsd, 0.0000001);
+    assert.equal(toolNode?.durationMs, 4500);
+  });
+
+  test("getTrace never returns another project's trace", async () => {
+    const owner = await newProject();
+    const other = await newProject();
+    const traceId = newTraceId();
+    await tracing.ingestSpans(owner, validated(agentTrace(traceId)));
+
+    assert.equal(await tracing.getTrace(other, traceId), null);
+    assert.equal(await getTraceDetail(other, traceId, { repository: tracing }), null);
+    assert.notEqual(await tracing.getTrace(owner, traceId), null);
+  });
+
+  test("listTraces pages newest first through ties without gaps or repeats", async () => {
+    const projectId = await newProject();
+    const other = await newProject();
+    const at = (second: number) => `2026-04-01T00:00:${String(second).padStart(2, "0")}.000Z`;
+    // Three traces share one start instant, so trace_id must break the tie.
+    const starts = [10, 20, 20, 20, 30, 5, 40];
+    const traceIds = starts.map(() => newTraceId());
+
+    await tracing.ingestSpans(
+      projectId,
+      validated(
+        traceIds.map((traceId, index) => ({
+          traceId,
+          spanId: "b000000000000001",
+          name: `trace-${index}`,
+          kind: "agent",
+          status: "ok",
+          startTime: at(starts[index] ?? 0),
+          endTime: at(50),
+        })),
+      ),
+    );
+    // Another project's newer trace must not show up.
+    await tracing.ingestSpans(other, validated([{ ...agentTrace(newTraceId())[0] }]));
+
+    const expected = traceIds
+      .map((traceId, index) => ({ traceId, start: at(starts[index] ?? 0) }))
+      .sort((a, b) =>
+        a.start === b.start ? b.traceId.localeCompare(a.traceId) : b.start.localeCompare(a.start),
+      )
+      .map((entry) => entry.traceId);
+
+    const seen: string[] = [];
+    let cursor = null;
+    let pages = 0;
+    do {
+      const page = await listTraces(projectId, 2, cursor, { repository: tracing });
+      seen.push(...page.traces.map((trace) => trace.traceId));
+      cursor = page.nextCursor === null ? null : decodeCursor(page.nextCursor);
+      assert.ok(page.nextCursor === null || cursor !== null, "nextCursor must decode");
+      pages += 1;
+    } while (cursor !== null);
+
+    assert.deepEqual(seen, expected);
+    assert.equal(pages, 4);
+  });
+
+  test("the keyset list query is served in index order, with no sort step", async () => {
+    const projectId = await newProject();
+    const client = await pool.connect();
+
+    try {
+      // Few rows make a sequential scan cheapest; disabling it shows
+      // whether the index can serve this exact WHERE and ORDER BY.
+      await client.query("BEGIN");
+      await client.query("SET LOCAL enable_seqscan = off");
+      const plan = await client.query<{ "QUERY PLAN": string }>(
+        `EXPLAIN SELECT trace_id FROM traces
+          WHERE project_id = $1 AND (started_at, trace_id) < ($2::timestamptz, $3::text)
+          ORDER BY started_at DESC, trace_id DESC LIMIT 21`,
+        [projectId, "2026-01-01T00:00:00.000Z", "f".repeat(32)],
+      );
+      const text = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
+
+      assert.match(text, /Index (Only )?Scan using traces_project_started_idx/);
+      assert.doesNotMatch(text, /Sort/);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
   });
 });

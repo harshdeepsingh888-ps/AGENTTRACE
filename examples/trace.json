@@ -1,0 +1,45 @@
+{
+  "spans": [
+    {
+      "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "spanId": "00f067aa0ba902b7",
+      "name": "weather-agent",
+      "kind": "agent",
+      "status": "ok",
+      "startTime": "2026-01-15T09:30:00.000Z",
+      "endTime": "2026-01-15T09:30:07.250Z",
+      "input": { "question": "Do I need an umbrella in Oslo today?" },
+      "output": { "answer": "I couldn't reach the weather service, so I can't say for sure." }
+    },
+    {
+      "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "spanId": "00f067aa0ba902b8",
+      "parentSpanId": "00f067aa0ba902b7",
+      "name": "chat",
+      "kind": "llm",
+      "status": "ok",
+      "startTime": "2026-01-15T09:30:00.120Z",
+      "endTime": "2026-01-15T09:30:07.100Z",
+      "input": [{ "role": "user", "content": "Do I need an umbrella in Oslo today?" }],
+      "output": [{ "role": "assistant", "content": "I couldn't reach the weather service, so I can't say for sure." }],
+      "model": "claude-sonnet-5-5",
+      "provider": "anthropic",
+      "inputTokens": 412,
+      "outputTokens": 38,
+      "costUsd": 0.001806,
+      "attributes": { "gen_ai.request.temperature": 0.2 }
+    },
+    {
+      "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "spanId": "00f067aa0ba902b9",
+      "parentSpanId": "00f067aa0ba902b8",
+      "name": "get_weather",
+      "kind": "tool",
+      "status": "error",
+      "startTime": "2026-01-15T09:30:01.000Z",
+      "endTime": "2026-01-15T09:30:06.000Z",
+      "input": { "city": "Oslo" },
+      "error": { "type": "TimeoutError", "message": "weather API timed out after 5000 ms" }
+    }
+  ]
+}

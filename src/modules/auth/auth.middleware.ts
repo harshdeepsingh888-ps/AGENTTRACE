@@ -46,7 +46,7 @@ export function createApiKeyAuth(deps: ApiKeyAuthDeps): RequestHandler {
  * the auth middleware: a wiring bug, which must never silently fall back
  * to some default project.
  */
-export function requireProjectId(request: Request): ProjectId {
+export function requireProjectId(request: Pick<Request, "projectId">): ProjectId {
   if (request.projectId === undefined) {
     throw new Error("No authenticated project: route is missing the API-key middleware");
   }

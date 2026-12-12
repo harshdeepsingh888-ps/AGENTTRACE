@@ -49,6 +49,11 @@ const UNSTORABLE_TEXT_PATTERN =
 const UNSTORABLE_TEXT_MESSAGE =
   "contains a NUL character (\\u0000) or an unpaired UTF-16 surrogate, which cannot be stored";
 
+/** Well-formed trace id: 32 lowercase hex characters. */
+export function isTraceId(value: string): boolean {
+  return TRACE_ID_PATTERN.test(value);
+}
+
 function hasOwn(record: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(record, key);
 }

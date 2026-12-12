@@ -9,7 +9,8 @@ import { generateApiKey } from "../src/modules/auth/api-keys";
 import { findProjectIdByApiKey } from "../src/modules/auth/api-keys.service";
 import type { RunsRouterDeps } from "../src/modules/runs/runs.routes";
 import { createDefaultNodeTypeRegistry } from "../src/modules/nodes/builtins";
-import { ingestSpans } from "../src/modules/tracing/tracing.service";
+import { encodeCursor } from "../src/modules/tracing/cursor";
+import { getTraceDetail, ingestSpans, listTraces } from "../src/modules/tracing/tracing.service";
 import {
   createInMemoryTracingRepository,
   type InMemoryTracingRepository,
@@ -72,6 +73,8 @@ async function startApi(t: TestContext, overrides: Partial<V1Deps> = {}): Promis
         },
       }),
     ingestSpans: (projectId, spans) => ingestSpans(projectId, spans, { repository }),
+    listTraces: (projectId, limit, after) => listTraces(projectId, limit, after, { repository }),
+    getTraceDetail: (projectId, traceId) => getTraceDetail(projectId, traceId, { repository }),
     ingestMaxBodyBytes: DEFAULT_INGEST_MAX_BODY_BYTES,
     ...overrides,
   };
@@ -444,4 +447,325 @@ test("a repository failure is a 500 that does not leak details", async (t) => {
   assert.equal(response.status, 500);
   assert.equal(JSON.stringify(response.body).includes("10.0.0.5"), false);
   assert.equal(errorCode(response), "INTERNAL_ERROR");
+});
+
+// ---------------------------------------------------------------------
+// GET /v1/traces/:traceId
+// ---------------------------------------------------------------------
+
+interface SpanNodeBody {
+  spanId: string;
+  durationMs: number;
+  children: SpanNodeBody[];
+  [field: string]: unknown;
+}
+
+interface TraceDetailBody {
+  trace: Record<string, unknown>;
+  spans: SpanNodeBody[];
+  orphans: SpanNodeBody[];
+}
+
+/** spanId of each node with its children, for comparing tree shapes. */
+function shape(nodes: SpanNodeBody[]): unknown[] {
+  return nodes.map((node) =>
+    node.children.length === 0 ? node.spanId : { [node.spanId]: shape(node.children) },
+  );
+}
+
+test("GET /v1/traces/:traceId returns the summary and the span tree", async (t) => {
+  const api = await startApi(t);
+  await api.postSpans({ spans: THREE_SPANS });
+
+  const response = await api.send(`/v1/traces/${TRACE_ID}`);
+
+  assert.equal(response.status, 200);
+  const body = response.body as TraceDetailBody;
+  assert.deepEqual(body.trace, {
+    traceId: TRACE_ID,
+    name: "agent",
+    rootSpanId: "00f067aa0ba902b7",
+    status: "error",
+    startTime: "2026-01-01T00:00:00.000Z",
+    endTime: "2026-01-01T00:00:03.000Z",
+    durationMs: 3000,
+    spanCount: 3,
+    errorCount: 1,
+    inputTokens: 42,
+    outputTokens: 7,
+    costUsd: 0.00063,
+    updatedAt: "2026-06-01T00:00:00.000Z",
+  });
+  assert.deepEqual(shape(body.spans), [
+    { "00f067aa0ba902b7": ["00f067aa0ba902b8", "00f067aa0ba902b9"] },
+  ]);
+  assert.deepEqual(body.orphans, []);
+
+  const [root] = body.spans;
+  assert.equal(root?.durationMs, 3000);
+  assert.deepEqual(
+    root?.children.map((child) => child.durationMs),
+    [1300, 500],
+  );
+  assert.deepEqual(root?.children[1]?.error, {
+    type: "TimeoutError",
+    message: "weather API timed out",
+  });
+  assert.equal(root?.children[0]?.costUsd, 0.00063);
+});
+
+test("input and output: an unrecorded value is absent, a recorded null stays null", async (t) => {
+  const api = await startApi(t);
+  await api.postSpans({
+    spans: [
+      span({ input: null }),
+      span({ spanId: "00f067aa0ba902b8", parentSpanId: "00f067aa0ba902b7", output: [null] }),
+    ],
+  });
+
+  const body = (await api.send(`/v1/traces/${TRACE_ID}`)).body as TraceDetailBody;
+  const root = body.spans[0];
+  const child = root?.children[0];
+
+  assert.equal(Object.prototype.hasOwnProperty.call(root, "input"), true);
+  assert.equal(root?.input, null);
+  assert.equal(Object.prototype.hasOwnProperty.call(root, "output"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(child, "input"), false);
+  assert.deepEqual(child?.output, [null]);
+});
+
+test("a span whose parent has not arrived is an orphan until it does", async (t) => {
+  const api = await startApi(t);
+  const [root, llm, tool] = THREE_SPANS;
+  const grandchild = span({
+    spanId: "00f067aa0ba902c0",
+    parentSpanId: "00f067aa0ba902b9",
+    name: "http.get",
+    kind: "function",
+    startTime: "2026-01-01T00:00:01.600Z",
+    endTime: "2026-01-01T00:00:01.900Z",
+  });
+
+  await api.postSpans({ spans: [llm, grandchild] });
+  const before = (await api.send(`/v1/traces/${TRACE_ID}`)).body as TraceDetailBody;
+
+  assert.equal(before.trace.name, null);
+  assert.equal(before.trace.rootSpanId, null);
+  assert.deepEqual(before.spans, []);
+  assert.deepEqual(shape(before.orphans), ["00f067aa0ba902b8", "00f067aa0ba902c0"]);
+
+  await api.postSpans({ spans: [tool] });
+  const middle = (await api.send(`/v1/traces/${TRACE_ID}`)).body as TraceDetailBody;
+  assert.deepEqual(shape(middle.orphans), [
+    "00f067aa0ba902b8",
+    { "00f067aa0ba902b9": ["00f067aa0ba902c0"] },
+  ]);
+
+  await api.postSpans({ spans: [root] });
+  const after = (await api.send(`/v1/traces/${TRACE_ID}`)).body as TraceDetailBody;
+  assert.deepEqual(shape(after.spans), [
+    { "00f067aa0ba902b7": ["00f067aa0ba902b8", { "00f067aa0ba902b9": ["00f067aa0ba902c0"] }] },
+  ]);
+  assert.deepEqual(after.orphans, []);
+  assert.equal(after.trace.name, "agent");
+});
+
+test("siblings are ordered by startTime, then spanId", async (t) => {
+  const api = await startApi(t);
+  const child = (spanId: string, startTime: string) =>
+    span({ spanId, parentSpanId: "00f067aa0ba902b7", startTime, endTime: startTime });
+
+  await api.postSpans({
+    spans: [
+      child("00000000000000c2", "2026-01-01T00:00:02Z"),
+      child("00000000000000b2", "2026-01-01T00:00:01Z"),
+      child("00000000000000a2", "2026-01-01T00:00:02Z"),
+      span(),
+      child("00000000000000d1", "2026-01-01T00:00:00.5Z"),
+    ],
+  });
+
+  const body = (await api.send(`/v1/traces/${TRACE_ID}`)).body as TraceDetailBody;
+  assert.deepEqual(shape(body.spans), [
+    {
+      "00f067aa0ba902b7": [
+        "00000000000000d1",
+        "00000000000000b2",
+        "00000000000000a2",
+        "00000000000000c2",
+      ],
+    },
+  ]);
+});
+
+test("another project's trace is a 404, identical to a trace that does not exist", async (t) => {
+  const api = await startApi(t);
+  await api.postSpans({ spans: THREE_SPANS }, KEY_A.key);
+
+  const otherProject = await api.send(`/v1/traces/${TRACE_ID}`, { key: KEY_B.key });
+  await api.postSpans({ spans: [span({ traceId: "c".repeat(32) })] }, KEY_B.key);
+  const missing = await api.send(`/v1/traces/${"d".repeat(32)}`, { key: KEY_B.key });
+
+  assert.equal(otherProject.status, 404);
+  assert.deepEqual(otherProject.body, {
+    error: { code: "NOT_FOUND", message: `Trace not found: ${TRACE_ID}` },
+  });
+  assert.equal(missing.status, 404);
+  assert.equal(errorCode(missing), "NOT_FOUND");
+});
+
+test("a malformed trace id is a 404", async (t) => {
+  const api = await startApi(t);
+  await api.postSpans({ spans: THREE_SPANS });
+
+  for (const traceId of [TRACE_ID.toUpperCase(), TRACE_ID.slice(1), `${TRACE_ID}0`, "x", "%20"]) {
+    const response = await api.send(`/v1/traces/${traceId}`);
+    assert.equal(response.status, 404, traceId);
+    assert.equal(errorCode(response), "NOT_FOUND");
+  }
+});
+
+test("GET /v1/traces and /v1/traces/:traceId require a key", async (t) => {
+  const api = await startApi(t);
+
+  assert.equal((await api.send("/v1/traces", { key: null })).status, 401);
+  assert.equal((await api.send(`/v1/traces/${TRACE_ID}`, { key: null })).status, 401);
+});
+
+// ---------------------------------------------------------------------
+// GET /v1/traces
+// ---------------------------------------------------------------------
+
+interface TracePageBody {
+  traces: Array<{ traceId: string; startTime: string }>;
+  nextCursor: string | null;
+}
+
+/** One single-span trace per id, started at the given second of 2026-01-01. */
+async function ingestTraces(api: TestApi, startSeconds: Record<string, number>, key = KEY_A.key) {
+  const spans = Object.entries(startSeconds).map(([traceId, second]) => {
+    const startTime = `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
+    return span({ traceId, startTime, endTime: startTime });
+  });
+  const response = await api.postSpans({ spans }, key);
+  assert.equal(response.status, 200);
+}
+
+const T1 = "1".repeat(32);
+const T2 = "2".repeat(32);
+const T3 = "3".repeat(32);
+const T4 = "4".repeat(32);
+const T5 = "5".repeat(32);
+
+test("GET /v1/traces pages newest first with an opaque cursor until nextCursor is null", async (t) => {
+  const api = await startApi(t);
+  // T2 and T4 start at the same instant: trace id breaks the tie, descending.
+  await ingestTraces(api, { [T1]: 10, [T2]: 30, [T3]: 20, [T4]: 30, [T5]: 40 });
+
+  const pages: TracePageBody[] = [];
+  let path = "/v1/traces?limit=2";
+  for (;;) {
+    const response = await api.send(path);
+    assert.equal(response.status, 200);
+    const page = response.body as TracePageBody;
+    pages.push(page);
+    if (page.nextCursor === null) {
+      break;
+    }
+    assert.match(page.nextCursor, /^[A-Za-z0-9_-]+$/);
+    path = `/v1/traces?limit=2&cursor=${page.nextCursor}`;
+  }
+
+  assert.deepEqual(
+    pages.map((page) => page.traces.map((trace) => trace.traceId)),
+    [[T5, T4], [T2, T3], [T1]],
+  );
+});
+
+test("a last page that is exactly full has no nextCursor, so there is no empty page", async (t) => {
+  const api = await startApi(t);
+  await ingestTraces(api, { [T1]: 1, [T2]: 2, [T3]: 3, [T4]: 4 });
+
+  const first = (await api.send("/v1/traces?limit=2")).body as TracePageBody;
+  const second = (await api.send(`/v1/traces?limit=2&cursor=${first.nextCursor}`))
+    .body as TracePageBody;
+
+  assert.equal(second.traces.length, 2);
+  assert.equal(second.nextCursor, null);
+});
+
+test("GET /v1/traces defaults to 20 traces and lists only the key's project", async (t) => {
+  const api = await startApi(t);
+  const many = Object.fromEntries(
+    Array.from({ length: 25 }, (_, index) => [(index + 1).toString(16).padStart(32, "0"), index]),
+  );
+  await ingestTraces(api, many);
+  await ingestTraces(api, { [T5]: 59 }, KEY_B.key);
+
+  const projectA = (await api.send("/v1/traces")).body as TracePageBody;
+  const projectB = (await api.send("/v1/traces", { key: KEY_B.key })).body as TracePageBody;
+  const empty = await startApi(t);
+  const none = (await empty.send("/v1/traces")).body as TracePageBody;
+
+  assert.equal(projectA.traces.length, 20);
+  assert.notEqual(projectA.nextCursor, null);
+  assert.equal(projectA.traces.some((trace) => trace.traceId === T5), false);
+  assert.deepEqual(
+    projectB.traces.map((trace) => trace.traceId),
+    [T5],
+  );
+  assert.deepEqual(none, { traces: [], nextCursor: null });
+});
+
+test("an invalid limit is a 400", async (t) => {
+  const api = await startApi(t);
+
+  for (const query of ["limit=0", "limit=101", "limit=abc", "limit=2.5", "limit=1&limit=2"]) {
+    const response = await api.send(`/v1/traces?${query}`);
+    assert.equal(response.status, 400, query);
+    assert.deepEqual(response.body, {
+      error: { code: "VALIDATION_ERROR", message: "limit must be an integer from 1 to 100" },
+    });
+  }
+});
+
+test("a malformed or tampered cursor is a 400, never a 500 or a silent restart", async (t) => {
+  const api = await startApi(t);
+  await ingestTraces(api, { [T1]: 1, [T2]: 2 });
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const valid = encodeCursor({ startTime: "2026-01-01T00:00:02.000Z", traceId: T2 });
+
+  const cursors = [
+    "not-a-cursor!",
+    "abc",
+    `${valid}x`,
+    encode({ v: 2, t: "2026-01-01T00:00:02.000Z", id: T2 }),
+    encode({ v: 1, t: "2026-02-30T00:00:00.000Z", id: T2 }),
+    encode({ v: 1, t: "2026-01-01T00:00:02Z", id: T2 }),
+    encode({ v: 1, t: "2026-01-01T00:00:02.000Z", id: "ZZ" }),
+    encode([1, 2]),
+    "a".repeat(300),
+  ];
+
+  for (const cursor of cursors) {
+    const response = await api.send(`/v1/traces?cursor=${encodeURIComponent(cursor)}`);
+    assert.equal(response.status, 400, cursor);
+    assert.equal(errorCode(response), "VALIDATION_ERROR");
+  }
+
+  const repeated = await api.send(`/v1/traces?cursor=${valid}&cursor=${valid}`);
+  assert.equal(repeated.status, 400);
+});
+
+test("an empty cursor means the first page", async (t) => {
+  const api = await startApi(t);
+  await ingestTraces(api, { [T1]: 1 });
+
+  const response = await api.send("/v1/traces?cursor=");
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    (response.body as TracePageBody).traces.map((trace) => trace.traceId),
+    [T1],
+  );
 });
