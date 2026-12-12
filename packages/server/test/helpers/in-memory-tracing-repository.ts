@@ -3,7 +3,9 @@ import type { TracingRepository } from "../../src/modules/tracing/tracing.repo";
 import type {
   IngestSpan,
   ProjectId,
+  SpanOutline,
   StoredSpan,
+  TraceFilter,
   TraceId,
   TraceSummary,
 } from "../../src/modules/tracing/types";
@@ -49,6 +51,37 @@ function summarize(traceId: TraceId, spans: IngestSpan[]): TraceSummary {
     outputTokens: sumOrNull(spans.map((span) => span.outputTokens)),
     costUsd: sumOrNull(spans.map((span) => span.costUsd)),
     updatedAt: UPDATED_AT,
+  };
+}
+
+function matchesFilter(trace: TraceSummary, filter: TraceFilter): boolean {
+  if (filter.status !== null && trace.status !== filter.status) {
+    return false;
+  }
+  if (filter.nameContains !== null) {
+    // Like ILIKE '%text%' with the wildcards escaped: a literal substring.
+    return (
+      trace.name !== null && trace.name.toLowerCase().includes(filter.nameContains.toLowerCase())
+    );
+  }
+  return true;
+}
+
+/** Bytes of a value as JSON text, the way payloadBytes counts. */
+function jsonBytes(value: unknown): number {
+  return Buffer.byteLength(JSON.stringify(value), "utf8");
+}
+
+function toOutline(span: IngestSpan): SpanOutline {
+  const { input, output, attributes, ...rest } = structuredClone(span);
+  const hasInput = Object.prototype.hasOwnProperty.call(span, "input");
+  const hasOutput = Object.prototype.hasOwnProperty.call(span, "output");
+  return {
+    ...rest,
+    hasInput,
+    hasOutput,
+    payloadBytes:
+      (hasInput ? jsonBytes(input) : 0) + (hasOutput ? jsonBytes(output) : 0) + jsonBytes(attributes),
   };
 }
 
@@ -98,7 +131,7 @@ export function createInMemoryTracingRepository(): InMemoryTracingRepository {
       return { accepted, duplicates: spans.length - accepted };
     },
 
-    async listTraces(projectId, { limit, after }) {
+    async listTraces(projectId, { limit, after, filter }) {
       return [...spansByTrace(projectId)]
         .map(([traceId, spans]) => summarize(traceId, spans))
         .sort(newestFirst)
@@ -108,6 +141,7 @@ export function createInMemoryTracingRepository(): InMemoryTracingRepository {
             trace.startTime < after.startTime ||
             (trace.startTime === after.startTime && trace.traceId < after.traceId),
         )
+        .filter((trace) => matchesFilter(trace, filter))
         .slice(0, limit);
     },
 
@@ -121,6 +155,20 @@ export function createInMemoryTracingRepository(): InMemoryTracingRepository {
         trace: summarize(traceId, spans),
         spans: spans.map((span): StoredSpan => structuredClone(span)),
       };
+    },
+
+    async getTraceOutline(projectId, traceId) {
+      const spans = spansByTrace(projectId).get(traceId);
+      if (spans === undefined) {
+        return null;
+      }
+
+      return { trace: summarize(traceId, spans), spans: spans.map(toOutline) };
+    },
+
+    async getSpan(projectId, traceId, spanId) {
+      const span = spansByProject.get(projectId)?.get(`${traceId}/${spanId}`);
+      return span === undefined ? null : structuredClone(span);
     },
   };
 }

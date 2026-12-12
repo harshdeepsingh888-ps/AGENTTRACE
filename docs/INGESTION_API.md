@@ -8,8 +8,9 @@ written here is not part of the contract.
 - [Authentication](#authentication)
 - [Errors](#errors)
 - [POST /v1/spans](#post-v1spans): send spans
-- [GET /v1/traces](#get-v1traces): list traces
+- [GET /v1/traces](#get-v1traces): list traces, optionally filtered
 - [GET /v1/traces/{traceId}](#get-v1tracestraceid): one trace with its span tree
+- [GET /v1/traces/{traceId}/spans/{spanId}](#get-v1tracestraceidspansspanid): one span with its payloads
 - [Example](#example)
 
 ## Conventions
@@ -235,7 +236,8 @@ counts all of them.
 
 ## GET /v1/traces
 
-Lists the project's traces, newest first.
+Lists the project's traces, newest first, optionally only those with a
+given status or name.
 
 ### Query parameters
 
@@ -243,6 +245,23 @@ Lists the project's traces, newest first.
 | --- | --- |
 | `limit` | Integer from 1 to 100. Default 20. Anything else, including a repeated parameter, is `400 VALIDATION_ERROR` |
 | `cursor` | The `nextCursor` of the previous page, passed back unchanged. Omitted or empty means the first page. A cursor that does not decode is `400 VALIDATION_ERROR`; the server does not silently start over |
+| `status` | `ok` or `error`: only traces with that [status](#trace-summary). Omitted or empty means any status. Anything else, including a repeated parameter, is `400 VALIDATION_ERROR` |
+| `q` | Only traces whose `name` contains this text, ignoring case. Surrounding whitespace is ignored; omitted or blank means no filter. `%`, `_` and `\` are matched literally, not as wildcards. At most 200 characters. A repeated `q` or one containing U+0000 is `400 VALIDATION_ERROR` |
+
+**Filters:**
+
+- `status` is the trace's status, which is the root span's. A run that
+  recovered from a failed tool call is `ok`, so `status=error` does not
+  list it; its `errorCount` still shows the failure.
+- A trace whose root span has not arrived has no name yet, so `q` never
+  matches it.
+- A cursor belongs to the filters of the request that returned it. Send it
+  with the same `status` and `q` (an equivalent `q`, differing only in
+  surrounding whitespace, is the same); with any other filter it is
+  `400 VALIDATION_ERROR`, because its position would skip or repeat
+  traces in that list. Change filters by starting again without a cursor.
+- Filters are checked while walking the newest-first index, so a filter
+  that matches few traces of a large project reads more rows per page.
 
 ### Response
 
@@ -325,7 +344,54 @@ The API never confirms that a trace exists outside the caller's project.
   its earliest span, which is listed under `orphans`.
 
 **Size:** v1 returns the whole trace in one response, with no pagination
-of spans inside a trace.
+of spans inside a trace. Add `?payloads=false` for a response without
+the prompts and responses, and fetch those one span at a time.
+
+### payloads=false
+
+| Parameter | Rules |
+| --- | --- |
+| `payloads` | `true` (the default) or `false`. Anything else, including an empty or repeated value, is `400 VALIDATION_ERROR` |
+
+With `payloads=false`, the response has the same shape, summary, tree and
+order, but every span node:
+
+- leaves out `input`, `output` and `attributes`;
+- keeps every other field, `error` included, so failures can be shown;
+- adds these fields:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `hasInput` | boolean | `input` was recorded (possibly as `null`) |
+| `hasOutput` | boolean | `output` was recorded (possibly as `null`) |
+| `payloadBytes` | integer | Approximate size in bytes of the left-out `input`, `output` and `attributes` as JSON text. A hint, for example to warn before loading a huge payload; not an exact length |
+
+The 404 rules are the same as without the parameter.
+
+## GET /v1/traces/{traceId}/spans/{spanId}
+
+Returns one span with every stored field, `input`, `output`, `error` and
+`attributes` included. A viewer that loaded the trace with
+`payloads=false` uses it for the span the user opens.
+
+**404 NOT_FOUND** in all of these cases, which all get the same response:
+
+- `traceId` or `spanId` is malformed, which includes uppercase hex;
+- the trace has no span with that ID, even if another trace does;
+- the span belongs to another project.
+
+### Response
+
+**200 OK.**
+
+```json
+{ "span": <span> }
+```
+
+The span has every [span field](#span-fields) as stored, plus
+`durationMs`, with the same rules as a [span node](#get-v1tracestraceid):
+`input` and `output` are omitted when not recorded. It has no
+`children`.
 
 ## Example
 

@@ -3,39 +3,103 @@ import type { Request, Response } from "express";
 import { ValidationError } from "../../shared/errors";
 import { parseListLimit } from "../../shared/validation";
 import { requireProjectId } from "../auth/auth.middleware";
-import { decodeCursor } from "./cursor";
-import { isTraceId, validateSpanBatch } from "./span-validation";
+import { decodeCursor, traceFilterKey } from "./cursor";
+import { isSpanId, isTraceId, validateSpanBatch } from "./span-validation";
 import {
+  SpanNotFoundError,
   TraceNotFoundError,
   type IngestResult,
   type IngestSpan,
   type ProjectId,
+  type SpanDetail,
+  type SpanId,
+  type SpanStatus,
   type TraceCursor,
   type TraceDetail,
+  type TraceFilter,
   type TraceId,
+  type TraceListQuery,
+  type TraceOutline,
   type TracePage,
 } from "./types";
 
 export interface TracingControllerDeps {
   ingestSpans: (projectId: ProjectId, spans: readonly IngestSpan[]) => Promise<IngestResult>;
-  listTraces: (
-    projectId: ProjectId,
-    limit: number,
-    after: TraceCursor | null,
-  ) => Promise<TracePage>;
+  listTraces: (projectId: ProjectId, query: TraceListQuery) => Promise<TracePage>;
   getTraceDetail: (projectId: ProjectId, traceId: TraceId) => Promise<TraceDetail | null>;
+  getTraceOutline: (projectId: ProjectId, traceId: TraceId) => Promise<TraceOutline | null>;
+  getSpan: (projectId: ProjectId, traceId: TraceId, spanId: SpanId) => Promise<SpanDetail | null>;
 }
 
 interface TraceParams {
   traceId: string;
 }
 
+interface SpanParams {
+  traceId: string;
+  spanId: string;
+}
+
+/** Longest accepted `?q=`, in UTF-16 code units, after trimming. */
+export const MAX_NAME_QUERY_LENGTH = 200;
+
+/** `?status=`: ok or error. Absent or empty means any status. */
+function parseStatusParam(value: unknown): SpanStatus | null {
+  if (value === undefined || value === "") {
+    return null;
+  }
+  if (value === "ok" || value === "error") {
+    return value;
+  }
+  throw new ValidationError('status must be "ok" or "error"');
+}
+
+/**
+ * `?q=`: text the trace name must contain, ignoring case. Surrounding
+ * whitespace is ignored, and absent or blank means no filter.
+ */
+function parseNameQueryParam(value: unknown): string | null {
+  if (value === undefined) {
+    return null;
+  }
+  if (typeof value !== "string") {
+    throw new ValidationError("q must be given at most once");
+  }
+
+  const text = value.trim();
+  if (text === "") {
+    return null;
+  }
+  if (text.length > MAX_NAME_QUERY_LENGTH) {
+    throw new ValidationError(`q must be at most ${MAX_NAME_QUERY_LENGTH} characters`);
+  }
+  // PostgreSQL cannot hold U+0000 in text, so no name contains it; a query
+  // with one would fail in the database instead of matching nothing.
+  if (text.includes("\u0000")) {
+    throw new ValidationError("q must not contain a NUL character");
+  }
+  return text;
+}
+
+/** `?payloads=`: true (the default) or false. */
+function parsePayloadsParam(value: unknown): boolean {
+  if (value === undefined || value === "true") {
+    return true;
+  }
+  if (value === "false") {
+    return false;
+  }
+  throw new ValidationError('payloads must be "true" or "false"');
+}
+
 /**
  * `?cursor=` from a previous page's nextCursor. Absent or empty means the
  * first page. Anything else that does not decode is a 400: silently
- * restarting from the first page would make a client loop forever.
+ * restarting from the first page would make a client loop forever. So is a
+ * cursor from a list with a different filter, whose position would skip
+ * or repeat traces here.
  */
-function parseCursorParam(value: unknown): TraceCursor | null {
+function parseCursorParam(value: unknown, filter: TraceFilter): TraceCursor | null {
   if (value === undefined || value === "") {
     return null;
   }
@@ -46,8 +110,14 @@ function parseCursorParam(value: unknown): TraceCursor | null {
       "cursor is invalid: pass back the nextCursor of a previous response unchanged",
     );
   }
+  if (cursor.filterKey !== traceFilterKey(filter)) {
+    throw new ValidationError(
+      "cursor belongs to a list with a different status or q: send the same filters as the " +
+        "request that returned it, or start again without a cursor",
+    );
+  }
 
-  return cursor;
+  return cursor.position;
 }
 
 // Express 5 forwards a rejected promise from an async handler to the error
@@ -69,30 +139,59 @@ export function createTracingController(deps: TracingControllerDeps) {
       response.status(200).json(await deps.ingestSpans(projectId, batch.spans));
     },
 
-    /** GET /v1/traces?limit=&cursor=. Newest first, keyset-paginated. */
+    /** GET /v1/traces?limit=&cursor=&status=&q=. Newest first, keyset-paginated. */
     async listTraces(request: Request, response: Response): Promise<void> {
       const projectId = requireProjectId(request);
       const limit = parseListLimit(request.query.limit);
-      const after = parseCursorParam(request.query.cursor);
+      const filter: TraceFilter = {
+        status: parseStatusParam(request.query.status),
+        nameContains: parseNameQueryParam(request.query.q),
+      };
+      const after = parseCursorParam(request.query.cursor, filter);
 
-      response.status(200).json(await deps.listTraces(projectId, limit, after));
+      response.status(200).json(await deps.listTraces(projectId, { limit, after, filter }));
     },
 
     /**
-     * GET /v1/traces/:traceId. A malformed id and another project's trace
-     * get the same 404 as a missing one, so the API never confirms that a
-     * trace exists outside the caller's project.
+     * GET /v1/traces/:traceId?payloads=. A malformed id and another
+     * project's trace get the same 404 as a missing one, so the API never
+     * confirms that a trace exists outside the caller's project.
      */
     async getTrace(request: Request<TraceParams>, response: Response): Promise<void> {
       const projectId = requireProjectId(request);
       const { traceId } = request.params;
+      const payloads = parsePayloadsParam(request.query.payloads);
 
-      const detail = isTraceId(traceId) ? await deps.getTraceDetail(projectId, traceId) : null;
+      let detail: TraceDetail | TraceOutline | null = null;
+      if (isTraceId(traceId)) {
+        detail = payloads
+          ? await deps.getTraceDetail(projectId, traceId)
+          : await deps.getTraceOutline(projectId, traceId);
+      }
       if (detail === null) {
         throw new TraceNotFoundError(traceId);
       }
 
       response.status(200).json(detail);
+    },
+
+    /**
+     * GET /v1/traces/:traceId/spans/:spanId. Malformed ids, a missing span
+     * and another project's span all get the same 404.
+     */
+    async getSpan(request: Request<SpanParams>, response: Response): Promise<void> {
+      const projectId = requireProjectId(request);
+      const { traceId, spanId } = request.params;
+
+      const span =
+        isTraceId(traceId) && isSpanId(spanId)
+          ? await deps.getSpan(projectId, traceId, spanId)
+          : null;
+      if (span === null) {
+        throw new SpanNotFoundError(spanId);
+      }
+
+      response.status(200).json({ span });
     },
   };
 }
