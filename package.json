@@ -6,10 +6,12 @@
   "workspaces": [
     "packages/sdk",
     "packages/server",
-    "examples/basic-agent"
+    "examples/basic-agent",
+    "packages/web"
   ],
   "scripts": {
     "dev": "npm run dev -w @agenttrace/server",
+    "dev:web": "npm run dev -w @agenttrace/web",
     "start": "npm run start -w @agenttrace/server",
     "db:migrate": "npm run db:migrate -w @agenttrace/server",
     "keys:create": "npm run keys:create -w @agenttrace/server --",

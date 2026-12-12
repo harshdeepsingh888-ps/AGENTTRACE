@@ -1,0 +1,97 @@
+/**
+ * The query API's wire types, as docs/INGESTION_API.md defines them.
+ * Kept here rather than imported from the server so the web bundle has no
+ * build-time link to server code.
+ */
+
+export type JsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | JsonValue[]
+  | { [key: string]: JsonValue };
+
+export type JsonObject = { [key: string]: JsonValue };
+
+export const SPAN_KINDS = ["agent", "llm", "tool", "retrieval", "function"] as const;
+export type SpanKind = (typeof SPAN_KINDS)[number];
+export type SpanStatus = "ok" | "error";
+
+export interface SpanError {
+  type?: string;
+  message: string;
+  stack?: string;
+}
+
+export interface TraceSummary {
+  traceId: string;
+  name: string | null;
+  rootSpanId: string | null;
+  status: SpanStatus;
+  startTime: string;
+  endTime: string;
+  durationMs: number;
+  spanCount: number;
+  errorCount: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+  updatedAt: string;
+}
+
+export interface TracePage {
+  traces: TraceSummary[];
+  nextCursor: string | null;
+}
+
+/** The fields every span has, with or without payloads. */
+export interface SpanBase {
+  traceId: string;
+  spanId: string;
+  parentSpanId: string | null;
+  name: string;
+  kind: SpanKind;
+  status: SpanStatus;
+  startTime: string;
+  endTime: string;
+  sequence: number | null;
+  error: SpanError | null;
+  model: string | null;
+  provider: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+  durationMs: number;
+}
+
+/** A span from GET /v1/traces/:traceId?payloads=false. */
+export interface SpanOutlineNode extends SpanBase {
+  hasInput: boolean;
+  hasOutput: boolean;
+  payloadBytes: number;
+  children: SpanOutlineNode[];
+}
+
+export interface TraceOutline {
+  trace: TraceSummary;
+  spans: SpanOutlineNode[];
+  orphans: SpanOutlineNode[];
+}
+
+/**
+ * A span from GET /v1/traces/:traceId/spans/:spanId. `input` and `output`
+ * are absent when not recorded; check them with `in`, not truthiness.
+ */
+export interface SpanDetail extends SpanBase {
+  input?: JsonValue;
+  output?: JsonValue;
+  attributes: JsonObject;
+}
+
+export interface ListTracesParams {
+  limit?: number;
+  cursor?: string | null;
+  status?: SpanStatus | null;
+  q?: string | null;
+}
