@@ -1,5 +1,5 @@
 import { pool } from "../../config/db";
-import type { Graph } from "../graph/types";
+import type { PipelineGraph } from "../graph/types";
 import type { NodeExecutionResult, NodeExecutionStatus } from "../execution/types";
 import type {
   PersistedNodeResult,
@@ -10,7 +10,7 @@ import type {
 } from "./types";
 
 export interface RunsRepository {
-  createRun(graph: Graph): Promise<RunId>;
+  createRun(graph: PipelineGraph): Promise<RunId>;
   markRunRunning(runId: RunId): Promise<void>;
   insertNodeResult(runId: RunId, result: NodeExecutionResult): Promise<void>;
   finalizeRun(runId: RunId, status: NodeExecutionStatus): Promise<void>;
@@ -24,7 +24,7 @@ export interface RunsRepository {
 interface RunRow {
   id: string;
   status: RunStatus;
-  graph: Graph;
+  graph: PipelineGraph;
   created_at: Date;
   started_at: Date | null;
   completed_at: Date | null;
@@ -114,7 +114,7 @@ export function buildNodeResultInsertParams(
   };
 }
 
-export async function createRun(graph: Graph): Promise<RunId> {
+export async function createRun(graph: PipelineGraph): Promise<RunId> {
   const result = await pool.query<{ id: RunId }>(
     `INSERT INTO runs (status, graph) VALUES ('pending', $1::jsonb) RETURNING id`,
     [JSON.stringify(graph)],

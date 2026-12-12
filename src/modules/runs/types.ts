@@ -1,4 +1,4 @@
-import type { Graph, NodeId } from "../graph/types";
+import type { NodeId, PipelineGraph } from "../graph/types";
 import type {
   NodeExecutionInput,
   NodeExecutionStatus,
@@ -13,7 +13,7 @@ export type RunStatus = "pending" | "running" | "success" | "failed";
 export interface PersistedRun {
   id: RunId;
   status: RunStatus;
-  graph: Graph;
+  graph: PipelineGraph;
   createdAt: string;
   startedAt: string | null;
   completedAt: string | null;

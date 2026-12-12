@@ -1,4 +1,4 @@
-import type { Graph, NodeId } from "../graph/types";
+import type { Graph, NodeId, PipelineGraph } from "../graph/types";
 import { executeGraph } from "../execution/executor";
 import { executeGraphFromNode } from "../execution/partial-executor";
 import type {
@@ -112,7 +112,7 @@ async function persistRunExecution(
  * finalized as success or failed.
  */
 export async function executeAndPersistRun(
-  graph: Graph,
+  graph: PipelineGraph,
   registry: NodeRunnerRegistry,
   deps: RunsServiceDeps = defaultDeps,
 ): Promise<RunId> {

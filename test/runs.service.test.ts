@@ -7,7 +7,7 @@ import type {
   NodeExecutionInput,
   NodeExecutionResult,
 } from "../src/modules/execution/types";
-import type { Graph } from "../src/modules/graph/types";
+import type { Graph, PipelineGraph } from "../src/modules/graph/types";
 import { createNodeRunnerRegistry } from "../src/modules/nodes/registry";
 import type { RunsRepository } from "../src/modules/runs/runs.repo";
 import {
@@ -102,8 +102,13 @@ function createFakeRepository(): RunsRepository {
   };
 }
 
-const branchingGraph: Graph = {
-  nodes: [{ id: "A" }, { id: "B" }, { id: "C" }, { id: "D" }],
+const branchingGraph: PipelineGraph = {
+  nodes: [
+    { id: "A", type: "echo" },
+    { id: "B", type: "echo" },
+    { id: "C", type: "echo" },
+    { id: "D", type: "echo" },
+  ],
   edges: [
     { from: "A", to: "B" },
     { from: "A", to: "C" },
@@ -165,7 +170,7 @@ test("a failed execution finalizes the run as failed", async () => {
 
 test("a successful node result persists its output", async () => {
   const registry = createNodeRunnerRegistry();
-  const graph: Graph = { nodes: [{ id: "A" }], edges: [] };
+  const graph: PipelineGraph = { nodes: [{ id: "A", type: "echo" }], edges: [] };
   registry.registerNodeRunner("A", async () => "A-output");
   const repository = createFakeRepository();
 
@@ -180,7 +185,7 @@ test("a successful node result persists its output", async () => {
 
 test("a successful JSON null output is persisted as null, not omitted", async () => {
   const registry = createNodeRunnerRegistry();
-  const graph: Graph = { nodes: [{ id: "A" }], edges: [] };
+  const graph: PipelineGraph = { nodes: [{ id: "A", type: "echo" }], edges: [] };
   registry.registerNodeRunner("A", async () => null);
   const repository = createFakeRepository();
 
@@ -196,7 +201,7 @@ test("a successful JSON null output is persisted as null, not omitted", async ()
 
 test("a failed node persists its serialized error and no output", async () => {
   const registry = createNodeRunnerRegistry();
-  const graph: Graph = { nodes: [{ id: "A" }], edges: [] };
+  const graph: PipelineGraph = { nodes: [{ id: "A", type: "echo" }], edges: [] };
   registry.registerNodeRunner("A", async () => {
     throw new TypeError("boom");
   });
@@ -275,7 +280,7 @@ test("downstream nodes that never ran after a failure are not persisted", async 
 
 test("persisted node timing comes directly from the executor result", async () => {
   const registry = createNodeRunnerRegistry();
-  const graph: Graph = { nodes: [{ id: "A" }], edges: [] };
+  const graph: PipelineGraph = { nodes: [{ id: "A", type: "echo" }], edges: [] };
   registry.registerNodeRunner("A", async () => "A-output");
 
   let capturedResult: NodeExecutionResult | undefined;
@@ -312,7 +317,7 @@ test("getRun returns null for an unknown run id", async () => {
 
 test("an unexpected executeGraph error is best-effort finalized as failed and re-thrown", async () => {
   const registry = createNodeRunnerRegistry();
-  const graph: Graph = { nodes: [{ id: "A" }], edges: [] };
+  const graph: PipelineGraph = { nodes: [{ id: "A", type: "echo" }], edges: [] };
   const repository = createFakeRepository();
   const explosion = new Error("executor exploded unexpectedly");
 
@@ -347,7 +352,7 @@ test("an unexpected executeGraph error is best-effort finalized as failed and re
 
 test("an insertNodeResult error is best-effort finalized as failed and re-thrown", async () => {
   const registry = createNodeRunnerRegistry();
-  const graph: Graph = { nodes: [{ id: "A" }], edges: [] };
+  const graph: PipelineGraph = { nodes: [{ id: "A", type: "echo" }], edges: [] };
   registry.registerNodeRunner("A", async () => "A-output");
   const repository = createFakeRepository();
   const insertFailure = new Error("insertNodeResult exploded");
@@ -374,7 +379,7 @@ test("an insertNodeResult error is best-effort finalized as failed and re-thrown
 
 test("a cleanup finalizeRun failure does not mask the original orchestration error", async () => {
   const registry = createNodeRunnerRegistry();
-  const graph: Graph = { nodes: [{ id: "A" }], edges: [] };
+  const graph: PipelineGraph = { nodes: [{ id: "A", type: "echo" }], edges: [] };
   const repository = createFakeRepository();
   const originalError = new Error("original orchestration failure");
   const cleanupError = new Error("cleanup finalizeRun also failed");
@@ -400,7 +405,7 @@ test("a cleanup finalizeRun failure does not mask the original orchestration err
 
 test("a createRun failure is re-thrown with no finalization attempt", async () => {
   const registry = createNodeRunnerRegistry();
-  const graph: Graph = { nodes: [{ id: "A" }], edges: [] };
+  const graph: PipelineGraph = { nodes: [{ id: "A", type: "echo" }], edges: [] };
   const repository = createFakeRepository();
   const createFailure = new Error("createRun exploded");
 
@@ -426,7 +431,7 @@ test("a createRun failure is re-thrown with no finalization attempt", async () =
 
 test("a normal successful execution finalizes exactly once, as success", async () => {
   const registry = createNodeRunnerRegistry();
-  const graph: Graph = { nodes: [{ id: "A" }], edges: [] };
+  const graph: PipelineGraph = { nodes: [{ id: "A", type: "echo" }], edges: [] };
   registry.registerNodeRunner("A", async () => "A-output");
   const repository = createFakeRepository();
 
@@ -452,7 +457,7 @@ test("a normal successful execution finalizes exactly once, as success", async (
 
 test("a normal executor-reported failure finalizes exactly once, as failed", async () => {
   const registry = createNodeRunnerRegistry();
-  const graph: Graph = { nodes: [{ id: "A" }], edges: [] };
+  const graph: PipelineGraph = { nodes: [{ id: "A", type: "echo" }], edges: [] };
   registry.registerNodeRunner("A", async () => {
     throw new Error("node A failed");
   });
@@ -482,16 +487,21 @@ test("a normal executor-reported failure finalizes exactly once, as failed", asy
 // rerunFromNode: service/persistence orchestration for partial reruns
 // ---------------------------------------------------------------------
 
-const rerunLinearGraph: Graph = {
-  nodes: [{ id: "A" }, { id: "B" }, { id: "C" }],
+const rerunLinearGraph: PipelineGraph = {
+  nodes: [{ id: "A", type: "echo" }, { id: "B", type: "echo" }, { id: "C", type: "echo" }],
   edges: [
     { from: "A", to: "B" },
     { from: "B", to: "C" },
   ],
 };
 
-const rerunBranchingGraph: Graph = {
-  nodes: [{ id: "A" }, { id: "B" }, { id: "C" }, { id: "D" }],
+const rerunBranchingGraph: PipelineGraph = {
+  nodes: [
+    { id: "A", type: "echo" },
+    { id: "B", type: "echo" },
+    { id: "C", type: "echo" },
+    { id: "D", type: "echo" },
+  ],
   edges: [
     { from: "A", to: "B" },
     { from: "A", to: "C" },
