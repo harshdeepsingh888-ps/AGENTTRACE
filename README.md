@@ -14,9 +14,11 @@ agent framework, and TypeScript comes first.
 
 See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 
-**Status:** Phase 1, the trace core, is done. The server stores spans and
-serves traces. The TypeScript SDK comes next, so for now you send spans with
-plain HTTP. The wire contract is in
+**Status:** Phases 1 and 2 are done. The server stores spans and serves
+traces, and the TypeScript SDK,
+[`@agenttrace/sdk`](packages/sdk/README.md), records them from your code,
+with OpenAI and Anthropic calls traced automatically. You can also send
+spans with plain HTTP. The wire contract is in
 [docs/INGESTION_API.md](docs/INGESTION_API.md).
 
 ## Quickstart
@@ -61,7 +63,49 @@ You need Node.js 20 or later and Docker.
    npm run dev
    ```
 
-## Send and fetch a trace
+## Trace an agent with the SDK
+
+[`examples/basic-agent`](examples/basic-agent/src/agent.ts) is a small
+weather agent traced with [`@agenttrace/sdk`](packages/sdk/README.md). Its
+OpenAI-compatible client is a fake, so it needs no OpenAI key. It runs:
+
+- an agent span, `weather-agent`;
+- an LLM call that asks for the weather tool;
+- the `get_weather` tool, which times out once and is retried;
+- an LLM call that writes the answer.
+
+With the server from the quickstart running, add the key from step 4 to
+`.env`:
+
+```bash
+AGENTTRACE_API_KEY=at_...
+```
+
+The example loads `.env` itself, with `process.loadEnvFile` (Node.js
+20.12 or later). On an older Node.js, export `AGENTTRACE_API_KEY` in your
+shell instead. Then run the example in a second terminal:
+
+```bash
+npm run example
+```
+
+```text
+Answer: It's 14°C with light rain in Oslo, so yes, take an umbrella.
+Trace ID: e1d55672316a44ac0881f7b9636d65bb (5 spans sent, 0 dropped)
+
+Fetch it with:
+  curl -H "Authorization: Bearer $AGENTTRACE_API_KEY" http://localhost:4000/v1/traces/e1d55672316a44ac0881f7b9636d65bb
+```
+
+The curl command reads the key from your shell, so export it first, as in
+the next section.
+
+The trace has status `ok`, 5 spans and 1 error. The first `get_weather`
+call failed, but the retry succeeded and the agent answered. Its 4 steps
+come back as children of `weather-agent`, in the order they ran, with the
+token counts of both LLM calls.
+
+## Send and fetch a trace with HTTP
 
 [`examples/trace.json`](examples/trace.json) holds a 3-span trace:
 
@@ -127,19 +171,32 @@ Every field, limit and status code is in
 | `DATABASE_URL` | (required) | PostgreSQL connection string |
 | `PORT` | `4000` | HTTP port |
 | `INGEST_MAX_BODY_BYTES` | `5242880` (5 MiB) | Largest `POST /v1/spans` body, measured after decompression |
-| `TEST_DATABASE_URL` | unset | Database for the integration tests. They are skipped when this is unset |
+| `TEST_DATABASE_URL` | unset | Database for the integration and end-to-end tests. They are skipped when this is unset |
+| `AGENTTRACE_API_KEY` | unset | The SDK's API key. Read by the SDK and `npm run example` |
+| `AGENTTRACE_BASE_URL` | `http://localhost:4000` | The server the SDK sends spans to |
 
 ## Tests
 
 ```bash
 npm run typecheck
 npm test
+npm run build
 ```
 
-`npm test` needs no database. The PostgreSQL integration tests are skipped,
-with a message saying so, unless `TEST_DATABASE_URL` points at a disposable
-database. When it is set, the tests apply the migrations to that database
-first.
+Each runs in every package. `npm test` needs no database. The tests that
+need PostgreSQL are skipped, with a message saying so, unless
+`TEST_DATABASE_URL` points at a disposable database. When it is set, the
+tests apply the migrations to that database first. Two suites need it:
+
+- the server's integration tests;
+- the end-to-end test in `examples/basic-agent`. It runs the example agent
+  against the server app, started in the test process, sends the spans over
+  HTTP, and checks the trace it reads back.
+
+A contract test in the server package checks that whatever an application
+hands the SDK (circular objects, BigInt, NUL characters, 5 MB strings),
+the spans it sends pass the server's validation, in request bodies under
+the server's size limit.
 
 With the compose database:
 
