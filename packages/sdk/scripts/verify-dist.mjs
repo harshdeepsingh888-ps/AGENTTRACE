@@ -13,7 +13,9 @@ const fromRequire = require(path.join(root, "dist", "index.js"));
 const fromImport = await import(new URL("../dist/index.mjs", import.meta.url).href);
 
 for (const exports of [fromRequire, fromImport]) {
-  assert.equal(typeof exports.createAgentTrace, "function");
+  for (const name of ["createAgentTrace", "wrapOpenAI", "wrapAnthropic"]) {
+    assert.equal(typeof exports[name], "function", name);
+  }
   assert.equal(typeof exports.SDK_VERSION, "string");
 }
 assert.deepEqual(Object.keys(fromRequire).sort(), Object.keys(fromImport).sort());

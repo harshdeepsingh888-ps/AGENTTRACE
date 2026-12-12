@@ -22,3 +22,6 @@ export type {
   Usage,
   WrapOptions,
 } from "./types";
+export { wrapAnthropic, type AnthropicClientLike } from "./llm/anthropic";
+export type { LlmWrapperOptions } from "./llm/common";
+export { wrapOpenAI, type OpenAIClientLike } from "./llm/openai";
