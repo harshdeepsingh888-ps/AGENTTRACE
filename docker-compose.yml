@@ -1,5 +1,5 @@
 # Local development database. Matches DATABASE_URL in .env.example:
-#   postgresql://postgres:postgres@localhost:5432/agenttrace
+#   postgresql://postgres:postgres@127.0.0.1:5432/agenttrace
 #
 # If something else already uses port 5432, pick another host port and
 # change DATABASE_URL to match:

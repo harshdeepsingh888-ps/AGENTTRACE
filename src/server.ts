@@ -1,6 +1,8 @@
 import "dotenv/config";
 
 import { createApp } from "./app";
+import { parseIngestMaxBodyBytes } from "./config/limits";
+import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
 import { createDefaultNodeTypeRegistry } from "./modules/nodes/builtins";
 import {
   executeAndPersistRun,
@@ -8,6 +10,7 @@ import {
   listRuns,
   rerunFromNode,
 } from "./modules/runs/runs.service";
+import { ingestSpans } from "./modules/tracing/tracing.service";
 
 const DEFAULT_PORT = 4000;
 
@@ -29,9 +32,10 @@ function getPort(): number {
 
 function startServer(): void {
   const port = getPort();
+  const ingestMaxBodyBytes = parseIngestMaxBodyBytes(process.env.INGEST_MAX_BODY_BYTES);
 
   // The service functions are called without their `deps` argument, so
-  // they use their defaults: the real PostgreSQL repository and executors.
+  // they use their defaults: the real PostgreSQL repositories.
   const app = createApp({
     runs: {
       executeAndPersistRun,
@@ -39,6 +43,11 @@ function startServer(): void {
       getRun,
       listRuns,
       nodeTypes: createDefaultNodeTypeRegistry(),
+    },
+    v1: {
+      findProjectIdByApiKey: (key) => findProjectIdByApiKey(key),
+      ingestSpans: (projectId, spans) => ingestSpans(projectId, spans),
+      ingestMaxBodyBytes,
     },
   });
 

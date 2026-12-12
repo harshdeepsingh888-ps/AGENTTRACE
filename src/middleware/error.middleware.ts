@@ -1,11 +1,18 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
 
-import { NotFoundError, RerunPreconditionError, ValidationError } from "../shared/errors";
+import {
+  NotFoundError,
+  RerunPreconditionError,
+  UnauthorizedError,
+  ValidationError,
+} from "../shared/errors";
+import type { JsonObject } from "../shared/json";
 
 interface ErrorDescription {
   status: number;
   code: string;
   message: string;
+  details?: readonly JsonObject[];
 }
 
 const INTERNAL_ERROR: ErrorDescription = {
@@ -15,23 +22,31 @@ const INTERNAL_ERROR: ErrorDescription = {
 };
 
 /**
- * express.json() reports an unparseable body with this `type` (set by
- * body-parser). Matching on it rather than on SyntaxError avoids treating
- * an unrelated SyntaxError thrown by our own code as the client's fault.
+ * body-parser tags its errors with a `type`. Matching on it rather than on
+ * SyntaxError avoids treating an unrelated SyntaxError thrown by our own
+ * code as the client's fault.
  */
-function isMalformedJsonBody(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "type" in error &&
-    error.type === "entity.parse.failed"
-  );
+function hasBodyParserType(error: unknown, type: string): boolean {
+  return typeof error === "object" && error !== null && "type" in error && error.type === type;
+}
+
+function describeTooLargeBody(error: unknown): string {
+  const limit =
+    typeof error === "object" && error !== null && "limit" in error ? error.limit : undefined;
+
+  return typeof limit === "number"
+    ? `Request body exceeds the ${limit}-byte limit`
+    : "Request body is too large";
 }
 
 /** Errors that are the client's to fix. Their messages are safe to return. */
 function describeClientError(error: unknown): ErrorDescription | null {
   if (error instanceof ValidationError) {
-    return { status: 400, code: "VALIDATION_ERROR", message: error.message };
+    return { status: 400, code: "VALIDATION_ERROR", message: error.message, details: error.details };
+  }
+
+  if (error instanceof UnauthorizedError) {
+    return { status: 401, code: "UNAUTHORIZED", message: error.message };
   }
 
   if (error instanceof NotFoundError) {
@@ -42,18 +57,47 @@ function describeClientError(error: unknown): ErrorDescription | null {
     return { status: 409, code: "RERUN_PRECONDITION_FAILED", message: error.message };
   }
 
-  if (isMalformedJsonBody(error)) {
+  if (hasBodyParserType(error, "entity.parse.failed")) {
     return { status: 400, code: "MALFORMED_JSON", message: "Request body is not valid JSON" };
+  }
+
+  if (hasBodyParserType(error, "entity.too.large")) {
+    return { status: 413, code: "PAYLOAD_TOO_LARGE", message: describeTooLargeBody(error) };
+  }
+
+  // Fixed messages rather than body-parser's, which echo request headers.
+  if (hasBodyParserType(error, "encoding.unsupported")) {
+    return {
+      status: 415,
+      code: "UNSUPPORTED_MEDIA_TYPE",
+      message: "Unsupported Content-Encoding; use gzip, deflate, br or none",
+    };
+  }
+
+  if (hasBodyParserType(error, "charset.unsupported")) {
+    return {
+      status: 415,
+      code: "UNSUPPORTED_MEDIA_TYPE",
+      message: "Unsupported charset; send the JSON body as UTF-8",
+    };
+  }
+
+  if (
+    hasBodyParserType(error, "request.size.invalid") ||
+    hasBodyParserType(error, "request.aborted")
+  ) {
+    return { status: 400, code: "BAD_REQUEST", message: "Request body could not be read" };
   }
 
   return null;
 }
 
 /**
- * Turns every error that reaches Express into `{ error: { code, message } }`.
- * Anything not recognized as a client error becomes a generic 500: its
- * message and stack may hold internals (SQL, file paths, connection
- * strings), so they are logged and never sent.
+ * Turns every error that reaches Express into
+ * `{ error: { code, message, details? } }`. Anything not recognized as a
+ * client error becomes a generic 500: its message and stack may hold
+ * internals (SQL, file paths, connection strings), so they are logged and
+ * never sent.
  */
 export const errorHandler: ErrorRequestHandler = (error: unknown, _request, response, next) => {
   if (response.headersSent) {
@@ -68,8 +112,16 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _request, resp
     console.error("Unhandled request error", error);
   }
 
-  const { status, code, message } = clientError ?? INTERNAL_ERROR;
-  response.status(status).json({ error: { code, message } });
+  const { status, code, message, details } = clientError ?? INTERNAL_ERROR;
+
+  if (status === 401) {
+    // RFC 6750: tells clients which authentication scheme to retry with.
+    response.set("WWW-Authenticate", 'Bearer realm="agenttrace"');
+  }
+
+  response
+    .status(status)
+    .json({ error: details === undefined ? { code, message } : { code, message, details } });
 };
 
 /** Unknown routes get the same JSON error shape instead of Express's HTML page. */
