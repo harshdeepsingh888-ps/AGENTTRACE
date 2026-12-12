@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
 
+import { ROOT_ENV_FILE } from "../src/config/env";
 import {
   getPendingMigrationVersions,
+  loadMigrationFiles,
+  MIGRATIONS_DIR,
   selectMigrationFileNames,
 } from "../src/config/migrate";
 
@@ -42,4 +47,22 @@ test("getPendingMigrationVersions returns nothing when everything is applied", (
     getPendingMigrationVersions(all, new Set(all)),
     [],
   );
+});
+
+test("the migration runner finds packages/server/migrations after the move", () => {
+  assert.equal(path.basename(MIGRATIONS_DIR), "migrations");
+  assert.equal(path.basename(path.dirname(MIGRATIONS_DIR)), "server");
+
+  const versions = loadMigrationFiles().map((migration) => migration.version);
+  assert.ok(versions.includes("001_create_execution_tables.sql"));
+  assert.ok(versions.includes("002_create_tracing_tables.sql"));
+  for (const migration of loadMigrationFiles()) {
+    assert.ok(fs.existsSync(migration.filePath), migration.filePath);
+  }
+});
+
+test("the server reads the .env at the repository root, next to .env.example", () => {
+  assert.equal(path.basename(ROOT_ENV_FILE), ".env");
+  assert.ok(fs.existsSync(path.join(path.dirname(ROOT_ENV_FILE), ".env.example")));
+  assert.ok(fs.existsSync(path.join(path.dirname(ROOT_ENV_FILE), "packages", "server")));
 });

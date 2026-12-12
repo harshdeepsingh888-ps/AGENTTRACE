@@ -150,7 +150,17 @@ TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/agenttrace_test 
 
 ## Layout
 
-The source is under `src/`.
+The repository is an npm workspace. Run every command above from the root:
+it delegates to the right package.
+
+| Path | Contents |
+| --- | --- |
+| `packages/server/` | The API server, `@agenttrace/server` |
+| `packages/sdk/` | The TypeScript SDK, `@agenttrace/sdk` |
+| `examples/basic-agent/` | An example agent traced with the SDK |
+| `docs/` | The vision and the ingestion contract |
+
+The server source is under `packages/server/src/`.
 
 | Path | Contents |
 | --- | --- |
@@ -158,9 +168,9 @@ The source is under `src/`.
 | `modules/auth/` | API keys and the bearer-token middleware |
 | `middleware/` | The shared JSON error handler |
 | `shared/` | Errors, JSON types and request validators used by every module |
-| `config/` | Database pool, migration runner and limits |
+| `config/` | Database pool, migration runner, limits, and loading the root `.env` |
 | `scripts/` | `create-key.ts`, behind `npm run keys:create` |
 | `modules/runs/`, `execution/`, `nodes/`, `graph/` | Legacy DAG executor. Roadmap Phase 4 replaces it |
 
-Migrations live in `migrations/`. `002_create_tracing_tables.sql` maps
+Migrations live in `packages/server/migrations/`. `002_create_tracing_tables.sql` maps
 every span column to its OpenTelemetry GenAI attribute.

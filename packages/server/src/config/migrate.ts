@@ -1,11 +1,12 @@
-import "dotenv/config";
+import "./env";
 
 import fs from "node:fs";
 import path from "node:path";
 
 import { Client } from "pg";
 
-const MIGRATIONS_DIR = path.resolve(__dirname, "..", "..", "migrations");
+/** packages/server/migrations, from both src/config and dist/config. */
+export const MIGRATIONS_DIR = path.resolve(__dirname, "..", "..", "migrations");
 
 // Arbitrary but stable numeric key for a PostgreSQL session-level advisory
 // lock (pg_advisory_lock / pg_advisory_unlock). It serializes AgentTrace's
@@ -34,7 +35,7 @@ export function getPendingMigrationVersions(
   return allVersions.filter((version) => !appliedVersions.has(version));
 }
 
-function loadMigrationFiles(): MigrationFile[] {
+export function loadMigrationFiles(): MigrationFile[] {
   if (!fs.existsSync(MIGRATIONS_DIR)) {
     throw new Error(`Migrations directory not found: ${MIGRATIONS_DIR}`);
   }
