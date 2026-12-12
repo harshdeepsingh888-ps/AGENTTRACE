@@ -260,7 +260,7 @@ function TraceTable({ traces, dimmed }: { traces: TraceSummary[]; dimmed: boolea
         </thead>
         <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
           {traces.map((trace) => {
-            const href = `/traces/${trace.traceId}`;
+            const href = `/traces/${encodeURIComponent(trace.traceId)}`;
             return (
               <tr
                 key={trace.traceId}

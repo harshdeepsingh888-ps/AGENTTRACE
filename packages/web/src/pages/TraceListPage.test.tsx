@@ -98,8 +98,11 @@ describe("the trace list", () => {
     const { router } = renderApp("/", { fetchImpl, storage: connectedStorage() });
     const user = userEvent.setup();
 
-    await user.type(await screen.findByLabelText("Search trace names"), "weather");
-    await waitFor(() => expect(router.state.location.search).toBe("?q=weather"));
+    // Pasted rather than typed: typing under a loaded test run can pause
+    // longer than the debounce between keys.
+    await user.click(await screen.findByLabelText("Search trace names"));
+    await user.paste("weather");
+    await waitFor(() => expect(router.state.location.search).toBe("?q=weather"), { timeout: 3000 });
     await user.click(screen.getByRole("button", { name: "OK" }));
 
     await waitFor(() => expect(router.state.location.search).toBe("?q=weather&status=ok"));

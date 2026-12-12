@@ -58,3 +58,27 @@ export function useTraceListHead(filter: TraceListFilter, live: boolean) {
     staleTime: 0,
   });
 }
+
+/** The trace's tree without payloads: what the detail page draws. */
+export function useTraceOutline(traceId: string) {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.traceOutline(client.baseUrl, traceId),
+    queryFn: ({ signal }) => client.getTraceOutline(traceId, signal),
+  });
+}
+
+/**
+ * One span with its payloads, fetched when it is selected. A stored span
+ * never changes (the server keeps the first copy it received), so it never
+ * goes stale.
+ */
+export function useSpanDetail(traceId: string, spanId: string | null) {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.span(client.baseUrl, traceId, spanId ?? ""),
+    queryFn: ({ signal }) => client.getSpan(traceId, spanId ?? "", signal),
+    enabled: spanId !== null,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
