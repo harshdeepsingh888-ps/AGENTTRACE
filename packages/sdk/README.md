@@ -1,0 +1,334 @@
+# @agenttrace/sdk
+
+The TypeScript SDK for [AgentTrace](../../README.md). It records your agent's
+steps, LLM calls and tool calls as spans, and sends them to an AgentTrace
+server in the background.
+
+- **Zero runtime dependencies.** The OpenAI and Anthropic wrappers work by
+  shape, so you do not need either SDK unless you use it.
+- **It never gets in your way.** The SDK never throws into your code, and
+  never changes what your functions return or throw. If the server is down,
+  your agent still runs.
+- Node.js 20 or later. ESM and CommonJS builds, with type declarations.
+
+## Install
+
+The package is not on npm yet. Inside this repository it is a workspace
+package, and `npm install` at the root links it.
+
+To use it from another project, build it and install the folder:
+
+```bash
+npm run build -w @agenttrace/sdk
+cd ../your-project
+npm install /path/to/AGENTTRACE/packages/sdk
+```
+
+## Quickstart
+
+Start the server and create an API key (see the
+[root README](../../README.md#quickstart)), then set:
+
+```bash
+export AGENTTRACE_API_KEY="at_..."
+export AGENTTRACE_BASE_URL="http://localhost:4000"   # the default
+```
+
+```ts
+import OpenAI from "openai";
+import { createAgentTrace, wrapOpenAI } from "@agenttrace/sdk";
+
+const at = createAgentTrace(); // reads AGENTTRACE_API_KEY and AGENTTRACE_BASE_URL
+const openai = wrapOpenAI(new OpenAI());
+const question = "How do I reset my password?";
+
+const searchDocs = at.wrap(
+  async (query: string) => [`Result for ${query}`],
+  { name: "search_docs", kind: "retrieval" },
+);
+
+const answer = await at.trace("support-agent", { input: { question } }, async () => {
+  const docs = await searchDocs(question);
+  const completion = await openai.chat.completions.create({
+    model: "gpt-4o-mini",
+    messages: [
+      { role: "system", content: `Answer from these documents:\n${docs.join("\n")}` },
+      { role: "user", content: question },
+    ],
+  });
+  return completion.choices[0]?.message.content;
+});
+
+// In a script: send what is still queued before the process exits.
+await at.shutdown();
+```
+
+This records one trace: a `support-agent` span with two children,
+`search_docs` and `chat gpt-4o-mini`.
+
+For a complete agent that runs without an OpenAI key, see
+[examples/basic-agent](../../examples/basic-agent/src/agent.ts) (`npm run
+example` from the root).
+
+## API
+
+### `createAgentTrace(options?)`
+
+Returns an `AgentTrace`. It never throws. A bad option is reported and
+replaced by its default. Without an API key the SDK is disabled: every call
+below still runs your code, records nothing, and you get one `disabled`
+message. Options are listed under [Configuration](#configuration).
+
+### `at.trace(name, [options], fn)`
+
+Runs `fn` as the root span of a **new trace**, even when called inside
+another span. The kind defaults to `"agent"`. `fn` receives the span's
+handle.
+
+Returns a Promise of `fn`'s result. If `fn` throws or rejects, the span is
+marked `error` and the promise rejects with the same error, unchanged.
+
+### `at.span(name, [options], fn)`
+
+Like `trace()`, but the span is a child of the active span. Outside any
+span it starts a new trace. The kind defaults to `"function"`.
+
+The active span follows your async calls through `AsyncLocalStorage`, so
+nested `span()`, `wrap()` and LLM calls attach to the right parent without
+any handle being passed around.
+
+### `at.wrap(fn, options?)`
+
+Returns a function with the same signature as `fn` that records every call
+as a span:
+
+- **Input:** the arguments, as an array.
+- **Output:** the return value, or what the returned promise resolves to.
+
+The wrapped function returns exactly what `fn` returns. A synchronous `fn`
+stays synchronous, and an async one returns the same promise object.
+
+| Option | Default |
+| --- | --- |
+| `name` | `fn.name` |
+| `kind` | `"function"` |
+| `attributes` | none |
+
+### Span options
+
+`trace()` and `span()` accept an options object as their second argument.
+
+| Option | Meaning |
+| --- | --- |
+| `kind` | `"agent"`, `"llm"`, `"tool"`, `"retrieval"` or `"function"` |
+| `input` | What the step received. Any value |
+| `attributes` | Extra key/value data, ideally with [OpenTelemetry GenAI](https://opentelemetry.io/docs/specs/semconv/gen-ai/) names |
+
+### The span handle
+
+`fn` in `trace()` and `span()` receives a `SpanHandle`. None of its methods
+throw. Calls after the span ends are ignored, and reported once as
+`span_already_ended`.
+
+| Member | Purpose |
+| --- | --- |
+| `traceId`, `spanId` | The span's ids, as hex strings. All zeros when the SDK is disabled |
+| `setAttributes(attributes)` | Merges more attributes into the span |
+| `setModel(model, provider?)` | Records the model, and optionally the provider |
+| `setUsage({ inputTokens?, outputTokens?, costUsd? })` | Records usage. Fields you leave out keep their earlier values |
+| `setOutput(value)` | Records `value` as the output, in place of the return value |
+
+### `wrapOpenAI(client, options?)` and `wrapAnthropic(client, options?)`
+
+These trace `client.chat.completions.create` (OpenAI and compatible
+clients) and `client.messages.create` (Anthropic). Each call becomes an
+`llm` span, a child of the active span.
+
+| Field | Value |
+| --- | --- |
+| name | `chat <model>`, with the model from the request |
+| provider | `openai` or `anthropic` |
+| model | From the response (`gpt-4o-mini-2024-07-18`), else from the request |
+| input | The request parameters, minus any `AbortSignal`. The second argument (headers, timeouts) is never recorded |
+| output | The assistant message: `choices[].message` for OpenAI (an array when `n > 1`), `{ role, content }` for Anthropic |
+| tokens | From `usage`. For Anthropic, `inputTokens` includes cache reads and cache writes, which are also kept as attributes |
+| attributes | `gen_ai.response.id` and `gen_ai.response.finish_reasons` |
+
+Cost is not computed. `costUsd` stays empty.
+
+The client is patched in place and returned. Wrapping the same client twice
+has no further effect. The calls return exactly what they return
+unwrapped: OpenAI's `APIPromise` keeps `.withResponse()` and
+`.asResponse()`, and a stream is still the provider's own `Stream` object.
+
+The spans go to `options.agentTrace` if you pass one. Otherwise they go to
+the most recently created `AgentTrace`, looked up at each call. That is why
+`wrapOpenAI` can run before `createAgentTrace`.
+
+**Streaming.** With `stream: true`, chunks reach you unchanged while the
+SDK rebuilds the message: text, tool calls and tool arguments. The span
+ends when one of these happens:
+
+- the stream is read to the end;
+- the stream fails, and the span is marked `error`;
+- you stop early (`break` out of `for await`). The span is then marked
+  `agenttrace.stream.incomplete = true`.
+
+OpenAI sends token usage in a stream only if you ask for it with
+`stream_options: { include_usage: true }`. The SDK never adds that for you,
+because it changes the chunks you receive. Anthropic streams always carry
+usage.
+
+Only these two methods are traced. Other methods, such as OpenAI's
+`responses.create` or `embeddings.create`, are not.
+
+### `at.flush()`
+
+Sends every span queued so far. The promise resolves when that is done, and
+never rejects.
+
+### `at.shutdown()`
+
+Flushes, then stops recording. Spans started afterwards are not recorded,
+but your functions still run.
+
+### `at.stats()`
+
+Returns counters:
+
+- `queuedSpans`: spans waiting to be sent;
+- `exportedSpans`: spans the server accepted;
+- `droppedSpans`: spans given up on.
+
+## Configuration
+
+| Option | Environment variable | Default | Meaning |
+| --- | --- | --- | --- |
+| `apiKey` | `AGENTTRACE_API_KEY` | none | Your project's key. Without one the SDK is disabled |
+| `baseUrl` | `AGENTTRACE_BASE_URL` | `http://localhost:4000` | The server. Spans go to `<baseUrl>/v1/spans`. Must be http or https |
+| `enabled` | | `true` | `false` makes the SDK a no-op. Your code still runs |
+| `captureContent` | | `true` | `false` records no inputs or outputs. See [captureContent](#capturecontent) |
+| `maxPayloadBytes` | | `1048576` (1 MiB) | Largest input, output or attributes of one span, as UTF-8 JSON. At least 1024 |
+| `maxQueueSize` | | `10000` | Spans waiting to be sent. Beyond this, new spans are dropped and counted |
+| `maxBatchSize` | | `200` | Spans per request, from 1 to 1000 (the server's limit) |
+| `maxBatchBytes` | | `4194304` (4 MiB) | Uncompressed request body. Larger batches are split. At least 1024 |
+| `flushIntervalMs` | | `1000` | How long a span may wait before it is sent |
+| `logger` | | `console.warn`, once per problem type | Receives every problem as `{ type, message, error? }` |
+| `fetch` | | the global `fetch` | The transport. For tests and custom transports |
+| `clock` | | system timers | For tests |
+
+An option given in code wins over its environment variable. A number that
+is not an integer, or is out of range, is reported as `invalid_option` and
+replaced by its default or clamped.
+
+The server accepts request bodies up to 5 MiB by default
+(`INGEST_MAX_BODY_BYTES`). Keep `maxBatchBytes` under that.
+
+### captureContent
+
+Inputs and outputs are often prompts, documents and personal data. With
+`captureContent: false` the SDK sends neither, for any span, LLM spans
+included.
+
+It still sends:
+
+- names, kinds and timing;
+- status, with the error's type and message;
+- model, provider and token usage;
+- attributes.
+
+Keep content out of the attributes you set yourself.
+
+## Shutdown
+
+Spans are sent in the background, in batches. In a short-lived script,
+`await at.shutdown()` before the process exits. Otherwise the last spans can
+be lost.
+
+The SDK also flushes on Node's `beforeExit` event, which covers a script
+that simply runs out of work. `beforeExit` does not fire on
+`process.exit()`, on a signal, or after an uncaught exception.
+
+In a long-running server, call `at.shutdown()` from your SIGTERM handler.
+
+The flush timer never keeps a process alive on its own. A retry does: while
+a failed request waits for its next attempt (at most 30 seconds), the
+process stays up until that attempt finishes.
+
+## How spans are sent
+
+- **Batching.** Spans are queued and sent every `flushIntervalMs`, or
+  sooner when a batch fills. Bodies over 16 KiB are gzipped.
+- **Retries.** These are retried up to 3 attempts, with exponential backoff
+  and jitter (1 s base, 30 s cap), honoring `Retry-After`:
+  - `408`, `429` and `5xx` responses;
+  - network errors and timeouts (10 s per request).
+- **Other errors:**
+  - `401` stops sending and drops the queue: the key is wrong.
+  - `413` splits the batch in two. A single span that is still too large is
+    dropped.
+  - Any other `4xx` drops the batch and reports the server's message.
+- **Retries are safe.** The server ignores spans it already has.
+
+## Values and limits
+
+Any value can be an input, output or attribute. The SDK converts it to JSON
+without throwing:
+
+| Value | Becomes |
+| --- | --- |
+| Circular reference | `"[Circular]"` |
+| BigInt | A string |
+| `Map` | An object |
+| `Set` | An array |
+| `Date` | An ISO string |
+| `Error` | `{ name, message }` |
+| Binary data | `"[Binary N bytes]"` |
+| Function, symbol, `undefined` | Omitted |
+| A property whose getter throws | Omitted |
+| An object whose `toJSON` throws | `"[Unserializable]"` |
+
+PostgreSQL cannot store NUL characters or unpaired UTF-16 surrogates, so
+they become `U+FFFD`.
+
+A value over `maxPayloadBytes` is replaced by
+`{ "agenttrace.truncated": true, limitBytes, preview }`. The span then lists
+the field in its `agenttrace.truncated_fields` attribute.
+
+Text fields are cut to the server's limits:
+
+- names: 1024 characters;
+- model, provider and error type: 256 characters;
+- error message: 32,768 characters.
+
+Inputs are serialized when the span ends. If you change an input object
+while its span runs, the span records the changed object.
+
+## Problems
+
+Problems go to `logger`, never to your code. Each has one of these types:
+
+| Type | Meaning |
+| --- | --- |
+| `disabled` | No API key, `enabled: false`, a bad `baseUrl`, or no `fetch` |
+| `invalid_option` | An option was out of range and was replaced |
+| `span_already_ended` | A span handle was used after its span ended |
+| `queue_full` | Spans were dropped because `maxQueueSize` was reached |
+| `unauthorized` | The server rejected the API key (`401`) |
+| `span_too_large` | A span was too large for the server, even alone |
+| `export_rejected` | The server rejected a batch (`4xx`) |
+| `export_failed` | A batch could not be sent after all retries |
+| `internal` | A bug in the SDK. Your code was not affected |
+
+## Development
+
+From the repository root:
+
+```bash
+npm run typecheck -w @agenttrace/sdk
+npm test -w @agenttrace/sdk
+npm run build -w @agenttrace/sdk
+```
+
+Tests run against the source. The build writes `dist/` with tsup, then
+checks that the ESM and CommonJS builds load and export the same names.

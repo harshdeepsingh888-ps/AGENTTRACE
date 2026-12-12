@@ -1,0 +1,61 @@
+import "./config/env";
+
+import { createApp } from "./app";
+import { parseIngestMaxBodyBytes } from "./config/limits";
+import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
+import { createDefaultNodeTypeRegistry } from "./modules/nodes/builtins";
+import {
+  executeAndPersistRun,
+  getRun,
+  listRuns,
+  rerunFromNode,
+} from "./modules/runs/runs.service";
+import { getTraceDetail, ingestSpans, listTraces } from "./modules/tracing/tracing.service";
+
+const DEFAULT_PORT = 4000;
+
+function getPort(): number {
+  const configuredPort = process.env.PORT;
+
+  if (configuredPort === undefined) {
+    return DEFAULT_PORT;
+  }
+
+  const port = Number(configuredPort);
+
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error(`Invalid PORT value: ${configuredPort}`);
+  }
+
+  return port;
+}
+
+function startServer(): void {
+  const port = getPort();
+  const ingestMaxBodyBytes = parseIngestMaxBodyBytes(process.env.INGEST_MAX_BODY_BYTES);
+
+  // The service functions are called without their `deps` argument, so
+  // they use their defaults: the real PostgreSQL repositories.
+  const app = createApp({
+    runs: {
+      executeAndPersistRun,
+      rerunFromNode,
+      getRun,
+      listRuns,
+      nodeTypes: createDefaultNodeTypeRegistry(),
+    },
+    v1: {
+      findProjectIdByApiKey: (key) => findProjectIdByApiKey(key),
+      ingestSpans: (projectId, spans) => ingestSpans(projectId, spans),
+      listTraces: (projectId, limit, after) => listTraces(projectId, limit, after),
+      getTraceDetail: (projectId, traceId) => getTraceDetail(projectId, traceId),
+      ingestMaxBodyBytes,
+    },
+  });
+
+  app.listen(port, () => {
+    console.log(`AgentTrace API listening on port ${port}`);
+  });
+}
+
+startServer();

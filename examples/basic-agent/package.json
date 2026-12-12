@@ -1,0 +1,21 @@
+{
+  "name": "@agenttrace/example-basic-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A small agent traced with @agenttrace/sdk",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/agent.test.ts test/e2e.test.ts"
+  },
+  "dependencies": {
+    "@agenttrace/sdk": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.14",
+    "@types/pg": "^8.11.13",
+    "pg": "^8.13.3",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}

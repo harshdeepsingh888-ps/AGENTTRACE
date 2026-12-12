@@ -1,0 +1,128 @@
+import { NotFoundError } from "../../shared/errors";
+import type { JsonObject, JsonValue } from "../../shared/json";
+
+export type ProjectId = string;
+/** 32 lowercase hex characters, the OpenTelemetry trace id format. */
+export type TraceId = string;
+/** 16 lowercase hex characters, the OpenTelemetry span id format. */
+export type SpanId = string;
+
+export const SPAN_KINDS = ["agent", "llm", "tool", "retrieval", "function"] as const;
+export type SpanKind = (typeof SPAN_KINDS)[number];
+
+export const SPAN_STATUSES = ["ok", "error"] as const;
+export type SpanStatus = (typeof SPAN_STATUSES)[number];
+
+export type SpanError = {
+  type?: string;
+  message: string;
+  stack?: string;
+};
+
+/**
+ * A span that passed validation, normalized for storage: timestamps are
+ * UTC ISO-8601 with millisecond precision, and optional scalars are null
+ * when not set.
+ *
+ * `input` and `output` follow the "absent means not recorded" rule: the
+ * key exists only when the client sent it, and its value may be a recorded
+ * JSON null. Check them with hasOwnProperty, never truthiness.
+ */
+export interface IngestSpan {
+  traceId: TraceId;
+  spanId: SpanId;
+  parentSpanId: SpanId | null;
+  name: string;
+  kind: SpanKind;
+  status: SpanStatus;
+  startTime: string;
+  endTime: string;
+  /**
+   * Position among the trace's spans in the order they started, as the
+   * client numbered them. Breaks ties between spans that started in the
+   * same millisecond. Null when the client sent none.
+   */
+  sequence: number | null;
+  input?: JsonValue;
+  output?: JsonValue;
+  /** Present exactly when status is "error". */
+  error: SpanError | null;
+  model: string | null;
+  provider: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+  attributes: JsonObject;
+}
+
+export interface IngestResult {
+  /** Spans stored by this request. */
+  accepted: number;
+  /** Spans already stored by an earlier request, left unchanged. */
+  duplicates: number;
+}
+
+/** A stored span as the query API returns it: the ingested fields, read back. */
+export type StoredSpan = IngestSpan;
+
+/**
+ * A span in a trace tree. Children are sorted by startTime, then sequence
+ * (spans without one last), then spanId.
+ */
+export interface SpanNode extends StoredSpan {
+  durationMs: number;
+  children: SpanNode[];
+}
+
+/** One row of the trace list, recomputed from the trace's spans on ingest. */
+export interface TraceSummary {
+  traceId: TraceId;
+  /** The root span's name; null until the root span arrives. */
+  name: string | null;
+  rootSpanId: SpanId | null;
+  /**
+   * The root span's status. Until the root arrives, "error" if any span
+   * received so far errored.
+   */
+  status: SpanStatus;
+  /** Earliest span start. Can move earlier when late spans arrive. */
+  startTime: string;
+  /** Latest span end. */
+  endTime: string;
+  durationMs: number;
+  spanCount: number;
+  errorCount: number;
+  /** Sums over the spans; null when no span recorded the value. */
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+  /** When a new span last arrived. Retries of stored spans do not change it. */
+  updatedAt: string;
+}
+
+/** Keyset position in the newest-first trace list. */
+export interface TraceCursor {
+  startTime: string;
+  traceId: TraceId;
+}
+
+export interface TracePage {
+  traces: TraceSummary[];
+  /** Pass back as ?cursor= for the next page; null on the last page. */
+  nextCursor: string | null;
+}
+
+export interface TraceDetail {
+  trace: TraceSummary;
+  /** Root spans (no parent), each with its subtree. */
+  spans: SpanNode[];
+  /** Spans whose parent has not arrived (yet), each with its subtree. */
+  orphans: SpanNode[];
+}
+
+export class TraceNotFoundError extends NotFoundError {
+  constructor(traceId: string) {
+    super(`Trace not found: ${traceId}`);
+    this.name = "TraceNotFoundError";
+  }
+}

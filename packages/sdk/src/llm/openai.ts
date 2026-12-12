@@ -1,0 +1,215 @@
+import { safeGet } from "../serialize";
+import type { RecordingSpan } from "../tracer";
+import {
+  asArray,
+  isRecord,
+  patchMethod,
+  readNumber,
+  readString,
+  type LlmAdapter,
+  type LlmWrapperOptions,
+  type StreamAccumulator,
+} from "./common";
+
+/** The part of an OpenAI client this wraps; the openai package is not needed. */
+export interface OpenAIClientLike {
+  chat: { completions: { create: (...args: never[]) => unknown } };
+}
+
+const RESPONSE_ID = "gen_ai.response.id";
+const FINISH_REASONS = "gen_ai.response.finish_reasons";
+
+function recordUsage(span: RecordingSpan, usage: unknown): void {
+  if (!isRecord(usage)) {
+    return;
+  }
+  // prompt_tokens already includes cached prompt tokens.
+  span.setUsage({
+    inputTokens: readNumber(usage, "prompt_tokens"),
+    outputTokens: readNumber(usage, "completion_tokens"),
+  });
+}
+
+/** The assistant message, or one per choice when n > 1. */
+function choicesOutput(messages: unknown[]): unknown {
+  return messages.length === 1 ? messages[0] : messages;
+}
+
+function recordFinishReasons(span: RecordingSpan, reasons: Array<string | undefined>): void {
+  const known = reasons.filter((reason): reason is string => reason !== undefined);
+  if (known.length > 0) {
+    span.setSdkAttribute(FINISH_REASONS, known);
+  }
+}
+
+interface ToolCallState {
+  id?: string;
+  type?: string;
+  name: string;
+  arguments: string;
+}
+
+interface ChoiceState {
+  role?: string;
+  content: string;
+  sawContent: boolean;
+  refusal: string;
+  toolCalls: Map<number, ToolCallState>;
+  finishReason?: string;
+}
+
+/** Rebuilds the message(s) of a chat completion from its chunks. */
+function createAccumulator(): StreamAccumulator {
+  const choices = new Map<number, ChoiceState>();
+  let model: string | undefined;
+  let id: string | undefined;
+  let usage: unknown;
+
+  return {
+    add(chunk) {
+      if (!isRecord(chunk)) {
+        return;
+      }
+      model = readString(chunk, "model") ?? model;
+      id = readString(chunk, "id") ?? id;
+      const chunkUsage = safeGet(chunk, "usage");
+      if (isRecord(chunkUsage)) {
+        usage = chunkUsage;
+      }
+
+      for (const choice of asArray(safeGet(chunk, "choices"))) {
+        if (!isRecord(choice)) {
+          continue;
+        }
+        const index = readNumber(choice, "index") ?? 0;
+        let state = choices.get(index);
+        if (state === undefined) {
+          state = { content: "", sawContent: false, refusal: "", toolCalls: new Map() };
+          choices.set(index, state);
+        }
+        state.finishReason = readString(choice, "finish_reason") ?? state.finishReason;
+
+        const delta = safeGet(choice, "delta");
+        if (!isRecord(delta)) {
+          continue;
+        }
+        state.role = readString(delta, "role") ?? state.role;
+        const content = readString(delta, "content");
+        if (content !== undefined) {
+          state.content += content;
+          state.sawContent = true;
+        }
+        state.refusal += readString(delta, "refusal") ?? "";
+
+        for (const call of asArray(safeGet(delta, "tool_calls"))) {
+          if (!isRecord(call)) {
+            continue;
+          }
+          const callIndex = readNumber(call, "index") ?? 0;
+          let toolCall = state.toolCalls.get(callIndex);
+          if (toolCall === undefined) {
+            toolCall = { name: "", arguments: "" };
+            state.toolCalls.set(callIndex, toolCall);
+          }
+          toolCall.id = readString(call, "id") ?? toolCall.id;
+          toolCall.type = readString(call, "type") ?? toolCall.type;
+          const fn = safeGet(call, "function");
+          if (isRecord(fn)) {
+            toolCall.name += readString(fn, "name") ?? "";
+            toolCall.arguments += readString(fn, "arguments") ?? "";
+          }
+        }
+      }
+    },
+
+    finish(span) {
+      span.setModel(model);
+      recordUsage(span, usage);
+      if (id !== undefined) {
+        span.setSdkAttribute(RESPONSE_ID, id);
+      }
+
+      const ordered = [...choices.entries()].sort(([a], [b]) => a - b).map(([, state]) => state);
+      recordFinishReasons(
+        span,
+        ordered.map((state) => state.finishReason),
+      );
+      if (ordered.length === 0) {
+        return;
+      }
+      span.setOutput(
+        choicesOutput(
+          ordered.map((state) => {
+            const message: Record<string, unknown> = {
+              role: state.role ?? "assistant",
+              content: state.sawContent ? state.content : null,
+            };
+            if (state.refusal !== "") {
+              message.refusal = state.refusal;
+            }
+            if (state.toolCalls.size > 0) {
+              message.tool_calls = [...state.toolCalls.entries()]
+                .sort(([a], [b]) => a - b)
+                .map(([, call]) => ({
+                  id: call.id,
+                  type: call.type ?? "function",
+                  function: { name: call.name, arguments: call.arguments },
+                }));
+            }
+            return message;
+          }),
+        ),
+      );
+    },
+  };
+}
+
+const openAIAdapter: LlmAdapter = {
+  provider: "openai",
+
+  recordResponse(span, response) {
+    if (!isRecord(response)) {
+      if (response !== undefined) {
+        span.setOutput(response);
+      }
+      return;
+    }
+    span.setModel(readString(response, "model"));
+    recordUsage(span, safeGet(response, "usage"));
+    const id = readString(response, "id");
+    if (id !== undefined) {
+      span.setSdkAttribute(RESPONSE_ID, id);
+    }
+
+    const choices = asArray(safeGet(response, "choices")).filter(isRecord);
+    if (choices.length === 0) {
+      span.setOutput(response);
+      return;
+    }
+    recordFinishReasons(
+      span,
+      choices.map((choice) => readString(choice, "finish_reason")),
+    );
+    span.setOutput(choicesOutput(choices.map((choice) => safeGet(choice, "message"))));
+  },
+
+  createStreamAccumulator: createAccumulator,
+};
+
+/**
+ * Traces client.chat.completions.create: each call becomes an "llm" span
+ * named "chat <model>", with the request as input, the assistant
+ * message(s) as output, and token usage. Streaming responses are traced
+ * as they are consumed. Patches the client in place and returns it;
+ * wrapping the same client twice has no further effect.
+ */
+export function wrapOpenAI<T extends OpenAIClientLike>(client: T, options?: LlmWrapperOptions): T {
+  try {
+    const chat = safeGet(client, "chat");
+    const completions = typeof chat === "object" && chat !== null ? safeGet(chat, "completions") : undefined;
+    patchMethod(completions, "create", openAIAdapter, options);
+  } catch {
+    // An unexpected client shape: leave it untraced rather than break it.
+  }
+  return client;
+}

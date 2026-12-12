@@ -1,0 +1,30 @@
+{
+  "name": "@agenttrace/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AgentTrace API server: span ingestion, trace queries and the legacy runs API",
+  "main": "dist/server.js",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "tsx --test test/graph.test.ts test/executor.test.ts test/partial-executor.test.ts test/migrate.test.ts test/runs.repo.test.ts test/runs.service.test.ts test/node-types.test.ts test/builtins.test.ts test/rerun-preconditions.test.ts test/runs.api.test.ts test/span-validation.test.ts test/api-keys.test.ts test/auth.middleware.test.ts test/limits.test.ts test/cursor.test.ts test/trace-tree.test.ts test/tracing.api.test.ts test/sdk-contract.test.ts test/tracing.integration.test.ts",
+    "db:migrate": "tsx src/config/migrate.ts",
+    "keys:create": "tsx src/scripts/create-key.ts"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^5.1.0",
+    "pg": "^8.13.3"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.1",
+    "@types/node": "^22.13.14",
+    "@types/pg": "^8.11.13",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}
