@@ -71,7 +71,10 @@ export interface TraceSummary {
   /** The root span's name; null until the root span arrives. */
   name: string | null;
   rootSpanId: SpanId | null;
-  /** "error" if any span errored. */
+  /**
+   * The root span's status. Until the root arrives, "error" if any span
+   * received so far errored.
+   */
   status: SpanStatus;
   /** Earliest span start. Can move earlier when late spans arrive. */
   startTime: string;

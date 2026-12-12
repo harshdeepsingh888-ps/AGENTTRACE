@@ -142,7 +142,8 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
   const EXPECTED_SUMMARY: TraceRow = {
     name: "answer-question",
     root_span_id: "a000000000000001",
-    status: "error",
+    // The root span is ok, so the trace is, despite the failed tool call.
+    status: "ok",
     started_at: "2026-03-01T10:00:00.000Z",
     // The failing tool outlived the root span; the trace ends with it.
     ended_at: "2026-03-01T10:00:06.500Z",
@@ -196,7 +197,8 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     const traceId = newTraceId();
     const [root, llm, tool] = agentTrace(traceId);
 
-    // Children first: the trace exists, but has no root (so no name) yet.
+    // Children first: the trace exists, but has no root (so no name) yet,
+    // and with no root to take the status from, the failed span decides it.
     await tracing.ingestSpans(projectId, validated([tool]));
     const beforeRoot = await readTrace(projectId, traceId);
     assert.equal(beforeRoot?.name, null);
@@ -204,10 +206,67 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     assert.equal(beforeRoot?.status, "error");
     assert.equal(beforeRoot?.span_count, 1);
 
+    // The root arrives ok, and the trace flips to ok.
     await tracing.ingestSpans(projectId, validated([root]));
     await tracing.ingestSpans(projectId, validated([llm]));
 
     assert.deepEqual(await readTrace(projectId, traceId), EXPECTED_SUMMARY);
+  });
+
+  test("trace status is the root span's, the earliest root's when there are several", async () => {
+    const projectId = await newProject();
+    const failed = { status: "error", error: { message: "boom" } };
+
+    async function statusOf(spans: Array<Record<string, unknown>>) {
+      const traceId = newTraceId();
+      await tracing.ingestSpans(
+        projectId,
+        validated(spans.map((candidate) => ({ ...candidate, traceId }))),
+      );
+      const summary = await readTrace(projectId, traceId);
+      return {
+        status: summary?.status,
+        root_span_id: summary?.root_span_id,
+        error_count: summary?.error_count,
+      };
+    }
+
+    const [root, llm] = agentTrace(newTraceId());
+    // Same start as the root but a higher span id: still not the root.
+    const tiedRoot = { ...root, spanId: "a0000000000000ff" };
+    // A lower span id but a later start: start time decides first.
+    const laterRoot = {
+      ...root,
+      spanId: "a000000000000000",
+      startTime: "2026-03-01T10:00:01.000Z",
+    };
+
+    assert.deepEqual(await statusOf([{ ...root, ...failed }, llm]), {
+      status: "error",
+      root_span_id: "a000000000000001",
+      error_count: 1,
+    });
+    assert.deepEqual(await statusOf([root, { ...llm, ...failed }]), {
+      status: "ok",
+      root_span_id: "a000000000000001",
+      error_count: 1,
+    });
+    assert.deepEqual(await statusOf([root, { ...laterRoot, ...failed }]), {
+      status: "ok",
+      root_span_id: "a000000000000001",
+      error_count: 1,
+    });
+    assert.deepEqual(await statusOf([{ ...root, ...failed }, tiedRoot, laterRoot]), {
+      status: "error",
+      root_span_id: "a000000000000001",
+      error_count: 1,
+    });
+    assert.deepEqual(await statusOf([{ ...llm, ...failed }]), {
+      status: "error",
+      root_span_id: null,
+      error_count: 1,
+    });
+    assert.deepEqual(await statusOf([llm]), { status: "ok", root_span_id: null, error_count: 0 });
   });
 
   test("concurrent batches for one trace are all counted", async () => {
@@ -416,7 +475,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       traceId,
       name: "answer-question",
       rootSpanId: "a000000000000001",
-      status: "error",
+      status: "ok",
       startTime: "2026-03-01T10:00:00.000Z",
       endTime: "2026-03-01T10:00:06.500Z",
       durationMs: 6500,

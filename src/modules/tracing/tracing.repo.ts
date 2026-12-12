@@ -109,6 +109,11 @@ const INSERT_SPANS_SQL = `
  * the order spans and batches arrived in, and re-ingesting is a no-op.
  * The root is the span without a parent; when a buggy client sends
  * several, the earliest (then lowest span_id) wins.
+ *
+ * The trace's status is its root span's status: an agent that recovered
+ * from a failed tool call succeeded, and error_count still records the
+ * failure. Until the root arrives there is nothing to defer to, so the
+ * trace counts as failed if any span received so far failed.
  */
 const UPSERT_TRACE_SUMMARIES_SQL = `
   INSERT INTO traces (
@@ -122,7 +127,11 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
       FILTER (WHERE s.parent_span_id IS NULL))[1],
     (array_agg(s.span_id ORDER BY s.started_at, s.span_id)
       FILTER (WHERE s.parent_span_id IS NULL))[1],
-    CASE WHEN bool_or(s.status = 'error') THEN 'error' ELSE 'ok' END,
+    COALESCE(
+      (array_agg(s.status ORDER BY s.started_at, s.span_id)
+        FILTER (WHERE s.parent_span_id IS NULL))[1],
+      CASE WHEN bool_or(s.status = 'error') THEN 'error' ELSE 'ok' END
+    ),
     min(s.started_at),
     max(s.ended_at),
     count(*),

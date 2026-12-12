@@ -272,7 +272,7 @@ new span arrives, so they do not depend on arrival order.
 | `traceId` | string | |
 | `name` | string or null | The root span's `name`. `null` until a span without a parent arrives |
 | `rootSpanId` | string or null | The root span's ID. If there are several roots, the earliest one wins, then the lowest `spanId` |
-| `status` | `"ok"` or `"error"` | `"error"` if any span has status `"error"` |
+| `status` | `"ok"` or `"error"` | The root span's `status`, so an agent that recovered from a failed tool call is `"ok"` and `errorCount` still shows the failure. Until a root arrives, `"error"` if any span received so far has status `"error"` |
 | `startTime` | string | Earliest span `startTime` |
 | `endTime` | string | Latest span `endTime`. This can be later than the root span's end |
 | `durationMs` | integer | `endTime − startTime` |
@@ -355,7 +355,7 @@ curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
     "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
     "name": "weather-agent",
     "rootSpanId": "00f067aa0ba902b7",
-    "status": "error",
+    "status": "ok",
     "startTime": "2026-01-15T09:30:00.000Z",
     "endTime": "2026-01-15T09:30:07.250Z",
     "durationMs": 7250,

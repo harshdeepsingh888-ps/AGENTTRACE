@@ -485,7 +485,9 @@ test("GET /v1/traces/:traceId returns the summary and the span tree", async (t) 
     traceId: TRACE_ID,
     name: "agent",
     rootSpanId: "00f067aa0ba902b7",
-    status: "error",
+    // The root recovered from the failed tool call: the trace is ok, and
+    // errorCount still shows the failure.
+    status: "ok",
     startTime: "2026-01-01T00:00:00.000Z",
     endTime: "2026-01-01T00:00:03.000Z",
     durationMs: 3000,
@@ -512,6 +514,77 @@ test("GET /v1/traces/:traceId returns the summary and the span tree", async (t) 
     message: "weather API timed out",
   });
   assert.equal(root?.children[0]?.costUsd, 0.00063);
+});
+
+test("trace status is the root span's, or any error's before the root arrives", async (t) => {
+  const api = await startApi(t);
+  const id = (digit: string) => digit.repeat(32);
+  const failed = { status: "error", error: { message: "boom" } };
+  const root = (traceId: string, overrides: Record<string, unknown> = {}) =>
+    span({ traceId, ...overrides });
+  const child = (traceId: string, overrides: Record<string, unknown> = {}) =>
+    span({
+      traceId,
+      spanId: "00f067aa0ba902b8",
+      parentSpanId: "00f067aa0ba902b7",
+      startTime: "2026-01-01T00:00:01Z",
+      endTime: "2026-01-01T00:00:02Z",
+      ...overrides,
+    });
+  // A second parentless span, later than the first: the first stays root.
+  const laterRoot = (traceId: string, overrides: Record<string, unknown> = {}) =>
+    span({
+      traceId,
+      spanId: "00f067aa0ba902c0",
+      startTime: "2026-01-01T00:00:01Z",
+      ...overrides,
+    });
+
+  const cases: Array<{ label: string; spans: Array<Record<string, unknown>>; status: string }> = [
+    {
+      label: "failed root, ok child",
+      spans: [root(id("a"), failed), child(id("a"))],
+      status: "error",
+    },
+    {
+      label: "ok root, failed child",
+      spans: [root(id("b")), child(id("b"), failed)],
+      status: "ok",
+    },
+    { label: "no root yet, failed child", spans: [child(id("c"), failed)], status: "error" },
+    { label: "no root yet, ok child", spans: [child(id("d"))], status: "ok" },
+    {
+      label: "two roots, the earliest ok",
+      spans: [root(id("e")), laterRoot(id("e"), failed)],
+      status: "ok",
+    },
+    {
+      label: "two roots, the earliest failed",
+      spans: [root(id("f"), failed), laterRoot(id("f"))],
+      status: "error",
+    },
+  ];
+
+  for (const { label, spans, status } of cases) {
+    assert.equal((await api.postSpans({ spans })).status, 200, label);
+    const traceId = spans[0]?.traceId;
+    const trace = ((await api.send(`/v1/traces/${String(traceId)}`)).body as TraceDetailBody)
+      .trace;
+    const hasRoot = spans.some((candidate) => candidate.parentSpanId === undefined);
+    assert.deepEqual(
+      {
+        status: trace.status,
+        rootSpanId: trace.rootSpanId,
+        errorCount: trace.errorCount,
+      },
+      {
+        status,
+        rootSpanId: hasRoot ? "00f067aa0ba902b7" : null,
+        errorCount: spans.filter((candidate) => candidate.status === "error").length,
+      },
+      label,
+    );
+  }
 });
 
 test("input and output: an unrecorded value is absent, a recorded null stays null", async (t) => {

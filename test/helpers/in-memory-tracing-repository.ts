@@ -44,7 +44,7 @@ function summarize(traceId: TraceId, spans: IngestSpan[]): TraceSummary {
     traceId,
     name: root?.name ?? null,
     rootSpanId: root?.spanId ?? null,
-    status: errorCount > 0 ? "error" : "ok",
+    status: root?.status ?? (errorCount > 0 ? "error" : "ok"),
     startTime,
     endTime,
     durationMs: Date.parse(endTime) - Date.parse(startTime),

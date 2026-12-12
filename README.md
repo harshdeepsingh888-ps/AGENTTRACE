@@ -93,9 +93,10 @@ curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
 Sending the same batch again is safe: it returns
 `{"accepted":0,"duplicates":3}` and changes nothing.
 
-The list shows one trace with status `error`, 3 spans and 1 error. The
-detail response nests `get_weather` under `chat` under `weather-agent`. The
-full response is in
+The list shows one trace with status `ok`, 3 spans and 1 error. The tool
+call failed but the agent still answered, and a trace takes its status from
+its root span. The detail response nests `get_weather` under `chat` under
+`weather-agent`. The full response is in
 [docs/INGESTION_API.md](docs/INGESTION_API.md#example).
 
 In PowerShell, use `curl.exe` and quote the `@` argument:
