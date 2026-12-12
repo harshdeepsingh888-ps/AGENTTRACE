@@ -377,3 +377,8 @@ npm run build -w @agenttrace/sdk
 
 Tests run against the source. The build writes `dist/` with tsup, then
 checks that the ESM and CommonJS builds load and export the same names.
+
+`test/compat.test.ts` runs the wrappers against the real `openai` and
+`@anthropic-ai/sdk` clients, with a fake `fetch` passed to each client that
+answers with JSON or server-sent events: no network, no API keys. Both
+packages are dev dependencies only. The SDK has no runtime dependencies.
