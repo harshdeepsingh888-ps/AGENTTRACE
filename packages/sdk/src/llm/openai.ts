@@ -2,22 +2,25 @@ import { safeGet } from "../serialize";
 import type { RecordingSpan } from "../tracer";
 import {
   asArray,
+  FINISH_REASONS_ATTRIBUTE,
   isRecord,
   patchMethod,
   readNumber,
   readString,
+  resourceAt,
+  RESPONSE_ID_ATTRIBUTE,
   type LlmAdapter,
   type LlmWrapperOptions,
   type StreamAccumulator,
 } from "./common";
+import { openAIResponsesAdapter } from "./openai-responses";
 
 /** The part of an OpenAI client this wraps; the openai package is not needed. */
 export interface OpenAIClientLike {
   chat: { completions: { create: (...args: never[]) => unknown } };
+  /** The Responses API, traced too when the client has it. */
+  responses?: { create: (...args: never[]) => unknown };
 }
-
-const RESPONSE_ID = "gen_ai.response.id";
-const FINISH_REASONS = "gen_ai.response.finish_reasons";
 
 function recordUsage(span: RecordingSpan, usage: unknown): void {
   if (!isRecord(usage)) {
@@ -38,7 +41,7 @@ function choicesOutput(messages: unknown[]): unknown {
 function recordFinishReasons(span: RecordingSpan, reasons: Array<string | undefined>): void {
   const known = reasons.filter((reason): reason is string => reason !== undefined);
   if (known.length > 0) {
-    span.setSdkAttribute(FINISH_REASONS, known);
+    span.setSdkAttribute(FINISH_REASONS_ATTRIBUTE, known);
   }
 }
 
@@ -126,7 +129,7 @@ function createAccumulator(): StreamAccumulator {
       span.setModel(model);
       recordUsage(span, usage);
       if (id !== undefined) {
-        span.setSdkAttribute(RESPONSE_ID, id);
+        span.setSdkAttribute(RESPONSE_ID_ATTRIBUTE, id);
       }
 
       const ordered = [...choices.entries()].sort(([a], [b]) => a - b).map(([, state]) => state);
@@ -178,7 +181,7 @@ const openAIAdapter: LlmAdapter = {
     recordUsage(span, safeGet(response, "usage"));
     const id = readString(response, "id");
     if (id !== undefined) {
-      span.setSdkAttribute(RESPONSE_ID, id);
+      span.setSdkAttribute(RESPONSE_ID_ATTRIBUTE, id);
     }
 
     const choices = asArray(safeGet(response, "choices")).filter(isRecord);
@@ -197,19 +200,15 @@ const openAIAdapter: LlmAdapter = {
 };
 
 /**
- * Traces client.chat.completions.create: each call becomes an "llm" span
- * named "chat <model>", with the request as input, the assistant
- * message(s) as output, and token usage. Streaming responses are traced
- * as they are consumed. Patches the client in place and returns it;
- * wrapping the same client twice has no further effect.
+ * Traces client.chat.completions.create and client.responses.create:
+ * each call becomes an "llm" span named "chat <model>", with the request
+ * as input, the assistant message(s) or the response's output items as
+ * output, and token usage. Streaming responses are traced as they are
+ * consumed. Patches the client in place and returns it; wrapping the same
+ * client twice has no further effect.
  */
 export function wrapOpenAI<T extends OpenAIClientLike>(client: T, options?: LlmWrapperOptions): T {
-  try {
-    const chat = safeGet(client, "chat");
-    const completions = typeof chat === "object" && chat !== null ? safeGet(chat, "completions") : undefined;
-    patchMethod(completions, "create", openAIAdapter, options);
-  } catch {
-    // An unexpected client shape: leave it untraced rather than break it.
-  }
+  patchMethod(resourceAt(client, ["chat", "completions"]), "create", openAIAdapter, options);
+  patchMethod(resourceAt(client, ["responses"]), "create", openAIResponsesAdapter, options);
   return client;
 }

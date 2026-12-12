@@ -140,9 +140,15 @@ throw. Calls after the span ends are ignored, and reported once as
 
 ### `wrapOpenAI(client, options?)` and `wrapAnthropic(client, options?)`
 
-These trace `client.chat.completions.create` (OpenAI and compatible
-clients) and `client.messages.create` (Anthropic). Each call becomes an
-`llm` span, a child of the active span.
+These trace four methods. Each call becomes an `llm` span, a child of the
+active span.
+
+| Wrapper | Method |
+| --- | --- |
+| `wrapOpenAI` | `client.chat.completions.create` (OpenAI and compatible clients) |
+| `wrapOpenAI` | `client.responses.create` (OpenAI's Responses API), if the client has it |
+| `wrapAnthropic` | `client.messages.create` |
+| `wrapAnthropic` | `client.beta.messages.create`, if the client has it |
 
 | Field | Value |
 | --- | --- |
@@ -150,37 +156,76 @@ clients) and `client.messages.create` (Anthropic). Each call becomes an
 | provider | `openai` or `anthropic` |
 | model | From the response (`gpt-4o-mini-2024-07-18`), else from the request |
 | input | The request parameters, minus any `AbortSignal`. The second argument (headers, timeouts) is never recorded |
-| output | The assistant message: `choices[].message` for OpenAI (an array when `n > 1`), `{ role, content }` for Anthropic |
-| tokens | From `usage`. For Anthropic, `inputTokens` includes cache reads and cache writes, which are also kept as attributes |
-| attributes | `gen_ai.response.id` and `gen_ai.response.finish_reasons` |
+| output | Chat Completions: the assistant message, `choices[].message` (an array when `n > 1`). Responses: the response's `output` items. Anthropic: `{ role, content }` |
+| tokens | From `usage`: `prompt_tokens` and `completion_tokens`, or `input_tokens` and `output_tokens` for Responses and Anthropic. For Anthropic, `inputTokens` includes cache reads and cache writes, which are also kept as attributes |
+| attributes | `gen_ai.response.id` and `gen_ai.response.finish_reasons`. For Responses, the finish reason is `incomplete_details.reason` if there is one, else `status` |
+
+A Responses API response with `status: "failed"` reaches you as the API
+returned it, and its span is marked `error` with the response's `error.code`
+and `error.message`.
+
+The SDK helpers built on these methods are traced through them, one span per
+request:
+
+- OpenAI: `chat.completions.parse()`, `chat.completions.stream()`,
+  `responses.parse()` and `responses.stream()`. A `parse()` helper's span
+  holds the response it returns, `parsed` fields included;
+- Anthropic: `messages.stream()`, `beta.messages.stream()`, and
+  `beta.messages.toolRunner()` without `stream: true` (one span per turn).
+
+`beta.messages.toolRunner({ ..., stream: true })` is not traced: each turn
+starts an `llm` span that is never sent. The runner calls
+`beta.messages.create`, takes the raw response from the promise it returns,
+and parses it itself, so that promise is never parsed. `thread: false`
+takes the same path. To trace a streaming tool loop, run the runner without
+`stream: true`, or call `beta.messages.stream()` in your own loop.
 
 Cost is not computed. `costUsd` stays empty.
 
 The client is patched in place and returned. Wrapping the same client twice
 has no further effect. The calls return exactly what they return
-unwrapped: OpenAI's `APIPromise` keeps `.withResponse()` and
-`.asResponse()`, and a stream is still the provider's own `Stream` object.
+unwrapped: the `APIPromise` keeps `.withResponse()` and `.asResponse()`,
+and a stream is still the provider's own `Stream` object, with its
+`controller` and methods.
+
+**When a span ends.** The SDK never reads the response body itself: it
+records the response when the client parses it, which happens when you
+read the result, with `await` or `.withResponse()`. HTTP and network errors
+end the span as soon as they happen. Two consequences:
+
+- if you take the raw response with `.asResponse()`, the body is yours to
+  read, and the span ends then, without output or tokens;
+- a call whose result you never read is not parsed, so its span is never
+  sent.
 
 The spans go to `options.agentTrace` if you pass one. Otherwise they go to
 the most recently created `AgentTrace`, looked up at each call. That is why
 `wrapOpenAI` can run before `createAgentTrace`.
 
 **Streaming.** With `stream: true`, chunks reach you unchanged while the
-SDK rebuilds the message: text, tool calls and tool arguments. The span
-ends when one of these happens:
+SDK rebuilds the message: text, tool calls and tool arguments. Every way of
+reading the stream is traced, once: `for await`, `toReadableStream()`, and
+both branches of `tee()`, whose chunks are counted once, not per branch. The
+span ends when one of these happens:
 
 - the stream is read to the end;
 - the stream fails, and the span is marked `error`;
 - you stop early (`break` out of `for await`). The span is then marked
   `agenttrace.stream.incomplete = true`.
 
-OpenAI sends token usage in a stream only if you ask for it with
-`stream_options: { include_usage: true }`. The SDK never adds that for you,
-because it changes the chunks you receive. Anthropic streams always carry
-usage.
+OpenAI's Chat Completions API sends token usage in a stream only if you
+ask for it with `stream_options: { include_usage: true }`. The SDK never
+adds that for you, because it changes the chunks you receive. Responses and
+Anthropic streams always carry usage.
 
-Only these two methods are traced. Other methods, such as OpenAI's
-`responses.create` or `embeddings.create`, are not.
+A Responses API stream is recorded from its final event,
+`response.completed`, `response.incomplete` or `response.failed`, which
+holds the whole response: output, model and usage. If you stop reading
+before that event, the span's output is the `response.output_text.delta`
+text received so far, without tokens, and the span is marked
+`agenttrace.stream.incomplete = true`.
+
+Other methods, such as `embeddings.create`, are not traced.
 
 ### `at.flush()`
 
@@ -332,3 +377,8 @@ npm run build -w @agenttrace/sdk
 
 Tests run against the source. The build writes `dist/` with tsup, then
 checks that the ESM and CommonJS builds load and export the same names.
+
+`test/compat.test.ts` runs the wrappers against the real `openai` and
+`@anthropic-ai/sdk` clients, with a fake `fetch` passed to each client that
+answers with JSON or server-sent events: no network, no API keys. Both
+packages are dev dependencies only. The SDK has no runtime dependencies.

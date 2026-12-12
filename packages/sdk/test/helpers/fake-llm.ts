@@ -5,6 +5,11 @@
  * subclass that parses the response lazily, once, and has withResponse()
  * and asResponse()), and a streamed response is a Stream object with its
  * own Symbol.asyncIterator method and an AbortController.
+ *
+ * Like the real ones, the fake APIPromise reads the "body" only when it is
+ * parsed, through its own `parseResponse` property, and _thenUnwrap()
+ * derives a promise that parses again through it, as the clients' parse()
+ * helpers do.
  */
 
 export class FakeAPIError extends Error {
@@ -62,6 +67,11 @@ export class FakeAPIPromise<T> extends Promise<T> {
     return this.responsePromise;
   }
 
+  /** A promise for the same response, parsed again and transformed. */
+  _thenUnwrap<U>(transform: (value: T) => U): FakeAPIPromise<U> {
+    return new FakeAPIPromise(this.responsePromise, (response) => transform(this.parseResponse(response)));
+  }
+
   async withResponse(): Promise<{ data: T; response: FakeHttpResponse }> {
     const [data, response] = await Promise.all([this.parse(), this.asResponse()]);
     return { data, response };
@@ -108,6 +118,59 @@ export class FakeStream<T> implements AsyncIterable<T> {
   }
 }
 
+/**
+ * A streamed response shaped like openai's Stream: the chunk source is an
+ * own function property, `iterator`, that every way of reading goes
+ * through, and tee() calls it directly rather than through
+ * Symbol.asyncIterator. Unlike the real one it can be read more than once.
+ */
+export class FakeIteratorStream<T> implements AsyncIterable<T> {
+  readonly controller = new AbortController();
+  declare readonly iterator: () => AsyncIterator<T>;
+
+  constructor(items: ReadonlyArray<T> | (() => AsyncIterator<T>), { locked = false } = {}) {
+    const source =
+      typeof items === "function"
+        ? items
+        : async function* (): AsyncGenerator<T> {
+            for (const item of items) {
+              await Promise.resolve();
+              yield item;
+            }
+          };
+    Object.defineProperty(this, "iterator", {
+      value: source,
+      enumerable: true,
+      writable: !locked,
+      configurable: !locked,
+    });
+  }
+
+  [Symbol.asyncIterator](): AsyncIterator<T> {
+    return this.iterator();
+  }
+
+  /** Two streams that each yield every chunk, read once from the source. */
+  tee(): [FakeIteratorStream<T>, FakeIteratorStream<T>] {
+    const source = this.iterator();
+    const queues: Array<Array<Promise<IteratorResult<T>>>> = [[], []];
+    const branch = (index: 0 | 1) =>
+      new FakeIteratorStream<T>(() => ({
+        next() {
+          const queue = queues[index] as Array<Promise<IteratorResult<T>>>;
+          if (queue.length === 0) {
+            const result = source.next();
+            for (const each of queues) {
+              each.push(result);
+            }
+          }
+          return queue.shift() as Promise<IteratorResult<T>>;
+        },
+      }));
+    return [branch(0), branch(1)];
+  }
+}
+
 /** What the fake server answers for a request: a body, a stream, or an API error. */
 export type Responder = (params: Record<string, unknown>) => unknown;
 
@@ -138,10 +201,12 @@ export class FakeResource {
 
 export function createFakeOpenAI(respond: Responder) {
   const completions = new FakeResource(respond);
-  return { client: { chat: { completions } }, completions };
+  const responses = new FakeResource(respond);
+  return { client: { chat: { completions }, responses }, completions, responses };
 }
 
 export function createFakeAnthropic(respond: Responder) {
   const messages = new FakeResource(respond);
-  return { client: { messages }, messages };
+  const betaMessages = new FakeResource(respond);
+  return { client: { messages, beta: { messages: betaMessages } }, messages, betaMessages };
 }
