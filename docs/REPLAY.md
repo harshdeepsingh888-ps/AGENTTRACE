@@ -102,6 +102,15 @@ the value do not matter. A recorded input that was cut by `maxPayloadBytes`
 carries the hash of its whole value, so it is still compared, up to 8 times
 `maxPayloadBytes`.
 
+Binary data (a `Buffer`, typed array or `ArrayBuffer`; Python `bytes`,
+`bytearray` or `memoryview`) is recorded as
+`"[Binary N bytes sha256:<64 hex>]"`, the SHA-256 of its raw bytes, the same
+text in both SDKs. Two binaries of the same length are different inputs.
+Recordings made before the hash hold `"[Binary N bytes]"`. Such a
+recording still replays without `input_mismatch`: a live input also matches
+when it is equal with each of its binaries cut back to that older form, so
+its binaries are compared by length only.
+
 **Divergences.** Where the replay did not follow the recording:
 
 | Kind | Meaning |
