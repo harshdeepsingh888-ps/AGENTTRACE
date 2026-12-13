@@ -6,7 +6,7 @@ import OpenAI from "openai";
 
 import { REPLAY_MODE_ATTRIBUTE, REPLAY_SOURCE_SPAN_ATTRIBUTE } from "../src/attributes";
 import { ReplayDivergenceError, wrapAnthropic, wrapOpenAI } from "../src/index";
-import { anthropicAdapter } from "../src/llm/anthropic";
+import { anthropicAdapter, TOOL_INPUT_JSON_KEY } from "../src/llm/anthropic";
 import type { LlmAdapter } from "../src/llm/common";
 import { openAIAdapter } from "../src/llm/openai";
 import { openAIResponsesAdapter } from "../src/llm/openai-responses";
@@ -444,6 +444,20 @@ describe("anthropic messages in a replay", () => {
       async (client) => readAll(await client.messages.create({ ...CLAUDE_REQUEST, stream: true })),
     );
     const events = value(raw.result);
+    // The tool input as the model streamed it, spaces included, and no
+    // reserved key in what the client hands over.
+    const inputJson = events
+      .map((event) =>
+        event.type === "content_block_delta" && event.delta.type === "input_json_delta" ? event.delta.partial_json : "",
+      )
+      .join("");
+    assert.equal(inputJson, '{"city": "Paris", "units": ["C"]}');
+    const toolStart = events.find((event) => event.type === "content_block_start" && event.index === 1);
+    assert.deepEqual(toolStart, {
+      type: "content_block_start",
+      index: 1,
+      content_block: { type: "tool_use", id: "toolu_1", name: "get_weather", input: {} },
+    });
     assert.deepEqual(
       events.map((event) => event.type),
       [
@@ -633,11 +647,72 @@ describe("stream accumulators read rebuilt events back to the recorded output", 
           { type: "thinking", thinking: "Let me think", signature: "sig" },
           { type: "redacted_thinking", data: "xyz" },
           { type: "text", text: "See", citations: [{ type: "char_location", cited_text: "a" }] },
-          { type: "tool_use", id: "toolu_1", name: "f", input: { nested: { list: [1, "two"] } } },
-          { type: "tool_use", id: "toolu_2", name: "g", input: {} },
+          {
+            type: "tool_use",
+            id: "toolu_1",
+            name: "f",
+            input: { nested: { list: [1, "two"] } },
+            [TOOL_INPUT_JSON_KEY]: '{ "nested": {"list": [1.0, "two"]} }',
+          },
+          { type: "tool_use", id: "toolu_2", name: "g", input: {}, [TOOL_INPUT_JSON_KEY]: "{}" },
         ],
       },
       { "gen_ai.usage.cache_read.input_tokens": 3 },
     );
+  });
+});
+
+describe("anthropic tool input text in a replay", () => {
+  function recordedCall(content: unknown[]): RecordedLlmCall {
+    return {
+      spanId: "b".repeat(16),
+      output: { role: "assistant", content },
+      model: "claude-test",
+      startTime: "2026-01-01T00:00:00.000Z",
+      attributes: {},
+      usage: { inputTokens: 5, outputTokens: 2 },
+    };
+  }
+
+  function streamedInputJson(call: RecordedLlmCall): string[] {
+    return anthropicAdapter
+      .replayEvents(call, undefined)
+      .filter((event): event is { delta: { type: string; partial_json: string } } => {
+        const delta = (event as { delta?: { type?: unknown } }).delta;
+        return delta?.type === "input_json_delta";
+      })
+      .map((event) => event.delta.partial_json);
+  }
+
+  test("a recording from before the text was kept is written out with JSON.stringify", () => {
+    const call = recordedCall([{ type: "tool_use", id: "toolu_1", name: "f", input: { b: 1, a: [2.5] } }]);
+    assert.deepEqual(streamedInputJson(call), ['{"b":1,"a":[2.5]}']);
+  });
+
+  test("the text is sent only when it says what the recorded input says", () => {
+    // Paris against Oslo: not used. 1.0 against 1, and a cut-off input kept
+    // as text: used as they are.
+    const call = recordedCall([
+      { type: "tool_use", id: "toolu_1", name: "f", input: { city: "Oslo" }, [TOOL_INPUT_JSON_KEY]: '{"city": "Paris"}' },
+      { type: "tool_use", id: "toolu_2", name: "g", input: { n: 1 }, [TOOL_INPUT_JSON_KEY]: '{"n": 1.0}' },
+      { type: "tool_use", id: "toolu_3", name: "h", input: "{\"cut", [TOOL_INPUT_JSON_KEY]: "{\"cut" },
+    ]);
+    assert.deepEqual(streamedInputJson(call), ['{"city":"Oslo"}', '{"n": 1.0}', '{"cut']);
+  });
+
+  test("a served message, streamed or not, never carries the reserved key", () => {
+    const call = recordedCall([
+      { type: "text", text: "Checking." },
+      { type: "tool_use", id: "toolu_1", name: "f", input: { city: "Oslo" }, [TOOL_INPUT_JSON_KEY]: '{"city": "Oslo"}' },
+    ]);
+    const served = anthropicAdapter.replayResponse(call, undefined);
+    assert.deepEqual((served as { content: unknown }).content, [
+      { type: "text", text: "Checking." },
+      { type: "tool_use", id: "toolu_1", name: "f", input: { city: "Oslo" } },
+    ]);
+    const texts = JSON.stringify(anthropicAdapter.replayEvents(call, undefined));
+    assert.equal(texts.includes(TOOL_INPUT_JSON_KEY), false);
+    // The recording is not changed by serving it.
+    assert.equal((call.output as { content: Array<Record<string, unknown>> }).content[1]?.[TOOL_INPUT_JSON_KEY], '{"city": "Oslo"}');
   });
 });

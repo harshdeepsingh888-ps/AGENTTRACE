@@ -146,7 +146,14 @@ test("a full stream: events pass through untouched, text and tool input are rebu
     role: "assistant",
     content: [
       { type: "text", text: "Let me check." },
-      { type: "tool_use", id: "toolu_1", name: "get_weather", input: { city: "Oslo" } },
+      // The input parsed, and the text as streamed, which replay sends again.
+      {
+        type: "tool_use",
+        id: "toolu_1",
+        name: "get_weather",
+        input: { city: "Oslo" },
+        "agenttrace.input_json": '{"city":"Oslo"}',
+      },
     ],
   });
   assert.equal(llm?.inputTokens, 30);
@@ -187,7 +194,7 @@ test("an abandoned stream ends the span as incomplete, keeping a cut-off tool in
     role: "assistant",
     content: [
       { type: "text", text: "Let me check." },
-      { type: "tool_use", id: "toolu_1", name: "get_weather", input: '{"city":' },
+      { type: "tool_use", id: "toolu_1", name: "get_weather", input: '{"city":', "agenttrace.input_json": '{"city":' },
     ],
   });
   assert.equal(llm?.inputTokens, 30);

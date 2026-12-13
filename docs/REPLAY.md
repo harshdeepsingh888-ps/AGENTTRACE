@@ -234,7 +234,13 @@ responses rebuilt from the recording:
   as events.
 - Anthropic Messages: a `Message` with the recorded content blocks, stop
   reason and usage; streams are rebuilt as `message_start`, content block
-  and `message_stop` events.
+  and `message_stop` events. A tool call's `input_json_delta` carries the
+  input JSON text exactly as the model streamed it (spacing, `1.0`, key
+  order), in one piece, so code that keeps the streamed text gets the same
+  bytes. The SDK records that text next to the parsed `input`, under the
+  reserved key `agenttrace.input_json`, and never hands that key to your
+  code. A call recorded without streaming, or by an SDK from before this
+  key, has no such text: its input is written out with `JSON.stringify`.
 - The recorded model is kept, even if the request now names another.
 - The promise has `withResponse()`, with `response: null`. `asResponse()`
   rejects, and a served stream has no `tee()` or `toReadableStream()`: read
