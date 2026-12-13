@@ -148,3 +148,32 @@ def test_anthropic_replay_reads_the_typescript_block_key() -> None:
     assert [e["delta"]["partial_json"] for e in events if e["type"] == "content_block_delta"] == ['{ "a" : 1 }']
     events = ADAPTER.replay_events(call('{"a": 2}'), None)  # disagrees with the input: written out again
     assert [e["delta"]["partial_json"] for e in events if e["type"] == "content_block_delta"] == ['{"a":1}']
+
+
+def test_anthropic_stream_contract_fixture_replays_the_text_byte_for_byte() -> None:
+    """fixtures/contract/anthropic-stream-span.json is a streamed Anthropic call recorded in the
+    TypeScript SDK's format; its tool input text has spacing, 1.0 and keys out of order."""
+    import json
+    from pathlib import Path
+
+    fixture = Path(__file__).resolve().parents[2] / "fixtures" / "contract" / "anthropic-stream-span.json"
+    cassette = json.loads(fixture.read_text("utf-8"))
+    llm = cassette["spans"][1]
+    recorded_text = llm["output"]["content"][1]["agenttrace.input_json"]
+    at, _ = make_trace()
+    offline = MockLlm("anthropic")
+    client = wrap_anthropic(offline.client(), agent_trace=at)
+    def agent() -> list:
+        with at.trace("agent"):  # a root with no input, as the TypeScript recording has
+            return list(client.messages.create(**llm["input"]))
+
+    result = at.replay(agent, cassette=cassette)
+    assert result.outcome.ok and result.divergences == [] and offline.requests == []
+    events = result.outcome.value
+    deltas = [e.delta.partial_json for e in events if e.type == "content_block_delta" and
+              e.delta.type == "input_json_delta"]
+    assert deltas == [recorded_text]
+    assert deltas[0].encode() == b'{ "unit" : "celsius",  "city":"Paris" , "days": 1.0 }'
+    starts = [e.content_block for e in events if e.type == "content_block_start"]
+    for block in starts:
+        assert "agenttrace.input_json" not in block.model_dump()
