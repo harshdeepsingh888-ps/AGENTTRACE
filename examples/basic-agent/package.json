@@ -7,6 +7,7 @@
     "start": "tsx src/main.ts",
     "replay": "tsx src/replay.ts",
     "record": "node ../../scripts/with-env.mjs AGENTTRACE_RECORD=all -- tsx --test test/weather.cassette.test.ts",
+    "test:replay": "tsx --test test/weather.cassette.test.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/agent.test.ts test/e2e.test.ts test/replay-e2e.test.ts test/anthropic-replay-e2e.test.ts test/weather.cassette.test.ts test/record-contract.test.ts"
   },

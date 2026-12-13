@@ -6,6 +6,7 @@
   "scripts": {
     "quiz": "tsx src/quiz.ts",
     "record": "node ../../scripts/with-env.mjs AGENTTRACE_RECORD=all -- tsx --test test/quiz.cassette.test.ts",
+    "test:replay": "tsx --test test/quiz.cassette.test.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/tools.test.ts test/quiz.cassette.test.ts test/replay.test.ts"
   },

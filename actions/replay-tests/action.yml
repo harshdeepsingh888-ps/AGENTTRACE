@@ -1,0 +1,52 @@
+name: AgentTrace replay tests
+description: >-
+  Run your cassette tests offline (AGENTTRACE_RECORD=none), write a summary
+  of every replay to the job summary, and upload the JSON reports.
+inputs:
+  command:
+    description: The command that runs the tests, such as "npm test".
+    required: true
+  working-directory:
+    description: Where to run the command.
+    required: false
+    default: "."
+  report-dir:
+    description: Where cassetteTest writes its reports (AGENTTRACE_REPORT_DIR), relative to working-directory.
+    required: false
+    default: ".agenttrace/reports"
+  artifact-name:
+    description: The name of the uploaded reports artifact. Give each use of the action in a job its own.
+    required: false
+    default: "agenttrace-replay-reports"
+runs:
+  using: composite
+  steps:
+    - name: Resolve the report folder
+      id: paths
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        REPORT_DIR: ${{ inputs.report-dir }}
+      run: node -e "const p=require('path');require('fs').appendFileSync(process.env.GITHUB_OUTPUT,'report-dir='+p.resolve(process.env.REPORT_DIR)+'\n')"
+
+    - name: Run the replay tests
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        AGENTTRACE_RECORD: none
+        AGENTTRACE_REPORT_DIR: ${{ steps.paths.outputs.report-dir }}
+        AGENTTRACE_COMMAND: ${{ inputs.command }}
+      run: eval "$AGENTTRACE_COMMAND"
+
+    - name: Summarize the replays
+      if: always()
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/summary.mjs" "${{ steps.paths.outputs.report-dir }}"
+
+    - name: Upload the reports
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.paths.outputs.report-dir }}
+        if-no-files-found: ignore
