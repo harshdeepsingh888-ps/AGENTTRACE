@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as _dt
 import enum
+import hashlib
 import math
 import re
 import traceback
@@ -162,8 +163,42 @@ def _convert_string(text: str, state: _State) -> str:
     return sanitize_text(kept)
 
 
-def _binary_marker(size: int) -> str:
-    return f"[Binary {size} bytes]"
+def _binary_marker(data: bytes | bytearray | memoryview) -> str:
+    """Length and SHA-256 of the bytes, as the TypeScript SDK writes them.
+
+    Recordings from before the hash hold "[Binary N bytes]": see legacy_binary_value.
+    """
+    raw = data.tobytes() if isinstance(data, memoryview) else data
+    return f"[Binary {len(raw)} bytes sha256:{hashlib.sha256(raw).hexdigest()}]"
+
+
+_HASHED_BINARY = re.compile(r"\[Binary (\d+) bytes sha256:[0-9a-f]{64}\]")
+
+
+def legacy_binary_value(value: Any) -> Any:
+    """The value as a recording from before binary hashes holds it, or UNDEFINED if it has no binary marker.
+
+    Every "[Binary N bytes sha256:...]" is cut back to "[Binary N bytes]". Replay compares a live
+    input this way too, so an old recording still matches, binaries by length only.
+    """
+    changed = False
+
+    def visit(item: Any) -> Any:
+        nonlocal changed
+        if isinstance(item, str):
+            match = _HASHED_BINARY.fullmatch(item)
+            if match is None:
+                return item
+            changed = True
+            return f"[Binary {match.group(1)} bytes]"
+        if isinstance(item, list):
+            return [visit(child) for child in item]
+        if isinstance(item, dict):
+            return {key: visit(child) for key, child in item.items()}
+        return item
+
+    result = visit(value)
+    return result if changed else UNDEFINED
 
 
 def _convert_key(key: Any) -> str:
@@ -235,10 +270,8 @@ def _convert_object(value: Any, state: _State, depth: int) -> Any:
     if depth >= MAX_DEPTH:
         return _convert_string("[Too deep]", state)
 
-    if isinstance(value, (bytes, bytearray)):
-        return _convert_string(_binary_marker(len(value)), state)
-    if isinstance(value, memoryview):
-        return _convert_string(_binary_marker(value.nbytes), state)
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return _convert_string(_binary_marker(value), state)
     if isinstance(value, _dt.datetime):
         return _convert_string(_iso_time(value), state)
     if isinstance(value, (_dt.date, _dt.time)):

@@ -28,6 +28,8 @@ def decode(tagged: Any) -> Any:
             return float(tagged["$float"])
         if "$int" in tagged:
             return int(tagged["$int"])
+        if "$bytes" in tagged:
+            return bytes.fromhex(tagged["$bytes"])
         return {key: decode(value) for key, value in tagged["$object"]}
     return tagged
 
@@ -48,7 +50,8 @@ def test_value_vector(vector: dict[str, Any]) -> None:
     for value in (decode(vector["input"]), as_ints(decode(vector["input"]))):
         sanitized = to_json_value(value)
         assert dumps(sanitized) == vector["sanitized"]
-        assert canonical_json(value) == vector["canonicalRaw"]
+        if vector["canonicalRaw"] is not None:  # None: binary input, not a JSON value
+            assert canonical_json(value) == vector["canonicalRaw"]
         assert canonical_json(sanitized) == vector["canonical"]
         assert canonical_sha256(sanitized) == vector["sha256"]
 
@@ -62,5 +65,6 @@ def test_payload_vector(vector: dict[str, Any]) -> None:
 
 
 def test_every_vector_is_present() -> None:
-    assert len(FIXTURE["values"]) >= 40
+    assert len(FIXTURE["values"]) >= 47
+    assert sum('"$bytes"' in json.dumps(vector["input"]) for vector in FIXTURE["values"]) >= 7
     assert len(FIXTURE["payloads"]) >= 10

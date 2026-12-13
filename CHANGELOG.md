@@ -31,6 +31,12 @@ The server and the web UI are not published; they ship from this repository.
   - **Type change:** `ReplayResult.fromSpanId` is now `string | null`, and `ReplayResult.reachedReplayPoint` is `boolean | null`. Both are `null` for a full replay.
   - Code that reads either field as a non-null value needs a check.
 - A streamed Anthropic tool call's input JSON is replayed as the exact text the model sent.
+- Binary data is recorded as `"[Binary N bytes sha256:<64 hex>]"`, with the SHA-256 of its bytes, in both the
+  TypeScript and the Python SDK. Before, two different binaries of the same length were recorded alike
+  (`"[Binary N bytes]"`), so their inputs hashed equal and a replay could serve the wrong call.
+  - Recordings with the old marker still replay without `input_mismatch`: their binaries are compared by length
+    only. See [docs/REPLAY.md](docs/REPLAY.md).
+  - Inputs with binary data now hash differently, so a span's input hash differs from one recorded before.
 
 ### Fixed
 

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { canonicalSha256 } from "./canonical";
 import type { JsonObject, JsonValue } from "./types";
 
@@ -144,8 +146,55 @@ function convertString(text: string, state: ConvertState): string {
   return sanitizeText(kept);
 }
 
-function binaryMarker(byteLength: number): string {
-  return `[Binary ${byteLength} bytes]`;
+/**
+ * Binary data is recorded as its length and the SHA-256 of its bytes, so two
+ * binaries of the same length do not look equal to replay. Older recordings
+ * have no hash ("[Binary N bytes]"): see legacyBinaryValue.
+ */
+function binaryMarker(bytes: Uint8Array): string {
+  return `[Binary ${bytes.byteLength} bytes sha256:${createHash("sha256").update(bytes).digest("hex")}]`;
+}
+
+/** The bytes of an ArrayBuffer, SharedArrayBuffer or view (Buffer, typed array, DataView). */
+function rawBytes(value: ArrayBufferLike | ArrayBufferView): Uint8Array {
+  return ArrayBuffer.isView(value)
+    ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+    : new Uint8Array(value);
+}
+
+const HASHED_BINARY = /^\[Binary (\d+) bytes sha256:[0-9a-f]{64}\]$/;
+
+/**
+ * The value as a recording from before binary hashes would hold it: every
+ * "[Binary N bytes sha256:...]" marker cut back to "[Binary N bytes]".
+ * Undefined when the value has no such marker. Replay compares a live input
+ * this way too, so an old recording still matches, binaries by length only.
+ */
+export function legacyBinaryValue(value: JsonValue): JsonValue | undefined {
+  let changed = false;
+  const visit = (item: JsonValue): JsonValue => {
+    if (typeof item === "string") {
+      const match = HASHED_BINARY.exec(item);
+      if (match === null) {
+        return item;
+      }
+      changed = true;
+      return `[Binary ${match[1]} bytes]`;
+    }
+    if (Array.isArray(item)) {
+      return item.map(visit);
+    }
+    if (item !== null && typeof item === "object") {
+      const result: JsonObject = {};
+      for (const [key, child] of Object.entries(item)) {
+        result[key] = visit(child);
+      }
+      return result;
+    }
+    return item;
+  };
+  const result = visit(value);
+  return changed ? result : undefined;
 }
 
 function convertKey(key: unknown): string {
@@ -210,10 +259,10 @@ function convertObject(value: object, state: ConvertState, depth: number): JsonV
 
   // Buffer before toJSON: Buffer.prototype.toJSON would list every byte.
   if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
-    return convertString(binaryMarker(value.byteLength), state);
+    return convertString(binaryMarker(rawBytes(value)), state);
   }
   if (typeof SharedArrayBuffer !== "undefined" && value instanceof SharedArrayBuffer) {
-    return convertString(binaryMarker(value.byteLength), state);
+    return convertString(binaryMarker(rawBytes(value)), state);
   }
   if (value instanceof Date) {
     const time = value.getTime();
