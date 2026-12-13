@@ -3,14 +3,9 @@ import "./config/env";
 import { createApp } from "./app";
 import { parseIngestMaxBodyBytes } from "./config/limits";
 import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
-import { createDefaultNodeTypeRegistry } from "./modules/nodes/builtins";
 import {
-  executeAndPersistRun,
-  getRun,
-  listRuns,
-  rerunFromNode,
-} from "./modules/runs/runs.service";
-import {
+  getCassette,
+  getDiff,
   getSpan,
   getTraceDetail,
   getTraceOutline,
@@ -50,13 +45,6 @@ function startServer(): void {
   // The service functions are called without their `deps` argument, so
   // they use their defaults: the real PostgreSQL repositories.
   const app = createApp({
-    runs: {
-      executeAndPersistRun,
-      rerunFromNode,
-      getRun,
-      listRuns,
-      nodeTypes: createDefaultNodeTypeRegistry(),
-    },
     v1: {
       findProjectIdByApiKey: (key) => findProjectIdByApiKey(key),
       ingestSpans: (projectId, spans) => ingestSpans(projectId, spans),
@@ -64,6 +52,8 @@ function startServer(): void {
       getTraceDetail: (projectId, traceId) => getTraceDetail(projectId, traceId),
       getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId),
       getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId),
+      getCassette: (projectId, traceId) => getCassette(projectId, traceId),
+      getDiff: (projectId, base, head) => getDiff(projectId, base, head),
       ingestMaxBodyBytes,
     },
     ui: ui.built ? { dir: ui.dir } : undefined,

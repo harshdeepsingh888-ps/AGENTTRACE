@@ -1,3 +1,4 @@
+import { canonicalSha256 } from "./canonical";
 import type { JsonObject, JsonValue } from "./types";
 
 /**
@@ -19,6 +20,19 @@ export const MAX_DEPTH = 64;
 
 /** Key of the object that replaces a payload over maxPayloadBytes. */
 export const TRUNCATED_KEY = "agenttrace.truncated";
+/**
+ * Key, in that object, of the SHA-256 of the whole payload as canonical
+ * JSON (see canonical.ts): replay compares inputs by it, since the
+ * preview holds only the beginning.
+ */
+export const TRUNCATED_SHA256_KEY = "sha256";
+/**
+ * A truncated payload gets its sha256 only when its whole JSON is at most
+ * this many times maxPayloadBytes. Hashing needs the whole value converted,
+ * which for a large structure of many small parts takes seconds; above
+ * this size the marker has no sha256 and replay cannot check that input.
+ */
+export const TRUNCATED_HASH_LIMIT_FACTOR = 8;
 
 const REPLACEMENT_CHARACTER = "�";
 const ELLIPSIS = "…";
@@ -294,6 +308,18 @@ function convert(value: unknown, state: ConvertState, depth: number): JsonValue 
   }
 }
 
+/**
+ * The whole JSON value of `value`, or undefined when its JSON is over
+ * `budgetBytes` (conversion then stops early) or it has no JSON form. An
+ * unexceeded budget means nothing was cut: a string is cut only when it
+ * alone would pass the budget.
+ */
+function convertWhole(value: unknown, budgetBytes: number): JsonValue | undefined {
+  const state: ConvertState = { budgetBytes, minBytes: 0, exceeded: false, ancestors: [] };
+  const converted = convert(value, state, 0);
+  return state.exceeded ? undefined : converted;
+}
+
 /** Approximate JSON value of anything, for error descriptions and the like. */
 export function toJsonValue(value: unknown, budgetBytes = Number.MAX_SAFE_INTEGER): JsonValue | undefined {
   return convert(value, { budgetBytes, minBytes: 0, exceeded: false, ancestors: [] }, 0);
@@ -347,11 +373,16 @@ export interface Payload {
 
 /**
  * The object that stands in for a payload over the limit: clearly marked,
- * with the beginning of the payload (as text) and within `maxBytes`.
+ * with the SHA-256 of the whole payload, the beginning of it (as text),
+ * and within `maxBytes`.
  */
-function truncationMarker(partial: JsonValue, maxBytes: number): JsonObject {
+function truncationMarker(partial: JsonValue, sha256: string | undefined, maxBytes: number): JsonObject {
   const text = typeof partial === "string" ? partial : JSON.stringify(partial);
-  const marker: JsonObject = { [TRUNCATED_KEY]: true, limitBytes: maxBytes, preview: "" };
+  const marker: JsonObject = { [TRUNCATED_KEY]: true, limitBytes: maxBytes };
+  if (sha256 !== undefined) {
+    marker[TRUNCATED_SHA256_KEY] = sha256;
+  }
+  marker.preview = "";
   const overhead = Buffer.byteLength(JSON.stringify(marker), "utf8") + Buffer.byteLength(ELLIPSIS);
   marker.preview = prefixWithinJsonBytes(text, Math.max(0, maxBytes - overhead)) + ELLIPSIS;
   return marker;
@@ -362,6 +393,12 @@ function truncationMarker(partial: JsonValue, maxBytes: number): JsonObject {
  * undefined when the value has no JSON form, so the field is omitted. A
  * value whose JSON is over `maxBytes` UTF-8 bytes is replaced by a
  * truncation marker of at most `maxBytes`.
+ *
+ * The marker's sha256 is of the whole value, which conversion stopped
+ * reading once it was over the limit; so a truncated value is converted a
+ * second time, up to TRUNCATED_HASH_LIMIT_FACTOR × maxBytes. That costs
+ * time in proportion to that bound, and runs the value's getters again,
+ * but only for payloads over the limit.
  */
 export function serializePayload(value: unknown, maxBytes: number): Payload | undefined {
   const state: ConvertState = { budgetBytes: maxBytes, minBytes: 0, exceeded: false, ancestors: [] };
@@ -373,7 +410,11 @@ export function serializePayload(value: unknown, maxBytes: number): Payload | un
   if (!state.exceeded && Buffer.byteLength(JSON.stringify(converted), "utf8") <= maxBytes) {
     return { value: converted, truncated: false };
   }
-  return { value: truncationMarker(converted, maxBytes), truncated: true };
+  // Not exceeded: the converted value is already whole, only its exact
+  // size was over the limit.
+  const whole = state.exceeded ? convertWhole(value, maxBytes * TRUNCATED_HASH_LIMIT_FACTOR) : converted;
+  const sha256 = whole === undefined ? undefined : canonicalSha256(whole);
+  return { value: truncationMarker(converted, sha256, maxBytes), truncated: true };
 }
 
 export interface SerializedError {

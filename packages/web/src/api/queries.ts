@@ -21,7 +21,12 @@ export const queryKeys = {
     ["traces", baseUrl, "outline", traceId] as const,
   span: (baseUrl: string, traceId: string, spanId: string) =>
     ["traces", baseUrl, "span", traceId, spanId] as const,
+  replays: (baseUrl: string, traceId: string) => ["traces", baseUrl, "replays", traceId] as const,
+  diff: (baseUrl: string, base: string, head: string) => ["traces", baseUrl, "diff", base, head] as const,
 };
+
+/** At most this many of a trace's replays are listed on its page. */
+export const REPLAYS_PAGE_SIZE = 50;
 
 /** The trace list, page by page through nextCursor. */
 export function useTraceList(filter: TraceListFilter) {
@@ -60,11 +65,30 @@ export function useTraceListHead(filter: TraceListFilter, live: boolean) {
 }
 
 /** The trace's tree without payloads: what the detail page draws. */
-export function useTraceOutline(traceId: string) {
+export function useTraceOutline(traceId: string, { enabled = true }: { enabled?: boolean } = {}) {
   const client = useApiClient();
   return useQuery({
     queryKey: queryKeys.traceOutline(client.baseUrl, traceId),
     queryFn: ({ signal }) => client.getTraceOutline(traceId, signal),
+    enabled,
+  });
+}
+
+/** The newest replays of a trace: the first page of ?replayOf=. */
+export function useReplays(traceId: string) {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.replays(client.baseUrl, traceId),
+    queryFn: ({ signal }) => client.listTraces({ limit: REPLAYS_PAGE_SIZE, replayOf: traceId }, signal),
+  });
+}
+
+/** head compared with base, span by span. */
+export function useDiff(base: string, head: string) {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.diff(client.baseUrl, base, head),
+    queryFn: ({ signal }) => client.getDiff(base, head, signal),
   });
 }
 

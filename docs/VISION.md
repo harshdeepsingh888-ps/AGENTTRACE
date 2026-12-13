@@ -44,13 +44,14 @@ These are deliberately out of scope until replay works end to end:
 
 ## Roadmap
 
-1. **Trace core.** Server-side schema, API keys, span ingestion and the trace
+1. **Trace core** (done). Server-side schema, API keys, span ingestion and the trace
    query API.
-2. **TypeScript SDK.** The repo is split into npm workspaces.
-3. **Trace viewer UI.**
-4. **Replay and diff.** This replaces the current DAG executor and node types
-   (`runs/`, `execution/`, `nodes/` and the `/runs` API, which are legacy until
-   then).
+2. **TypeScript SDK** (done). The repo is split into npm workspaces.
+3. **Trace viewer UI** (done).
+4. **Replay and diff** (done). Replay a recorded trace from any step, and
+   compare the two runs; see [REPLAY.md](REPLAY.md). It retired the earlier DAG executor and node types (`runs/`,
+   `execution/`, `nodes/` and the `/runs` API), whose tables migration 004
+   drops.
 5. **Traces-as-tests.** A CLI and a GitHub Action.
 6. **Later.**
    - Python SDK

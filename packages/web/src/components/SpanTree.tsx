@@ -17,6 +17,11 @@ export interface ScrollTarget {
   spanId: string;
   /** Changes on every request, so the same span can be scrolled to twice. */
   request: number;
+  /**
+   * Also moves keyboard focus to the tree, with the span as its active
+   * row, so the arrow keys work from there at once.
+   */
+  focus?: boolean;
 }
 
 interface SpanTreeProps {
@@ -71,6 +76,10 @@ export function SpanTree({
     const index = indexById.get(scrollTarget.spanId);
     if (index !== undefined) {
       virtualizer.scrollToIndex(index, { align: "auto" });
+    }
+    if (scrollTarget.focus === true) {
+      // preventScroll: the virtualizer has just scrolled the row into view.
+      scrollRef.current?.focus({ preventScroll: true });
     }
     // Only a new request scrolls; row changes alone must not.
   }, [scrollTarget]);

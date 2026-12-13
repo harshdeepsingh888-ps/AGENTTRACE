@@ -1,12 +1,10 @@
-import path from "node:path";
-
 import { expect, test } from "@playwright/test";
 
-import { e2eEnabled, SCREENSHOTS_DIR } from "./environment";
+import { e2eEnabled, screenshotPath } from "./environment";
 
 test.skip(!e2eEnabled(), "Set E2E=1 and TEST_DATABASE_URL to run the smoke test.");
 
-test("connect, open the example trace, and find why get_weather failed", async ({ page }) => {
+test("connect, open the example trace, and find why get_weather failed", async ({ page }, testInfo) => {
   const apiKey = process.env.E2E_API_KEY ?? "";
   const traceId = process.env.E2E_TRACE_ID ?? "";
   const problems: string[] = [];
@@ -35,7 +33,7 @@ test("connect, open the example trace, and find why get_weather failed", async (
   const traceLink = page.locator(`a[href="/traces/${traceId}"]`);
   await expect(traceLink).toHaveText("weather-agent");
   await expect(page.getByRole("table").getByRole("row")).toHaveCount(4);
-  await page.screenshot({ path: path.join(SCREENSHOTS_DIR, "trace-list.png") });
+  await page.screenshot({ path: screenshotPath(testInfo, "trace-list.png") });
 
   // The trace: five spans, one failed.
   await traceLink.click();
@@ -48,7 +46,16 @@ test("connect, open the example trace, and find why get_weather failed", async (
   await expect(panel.getByText("WeatherTimeoutError", { exact: true })).toBeVisible();
   await expect(panel.getByText("weather API timed out for Oslo", { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\?span=[0-9a-f]{16}$/);
-  await page.screenshot({ path: path.join(SCREENSHOTS_DIR, "trace-detail.png") });
+  await page.screenshot({ path: screenshotPath(testInfo, "trace-detail.png") });
+
+  // Jump to first error hands focus to the tree, on the failed span's row,
+  // so the arrow keys go on from there without a click.
+  const failedRowId = await tree.getByRole("treeitem", { name: /^get_weather, tool, failed/ }).getAttribute("id");
+  await page.getByRole("button", { name: "Jump to first error" }).click();
+  await expect(tree).toBeFocused();
+  await expect(tree).toHaveAttribute("aria-activedescendant", failedRowId ?? "");
+  await page.keyboard.press("ArrowDown");
+  await expect(tree).not.toHaveAttribute("aria-activedescendant", failedRowId ?? "");
 
   // The key never shows up in a URL, and nothing broke or was blocked.
   expect(page.url()).not.toContain(apiKey);

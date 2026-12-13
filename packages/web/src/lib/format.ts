@@ -160,3 +160,19 @@ export function formatTimestamp(iso: string): string {
     `${pad(date.getMilliseconds(), 3)} ${zone}`
   );
 }
+
+const MINUS = "−";
+
+/**
+ * A change, signed: "+1.25 s", "−300 ms", "+12", "−$0.0012". A dash when
+ * either side was not recorded, "no change" for zero.
+ */
+export function formatDelta(delta: number | null | undefined, format: (value: number) => string): string {
+  if (delta === null || delta === undefined || !Number.isFinite(delta)) {
+    return EM_DASH;
+  }
+  if (delta === 0) {
+    return "no change";
+  }
+  return delta > 0 ? `+${format(delta)}` : `${MINUS}${format(-delta)}`;
+}

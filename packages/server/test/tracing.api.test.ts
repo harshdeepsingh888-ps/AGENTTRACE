@@ -7,10 +7,10 @@ import { createApp, type V1Deps } from "../src/app";
 import { DEFAULT_INGEST_MAX_BODY_BYTES } from "../src/config/limits";
 import { generateApiKey } from "../src/modules/auth/api-keys";
 import { findProjectIdByApiKey } from "../src/modules/auth/api-keys.service";
-import type { RunsRouterDeps } from "../src/modules/runs/runs.routes";
-import { createDefaultNodeTypeRegistry } from "../src/modules/nodes/builtins";
 import { encodeCursor } from "../src/modules/tracing/cursor";
 import {
+  getCassette,
+  getDiff,
   getSpan,
   getTraceDetail,
   getTraceOutline,
@@ -48,15 +48,6 @@ interface TestApi {
   postSpans(body: unknown, key?: string | null): Promise<ApiResponse>;
 }
 
-/** /runs stubs: these tests only check that /runs is reachable without a key. */
-const runsStub: RunsRouterDeps = {
-  executeAndPersistRun: () => Promise.reject(new Error("not used")),
-  rerunFromNode: () => Promise.reject(new Error("not used")),
-  getRun: () => Promise.resolve(null),
-  listRuns: () => Promise.resolve([]),
-  nodeTypes: createDefaultNodeTypeRegistry(),
-};
-
 async function startApi(t: TestContext, overrides: Partial<V1Deps> = {}): Promise<TestApi> {
   const repository = createInMemoryTracingRepository();
   const keyLookups: string[] = [];
@@ -83,11 +74,14 @@ async function startApi(t: TestContext, overrides: Partial<V1Deps> = {}): Promis
     getTraceDetail: (projectId, traceId) => getTraceDetail(projectId, traceId, { repository }),
     getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId, { repository }),
     getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, { repository }),
+    getCassette: (projectId, traceId) =>
+      getCassette(projectId, traceId, { repository }, () => new Date("2026-06-01T12:00:00.000Z")),
+    getDiff: (projectId, base, head) => getDiff(projectId, base, head, { repository }),
     ingestMaxBodyBytes: DEFAULT_INGEST_MAX_BODY_BYTES,
     ...overrides,
   };
 
-  const server = createApp({ runs: runsStub, v1 }).listen(0, "127.0.0.1");
+  const server = createApp({ v1 }).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => {
     server.closeAllConnections();
@@ -226,7 +220,7 @@ test("every /v1 path requires a key, including unknown ones", async (t) => {
   assert.equal(errorCode(authed), "NOT_FOUND");
 });
 
-test("/health and /runs stay unauthenticated", async (t) => {
+test("/health stays unauthenticated, and the removed /runs API is a JSON 404", async (t) => {
   const api = await startApi(t);
 
   const health = await api.send("/health", { key: null });
@@ -234,8 +228,8 @@ test("/health and /runs stay unauthenticated", async (t) => {
 
   assert.equal(health.status, 200);
   assert.deepEqual(health.body, { status: "ok" });
-  assert.equal(runs.status, 200);
-  assert.deepEqual(runs.body, { runs: [] });
+  assert.equal(runs.status, 404);
+  assert.equal(errorCode(runs), "NOT_FOUND");
 });
 
 // ---------------------------------------------------------------------
@@ -408,21 +402,6 @@ test("a gzipped batch under the limit is accepted", async (t) => {
   assert.deepEqual(response.body, { accepted: 3, duplicates: 0 });
 });
 
-test("the ingest limit applies to /v1/spans only; /runs keeps its own parser", async (t) => {
-  const api = await startApi(t, { ingestMaxBodyBytes: 16 });
-
-  // 400 from runs validation (not 413) shows the /runs parser read the body.
-  const response = await api.send("/runs", {
-    key: null,
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ graph: { nodes: "not an array" }, padding: "x".repeat(100) }),
-  });
-
-  assert.equal(response.status, 400);
-  assert.equal(errorCode(response), "VALIDATION_ERROR");
-});
-
 test("an unsupported Content-Encoding or charset is a 415, not a 500", async (t) => {
   const api = await startApi(t);
   const cases: Array<[Record<string, string>, string]> = [
@@ -505,6 +484,7 @@ test("GET /v1/traces/:traceId returns the summary and the span tree", async (t) 
     outputTokens: 7,
     costUsd: 0.00063,
     updatedAt: "2026-06-01T00:00:00.000Z",
+    replayOf: null,
   });
   assert.deepEqual(shape(body.spans), [
     { "00f067aa0ba902b7": ["00f067aa0ba902b8", "00f067aa0ba902b9"] },
@@ -1237,4 +1217,419 @@ test("a version-1 cursor from before filters still pages the unfiltered list", a
 
   assert.deepEqual(traceIds(await api.send(`/v1/traces?cursor=${legacy}`)), [T2, T1]);
   assert.equal((await api.send(`/v1/traces?status=ok&cursor=${legacy}`)).status, 400);
+});
+
+// ---------------------------------------------------------------------
+// Cassettes
+// ---------------------------------------------------------------------
+
+/** A trace whose spans started out of sequence order, with null and absent payloads. */
+function cassetteSpans(): Array<Record<string, unknown>> {
+  return [
+    span({ sequence: 0, input: { question: "umbrella?" }, output: null }),
+    // Same start time as the next one: only the sequence orders them.
+    span({
+      spanId: "00f067aa0ba902c2",
+      parentSpanId: "00f067aa0ba902b7",
+      name: "second",
+      kind: "tool",
+      sequence: 2,
+      startTime: "2026-01-01T00:00:01.000Z",
+      endTime: "2026-01-01T00:00:01.500Z",
+      input: null,
+    }),
+    span({
+      spanId: "00f067aa0ba902c1",
+      parentSpanId: "00f067aa0ba902b7",
+      name: "first",
+      kind: "llm",
+      sequence: 1,
+      startTime: "2026-01-01T00:00:01.000Z",
+      endTime: "2026-01-01T00:00:01.200Z",
+      model: "gpt-4o-mini",
+      provider: "openai",
+      inputTokens: 12,
+      outputTokens: 3,
+      costUsd: 0.0001,
+      attributes: { "gen_ai.response.id": "chatcmpl-1" },
+    }),
+    span({
+      spanId: "00f067aa0ba902c3",
+      parentSpanId: "00f067aa0ba902b7",
+      name: "failing",
+      kind: "tool",
+      status: "error",
+      sequence: 3,
+      startTime: "2026-01-01T00:00:00.500Z",
+      endTime: "2026-01-01T00:00:00.600Z",
+      error: { type: "TimeoutError", message: "timed out", stack: "TimeoutError: timed out" },
+    }),
+  ];
+}
+
+test("GET /v1/traces/:traceId/cassette needs a key", async (t) => {
+  const api = await startApi(t);
+  await api.postSpans({ spans: cassetteSpans() });
+
+  const response = await api.send(`/v1/traces/${TRACE_ID}/cassette`, { key: null });
+
+  assert.equal(response.status, 401);
+  assert.equal(errorCode(response), "UNAUTHORIZED");
+});
+
+test("a cassette lists the spans by sequence, keeping null apart from not recorded", async (t) => {
+  const api = await startApi(t);
+  await api.postSpans({ spans: cassetteSpans() });
+
+  const response = await api.send(`/v1/traces/${TRACE_ID}/cassette`);
+
+  assert.equal(response.status, 200);
+  const cassette = response.body as {
+    format: string;
+    version: number;
+    exportedAt: string;
+    trace: Record<string, unknown>;
+    spans: Array<Record<string, unknown>>;
+  };
+  assert.equal(cassette.format, "agenttrace.cassette");
+  assert.equal(cassette.version, 1);
+  assert.equal(cassette.exportedAt, "2026-06-01T12:00:00.000Z");
+  assert.deepEqual(cassette.trace, {
+    traceId: TRACE_ID,
+    name: "agent",
+    status: "ok",
+    startedAt: "2026-01-01T00:00:00.000Z",
+    endedAt: "2026-01-01T00:00:03.000Z",
+    durationMs: 3000,
+    spanCount: 4,
+  });
+  assert.deepEqual(
+    cassette.spans.map((entry) => [entry.sequence, entry.name]),
+    [
+      [0, "agent"],
+      [1, "first"],
+      [2, "second"],
+      [3, "failing"],
+    ],
+  );
+
+  const [root, first, second, failing] = cassette.spans;
+  // Recorded as null: present. Not recorded: absent.
+  assert.equal(Object.prototype.hasOwnProperty.call(root, "output"), true);
+  assert.equal(root?.output, null);
+  assert.equal(Object.prototype.hasOwnProperty.call(second, "input"), true);
+  assert.equal(second?.input, null);
+  assert.equal(Object.prototype.hasOwnProperty.call(second, "output"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(first, "input"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(first, "error"), false);
+
+  assert.deepEqual(first, {
+    spanId: "00f067aa0ba902c1",
+    parentSpanId: "00f067aa0ba902b7",
+    name: "first",
+    kind: "llm",
+    sequence: 1,
+    startTime: "2026-01-01T00:00:01.000Z",
+    endTime: "2026-01-01T00:00:01.200Z",
+    status: "ok",
+    attributes: { "gen_ai.response.id": "chatcmpl-1" },
+    model: "gpt-4o-mini",
+    provider: "openai",
+    usage: { inputTokens: 12, outputTokens: 3, costUsd: 0.0001 },
+  });
+  assert.deepEqual(failing?.error, { type: "TimeoutError", message: "timed out", stack: "TimeoutError: timed out" });
+  assert.deepEqual(root?.usage, { inputTokens: null, outputTokens: null, costUsd: null });
+});
+
+test("another project's trace, an unknown trace and a malformed id are all a 404", async (t) => {
+  const api = await startApi(t);
+  await api.postSpans({ spans: cassetteSpans() });
+
+  for (const [path, key] of [
+    [`/v1/traces/${TRACE_ID}/cassette`, KEY_B.key],
+    [`/v1/traces/${"e".repeat(32)}/cassette`, KEY_A.key],
+    ["/v1/traces/not-a-trace/cassette", KEY_A.key],
+  ] as const) {
+    const response = await api.send(path, { key });
+    assert.equal(response.status, 404, path);
+    assert.equal(errorCode(response), "NOT_FOUND", path);
+  }
+});
+
+test("a trace whose root has not arrived is a 409 trace_incomplete", async (t) => {
+  const api = await startApi(t);
+  const [, child] = cassetteSpans();
+  await api.postSpans({ spans: [child] });
+
+  const response = await api.send(`/v1/traces/${TRACE_ID}/cassette`);
+
+  assert.equal(response.status, 409);
+  assert.equal(errorCode(response), "trace_incomplete");
+  assert.equal((response.body as { error: { details?: unknown } }).error.details, undefined);
+});
+
+test("a trace with unnumbered spans is a 409 not_replayable listing up to 20 of them", async (t) => {
+  const api = await startApi(t);
+  const children = Array.from({ length: 25 }, (_unused, index) =>
+    span({
+      spanId: (0x1000 + index).toString(16).padStart(16, "0"),
+      parentSpanId: "00f067aa0ba902b7",
+      name: `step ${index}`,
+      kind: "function",
+      startTime: "2026-01-01T00:00:01.000Z",
+      endTime: "2026-01-01T00:00:01.000Z",
+    }),
+  );
+  await api.postSpans({ spans: [span({ sequence: 0 }), ...children] });
+
+  const response = await api.send(`/v1/traces/${TRACE_ID}/cassette`);
+
+  assert.equal(response.status, 409);
+  assert.equal(errorCode(response), "not_replayable");
+  const { error } = response.body as { error: { message: string; details: Array<{ spanId: string }> } };
+  assert.match(error.message, /25 of its spans have no sequence/);
+  assert.equal(error.details.length, 20);
+  for (const detail of error.details) {
+    assert.deepEqual(Object.keys(detail), ["spanId"]);
+    assert.match(detail.spanId, /^[0-9a-f]{16}$/);
+  }
+});
+
+// ---------------------------------------------------------------------
+// Replay lineage, ?replayOf= and GET /v1/diff
+// ---------------------------------------------------------------------
+
+const SOURCE = "5".repeat(32);
+const OTHER_SOURCE = "6".repeat(32);
+const FROM_SPAN = "00f067aa0ba902b9";
+
+/** A one-span replay of `source` started at `second`, its root carrying the lineage attributes. */
+function replayRoot(traceId: string, second: number, attributes: Record<string, unknown>) {
+  const startTime = `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
+  return span({ traceId, spanId: "00f067aa0ba90200", startTime, endTime: startTime, attributes });
+}
+
+function lineage(source: string, fromSpan = FROM_SPAN): Record<string, unknown> {
+  return {
+    "agenttrace.replay.source_trace_id": source,
+    "agenttrace.replay.from_span_id": fromSpan,
+    "agenttrace.replay.mode": "live",
+  };
+}
+
+test("a replay's root attributes become replayOf; malformed ones are kept but ignored", async (t) => {
+  const api = await startApi(t);
+  const response = await api.postSpans({
+    spans: [
+      replayRoot(T1, 1, lineage(SOURCE)),
+      replayRoot(T2, 2, lineage("NOT-A-TRACE-ID")),
+      replayRoot(T3, 3, lineage(SOURCE, "short")),
+      replayRoot(T4, 4, { "agenttrace.replay.source_trace_id": SOURCE }),
+      replayRoot(T5, 5, lineage("AB".repeat(16))),
+    ],
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body, { accepted: 5, duplicates: 0 });
+
+  const detail = (await api.send(`/v1/traces/${T1}`)).body as { trace: { replayOf: unknown } };
+  assert.deepEqual(detail.trace.replayOf, { traceId: SOURCE, spanId: FROM_SPAN });
+
+  const list = (await api.send("/v1/traces")).body as { traces: Array<{ traceId: string; replayOf: unknown }> };
+  assert.deepEqual(
+    list.traces.map((trace) => [trace.traceId, trace.replayOf]),
+    [
+      [T5, null],
+      [T4, null],
+      [T3, null],
+      [T2, null],
+      [T1, { traceId: SOURCE, spanId: FROM_SPAN }],
+    ],
+  );
+
+  const kept = (await api.send(`/v1/traces/${T2}/spans/00f067aa0ba90200`)).body as {
+    span: { attributes: Record<string, unknown> };
+  };
+  assert.equal(kept.span.attributes["agenttrace.replay.source_trace_id"], "NOT-A-TRACE-ID");
+});
+
+test("replayOf= lists only replays of that trace, and its cursor is bound to it", async (t) => {
+  const api = await startApi(t);
+  await api.postSpans({
+    spans: [
+      replayRoot(T1, 1, lineage(SOURCE)),
+      replayRoot(T2, 2, lineage(OTHER_SOURCE)),
+      replayRoot(T3, 3, lineage(SOURCE)),
+      replayRoot(T4, 4, {}),
+      replayRoot(T7, 7, lineage(SOURCE)),
+    ],
+  });
+
+  assert.deepEqual(traceIds(await api.send(`/v1/traces?replayOf=${SOURCE}`)), [T7, T3, T1]);
+  assert.deepEqual(traceIds(await api.send(`/v1/traces?replayOf=${OTHER_SOURCE}`)), [T2]);
+  assert.deepEqual(traceIds(await api.send(`/v1/traces?replayOf=${"9".repeat(32)}`)), []);
+  // Empty means no filter, like status= and q=.
+  assert.equal(traceIds(await api.send("/v1/traces?replayOf=")).length, 5);
+
+  const first = (await api.send(`/v1/traces?limit=2&replayOf=${SOURCE}`)).body as TracePageBody;
+  assert.deepEqual(first.traces.map((trace) => trace.traceId), [T7, T3]);
+  const cursor = first.nextCursor ?? "";
+  assert.deepEqual(traceIds(await api.send(`/v1/traces?limit=2&replayOf=${SOURCE}&cursor=${cursor}`)), [T1]);
+
+  for (const query of ["", `replayOf=${OTHER_SOURCE}`, `replayOf=${SOURCE}&status=ok`]) {
+    const response = await api.send(`/v1/traces?limit=2&${query}&cursor=${cursor}`);
+    assert.equal(response.status, 400, query);
+    assert.match((response.body as { error: { message: string } }).error.message, /replayOf/);
+  }
+  // A cursor from the unfiltered list does not page a replayOf list either.
+  const unfiltered = ((await api.send("/v1/traces?limit=1")).body as TracePageBody).nextCursor ?? "";
+  assert.equal((await api.send(`/v1/traces?replayOf=${SOURCE}&cursor=${unfiltered}`)).status, 400);
+});
+
+test("replayOf= must be a trace id", async (t) => {
+  const api = await startApi(t);
+
+  for (const bad of ["xyz", "AB".repeat(16), `${SOURCE}0`, "0".repeat(31)]) {
+    const response = await api.send(`/v1/traces?replayOf=${bad}`);
+    assert.equal(response.status, 400, bad);
+    assert.equal(errorCode(response), "VALIDATION_ERROR");
+  }
+  assert.equal((await api.send(`/v1/traces?replayOf=${SOURCE}&replayOf=${SOURCE}`)).status, 400);
+});
+
+interface DiffBody {
+  relation: string;
+  base: { traceId: string };
+  head: { traceId: string; replayOf: unknown };
+  summary: { counts: Record<string, number>; firstDivergence: string | null; saved: unknown };
+  rows: Array<{ key: string; depth: number; state: string; changes: string[]; base: unknown; head: unknown }>;
+}
+
+test("GET /v1/diff compares a replay with its source, payloads left out", async (t) => {
+  const api = await startApi(t);
+  const at = (second: number) => `2026-01-01T00:00:0${second}.000Z`;
+  await api.postSpans({
+    spans: [
+      span({ traceId: SOURCE, spanId: "a000000000000001", startTime: at(0), endTime: at(5), output: { answer: 1 } }),
+      span({
+        traceId: SOURCE,
+        spanId: "a000000000000002",
+        parentSpanId: "a000000000000001",
+        name: "chat",
+        kind: "llm",
+        startTime: at(1),
+        endTime: at(2),
+        input: { secret: "do not leak" },
+        output: "hi",
+        inputTokens: 10,
+        costUsd: 0.001,
+      }),
+      span({
+        traceId: SOURCE,
+        spanId: "a000000000000003",
+        parentSpanId: "a000000000000001",
+        name: "get_weather",
+        kind: "tool",
+        status: "error",
+        error: { type: "TimeoutError", message: "timed out" },
+        startTime: at(2),
+        endTime: at(3),
+        input: { city: "Oslo" },
+      }),
+    ],
+  });
+  await api.postSpans({
+    spans: [
+      span({
+        traceId: T1,
+        spanId: "c000000000000001",
+        startTime: at(0),
+        endTime: at(4),
+        output: { answer: 2 },
+        attributes: { ...lineage(SOURCE, "a000000000000003"), "agenttrace.replay.source_span_id": "a000000000000001" },
+      }),
+      span({
+        traceId: T1,
+        spanId: "c000000000000002",
+        parentSpanId: "c000000000000001",
+        name: "chat",
+        kind: "llm",
+        startTime: at(1),
+        endTime: at(1),
+        input: { secret: "do not leak" },
+        output: "hi",
+        attributes: { "agenttrace.replay.mode": "cached", "agenttrace.replay.source_span_id": "a000000000000002" },
+      }),
+      span({
+        traceId: T1,
+        spanId: "c000000000000003",
+        parentSpanId: "c000000000000001",
+        name: "get_weather",
+        kind: "tool",
+        startTime: at(2),
+        endTime: at(3),
+        input: { city: "Oslo" },
+        output: { tempC: 4 },
+        attributes: { "agenttrace.replay.mode": "live", "agenttrace.replay.source_span_id": "a000000000000003" },
+      }),
+    ],
+  });
+
+  const response = await api.send(`/v1/diff?base=${SOURCE}&head=${T1}`);
+
+  assert.equal(response.status, 200);
+  const diff = response.body as DiffBody;
+  assert.equal(diff.relation, "replay");
+  assert.deepEqual(diff.head.replayOf, { traceId: SOURCE, spanId: "a000000000000003" });
+  assert.deepEqual(
+    diff.rows.map((row) => [row.key, row.depth, row.state, row.changes]),
+    [
+      ["a000000000000001:c000000000000001", 0, "changed", ["output"]],
+      ["a000000000000002:c000000000000002", 1, "cached", []],
+      ["a000000000000003:c000000000000003", 1, "changed", ["status", "error"]],
+    ],
+  );
+  assert.equal(diff.summary.firstDivergence, "a000000000000003:c000000000000003");
+  // The served chat recorded input tokens and cost, but no output tokens.
+  assert.deepEqual(diff.summary.saved, { durationMs: 1000, inputTokens: 10, outputTokens: null, costUsd: 0.001 });
+  const text = JSON.stringify(response.body);
+  assert.equal(text.includes("do not leak"), false, "payloads are never in a diff");
+  assert.equal(text.includes("Oslo"), false);
+
+  // Swapped, it is no replay: aligned by path, nothing cached.
+  const swapped = (await api.send(`/v1/diff?base=${T1}&head=${SOURCE}`)).body as DiffBody;
+  assert.equal(swapped.relation, "unrelated");
+  assert.equal(swapped.summary.saved, null);
+  assert.deepEqual(swapped.rows.map((row) => row.state), ["changed", "same", "changed"]);
+});
+
+test("GET /v1/diff is a 404 for a trace this project does not have, another project's included", async (t) => {
+  const api = await startApi(t);
+  await api.postSpans({ spans: [span({ traceId: T1 })] });
+  await api.postSpans({ spans: [span({ traceId: T2 })] }, KEY_B.key);
+
+  for (const [base, head, missing] of [
+    [T1, T2, T2],
+    [T2, T1, T2],
+    [T1, T3, T3],
+    [T3, T1, T3],
+  ] as const) {
+    const response = await api.send(`/v1/diff?base=${base}&head=${head}`);
+    assert.equal(response.status, 404, `${base} vs ${head}`);
+    assert.equal(errorCode(response), "NOT_FOUND");
+    assert.match((response.body as { error: { message: string } }).error.message, new RegExp(missing));
+  }
+  // The other project sees its own trace only.
+  assert.equal((await api.send(`/v1/diff?base=${T2}&head=${T2}`, { key: KEY_B.key })).status, 200);
+  assert.equal((await api.send(`/v1/diff?base=${T1}&head=${T1}`)).status, 200);
+});
+
+test("GET /v1/diff requires a key and two trace ids", async (t) => {
+  const api = await startApi(t);
+
+  assert.equal((await api.send(`/v1/diff?base=${T1}&head=${T2}`, { key: null })).status, 401);
+  for (const query of ["", `base=${T1}`, `head=${T1}`, `base=${T1}&head=xyz`, `base=nope&head=${T1}`, `base=${T1}&head=${T2}&head=${T2}`]) {
+    const response = await api.send(`/v1/diff?${query}`);
+    assert.equal(response.status, 400, query);
+    assert.equal(errorCode(response), "VALIDATION_ERROR");
+  }
 });

@@ -1,6 +1,7 @@
 import type {
   ListTracesParams,
   SpanDetail,
+  TraceDiff,
   TraceOutline,
   TracePage,
 } from "./types";
@@ -47,6 +48,7 @@ export interface ApiClient {
   listTraces(params: ListTracesParams, signal?: AbortSignal): Promise<TracePage>;
   getTraceOutline(traceId: string, signal?: AbortSignal): Promise<TraceOutline>;
   getSpan(traceId: string, spanId: string, signal?: AbortSignal): Promise<SpanDetail>;
+  getDiff(baseTraceId: string, headTraceId: string, signal?: AbortSignal): Promise<TraceDiff>;
 }
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -104,6 +106,17 @@ function isTraceOutline(value: unknown): value is TraceOutline {
     isObject(value.trace) &&
     Array.isArray(value.spans) &&
     Array.isArray(value.orphans)
+  );
+}
+
+function isTraceDiff(value: unknown): value is TraceDiff {
+  return (
+    isObject(value) &&
+    (value.relation === "replay" || value.relation === "unrelated") &&
+    isObject(value.base) &&
+    isObject(value.head) &&
+    isObject(value.summary) &&
+    Array.isArray(value.rows)
   );
 }
 
@@ -180,12 +193,13 @@ export function createApiClient(
   return {
     baseUrl,
 
-    async listTraces({ limit, cursor, status, q }, signal) {
+    async listTraces({ limit, cursor, status, q, replayOf }, signal) {
       const query = new URLSearchParams();
       if (limit !== undefined) query.set("limit", String(limit));
       if (cursor) query.set("cursor", cursor);
       if (status) query.set("status", status);
       if (q && q.trim() !== "") query.set("q", q.trim());
+      if (replayOf) query.set("replayOf", replayOf);
       const search = query.toString();
 
       const body = await getJson(`/v1/traces${search ? `?${search}` : ""}`, signal);
@@ -215,6 +229,15 @@ export function createApiClient(
         throw invalid();
       }
       return body.span;
+    },
+
+    async getDiff(baseTraceId, headTraceId, signal) {
+      const query = new URLSearchParams({ base: baseTraceId, head: headTraceId });
+      const body = await getJson(`/v1/diff?${query.toString()}`, signal);
+      if (!isTraceDiff(body)) {
+        throw invalid();
+      }
+      return body;
     },
   };
 }

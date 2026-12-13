@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import {
+  formatDelta,
   formatBytes,
   formatCost,
   formatDuration,
@@ -140,5 +141,20 @@ describe("formatTimestamp", () => {
   test("shows milliseconds and the zone (the tests run in UTC)", () => {
     expect(formatTimestamp("2026-01-15T09:30:00.120Z")).toBe("2026-01-15 09:30:00.120 UTC");
     expect(formatTimestamp("garbage")).toBe("—");
+  });
+});
+
+describe("formatDelta", () => {
+  test("signs a change with the unit's own formatting", () => {
+    expect(formatDelta(1250, formatDuration)).toBe("+1.25 s");
+    expect(formatDelta(-300, formatDuration)).toBe("\u2212300 ms");
+    expect(formatDelta(12, formatTokens)).toBe("+12");
+    expect(formatDelta(-0.0012, formatCost)).toBe("\u2212$0.0012");
+  });
+
+  test("says when nothing changed, and dashes what was not recorded", () => {
+    expect(formatDelta(0, formatTokens)).toBe("no change");
+    expect(formatDelta(null, formatTokens)).toBe("\u2014");
+    expect(formatDelta(Number.NaN, formatTokens)).toBe("\u2014");
   });
 });

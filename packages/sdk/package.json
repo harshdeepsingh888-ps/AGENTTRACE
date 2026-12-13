@@ -34,7 +34,7 @@
   "scripts": {
     "build": "tsup && node scripts/verify-dist.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test test/version.test.ts test/ids.test.ts test/serialize.test.ts test/options.test.ts test/tracer.test.ts test/exporter.test.ts test/openai.test.ts test/anthropic.test.ts test/compat.test.ts"
+    "test": "tsx --test test/version.test.ts test/ids.test.ts test/serialize.test.ts test/options.test.ts test/tracer.test.ts test/exporter.test.ts test/openai.test.ts test/anthropic.test.ts test/compat.test.ts test/replay.test.ts test/replay-llm.test.ts"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

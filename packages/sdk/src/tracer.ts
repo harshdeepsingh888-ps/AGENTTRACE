@@ -1,8 +1,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { OUTPUT_SOURCE_ATTRIBUTE, TRUNCATED_FIELDS_ATTRIBUTE } from "./attributes";
 import { createExporter, type Exporter } from "./exporter";
 import { INVALID_SPAN_ID, INVALID_TRACE_ID, newSpanId, newTraceId, type RandomBytes } from "./ids";
 import { resolveConfig, type Environment, type ResolvedConfig } from "./options";
+import { fetchCassette, validateCassette, type CassetteFetch } from "./replay/cassette";
+import { ReplaySetupError } from "./replay/errors";
+import { readReplayOptions } from "./replay/options";
+import { ReplaySession, type SpanReplay } from "./replay/session";
+import type { ReplayOptions, ReplayResult } from "./replay/types";
 import { createReport, type Report } from "./report";
 import {
   clampCostUsd,
@@ -34,8 +40,7 @@ import type {
 const SPAN_KINDS: readonly SpanKind[] = ["agent", "llm", "tool", "retrieval", "function"];
 const DEFAULT_SPAN_NAME = "unnamed";
 
-/** Attribute listing the payload fields replaced by a truncation marker. */
-export const TRUNCATED_FIELDS_ATTRIBUTE = "agenttrace.truncated_fields";
+export { TRUNCATED_FIELDS_ATTRIBUTE };
 
 interface TraceState {
   readonly traceId: string;
@@ -50,6 +55,8 @@ interface TraceState {
    */
   readonly wallAnchorMs: number;
   readonly monotonicAnchorMs: number;
+  /** Set on the trace an at.replay runs as: every span in it is matched to the recording. */
+  readonly replay?: ReplaySession;
 }
 
 interface SpanContext {
@@ -67,6 +74,16 @@ export interface StartSpanRequest {
   attributes?: unknown;
   /** trace() always starts a new trace; span() only without an active span. */
   newTrace: boolean;
+  /** SpanOptions.replay / WrapOptions.replay. */
+  replay?: "cache" | "rerun";
+  /**
+   * In a replay, a served or refused call returns a promise rather than a
+   * value: set by wrap() for an async function. trace() and span() always
+   * return a promise anyway.
+   */
+  returnsPromise?: boolean;
+  /** Whether the caller can serve a recorded result in a replay (run() and the LLM wrappers can). */
+  canServe?: boolean;
 }
 
 /** Handed to user code when nothing is recorded. */
@@ -101,6 +118,17 @@ function toIsoString(epochMs: number): string {
   return new Date(Math.floor(epochMs)).toISOString();
 }
 
+/** A span's name as it is exported: text, cut to the limit, never empty. */
+function spanNameText(name: unknown): string {
+  const text = typeof name === "string" ? name : safeString(name);
+  return text.length > 0 ? clampText(text, MAX_NAME_LENGTH) : DEFAULT_SPAN_NAME;
+}
+
+/** An `async function`: wrap() serves such a function's recording as a promise. */
+function isAsyncFunction(fn: unknown): boolean {
+  return Object.prototype.toString.call(fn) === "[object AsyncFunction]";
+}
+
 /**
  * One span between start and end. Everything the user hands over is kept
  * as is and serialized once, at the end.
@@ -110,6 +138,8 @@ export class RecordingSpan {
   readonly spanId: string;
   readonly handle: SpanHandle;
   readonly context: SpanContext;
+  /** This span's part in a replay; undefined outside one. */
+  replay: SpanReplay | undefined;
 
   private readonly parentSpanId: string | undefined;
   private readonly name: unknown;
@@ -129,6 +159,10 @@ export class RecordingSpan {
     costUsd: undefined,
   };
   private ended = false;
+  /** Whether user code called the handle's setOutput (adapters call setOutput directly). */
+  private outputSetByUser = false;
+  /** Spans of a replay without a server are matched but not sent. */
+  private readonly exported: boolean;
 
   constructor(
     private readonly tracer: Tracer,
@@ -139,6 +173,8 @@ export class RecordingSpan {
     this.traceId = trace.traceId;
     this.spanId = newSpanId(tracer.random);
     this.parentSpanId = parent?.spanId;
+    this.exported = tracer.recording;
+    this.replay = undefined;
     this.name = request.name;
     this.kind = request.kind;
     this.sequence = Math.min(trace.nextSequence, MAX_INT4);
@@ -172,7 +208,11 @@ export class RecordingSpan {
       setModel: (model: string, provider?: string) =>
         guard("setModel", () => this.setModel(model, provider)),
       setUsage: (usage: Usage) => guard("setUsage", () => this.setUsage(usage)),
-      setOutput: (output: unknown) => guard("setOutput", () => this.setOutput(output)),
+      setOutput: (output: unknown) =>
+        guard("setOutput", () => {
+          this.setOutput(output);
+          this.outputSetByUser = true;
+        }),
     });
   }
 
@@ -224,7 +264,10 @@ export class RecordingSpan {
     this.ended = true;
     try {
       const durationMs = Math.max(0, this.tracer.config.monotonicNow() - this.startMonotonicMs);
-      this.tracer.exporter?.enqueue(this.toExportedSpan(outcome, this.startWallMs + durationMs));
+      this.replay?.session.onSpanEnd(this.replay, outcome.ok ? "ok" : "error", durationMs);
+      if (this.exported) {
+        this.tracer.exporter?.enqueue(this.toExportedSpan(outcome, this.startWallMs + durationMs));
+      }
     } catch (error) {
       this.tracer.report("internal", "Could not record a span; it was dropped", error);
     }
@@ -232,12 +275,11 @@ export class RecordingSpan {
 
   private toExportedSpan(outcome: Outcome, endWallMs: number): ExportedSpan {
     const { captureContent, maxPayloadBytes } = this.tracer.config;
-    const nameText = typeof this.name === "string" ? this.name : safeString(this.name);
 
     const span: ExportedSpan = {
       traceId: this.traceId,
       spanId: this.spanId,
-      name: nameText.length > 0 ? clampText(nameText, MAX_NAME_LENGTH) : DEFAULT_SPAN_NAME,
+      name: spanNameText(this.name),
       kind: this.kind,
       status: outcome.ok ? "ok" : "error",
       startTime: toIsoString(this.startWallMs),
@@ -304,6 +346,9 @@ export class RecordingSpan {
       }
     }
     Object.assign(attributes, this.sdkAttributes);
+    if (captureContent && this.outputSetByUser) {
+      attributes[OUTPUT_SOURCE_ATTRIBUTE] = "set_output";
+    }
     if (truncatedFields.length > 0) {
       attributes[TRUNCATED_FIELDS_ATTRIBUTE] = truncatedFields;
     }
@@ -344,12 +389,20 @@ export class Tracer {
   readonly storage = new AsyncLocalStorage<SpanContext>();
   /** False when disabled, and from shutdown() on. */
   recording: boolean;
+  /**
+   * at.replay calls in progress. While it is 0, replay costs every span one
+   * comparison; the replay scope below is read only when it is not.
+   */
+  activeReplays = 0;
+  /** The at.replay whose function is running, until its root span claims it. */
+  private readonly replayScope = new AsyncLocalStorage<ReplaySession>();
 
   constructor(
     readonly config: ResolvedConfig,
     readonly report: Report,
     readonly exporter: Exporter | undefined,
     readonly random: RandomBytes | undefined,
+    private readonly cassetteFetch?: CassetteFetch,
   ) {
     this.recording = config.enabled && exporter !== undefined;
   }
@@ -358,24 +411,63 @@ export class Tracer {
     return this.config.captureContent;
   }
 
-  /** A new span, or undefined if nothing is recorded. Never throws. */
+  /**
+   * A new span, or undefined if nothing is recorded. In a replay, spans are
+   * made even when nothing is sent, so they can be matched to the
+   * recording. Never throws.
+   */
   startSpan(request: StartSpanRequest): RecordingSpan | undefined {
-    if (!this.recording) {
+    if (!this.recording && this.activeReplays === 0) {
       return undefined;
     }
     try {
       const parent = request.newTrace ? undefined : this.storage.getStore();
-      const trace = parent?.trace ?? {
-        traceId: newTraceId(this.random),
+      if (parent !== undefined) {
+        return this.recording || parent.trace.replay !== undefined
+          ? this.createSpan(request, parent.trace, parent.span)
+          : undefined;
+      }
+
+      const traceId = newTraceId(this.random);
+      let replay = this.activeReplays > 0 ? this.replayScope.getStore() : undefined;
+      if (replay !== undefined && !replay.claimRoot(spanNameText(request.name), traceId)) {
+        replay = undefined; // A second trace in the replay: recorded as a normal one.
+      }
+      if (replay === undefined && !this.recording) {
+        return undefined;
+      }
+      const trace: TraceState = {
+        traceId,
         nextSequence: 0,
         wallAnchorMs: this.config.clock.now(),
         monotonicAnchorMs: this.config.monotonicNow(),
+        replay,
       };
-      return new RecordingSpan(this, request, trace, parent?.span);
+      return this.createSpan(request, trace, undefined);
     } catch (error) {
       this.report("internal", "Could not start a span; the function runs untraced", error);
       return undefined;
     }
+  }
+
+  private createSpan(request: StartSpanRequest, trace: TraceState, parent: RecordingSpan | undefined): RecordingSpan {
+    const span = new RecordingSpan(this, request, trace, parent);
+    if (trace.replay !== undefined) {
+      span.replay = trace.replay.attach(
+        span.spanId,
+        parent?.spanId,
+        {
+          name: spanNameText(request.name),
+          kind: request.kind,
+          input: request.input,
+          replay: request.replay,
+          canServe: request.canServe === true,
+        },
+        parent?.replay,
+        span,
+      );
+    }
+    return span;
   }
 
   /**
@@ -383,12 +475,17 @@ export class Tracer {
    * same value, the same promise object (never a wrapper), the same thrown
    * error. A promise is observed with then() and the span ends when it
    * settles. This and the LLM wrappers are the only places that call user
-   * functions, which is what replay will hook into.
+   * functions, and the two places replay hooks into: in a replay, a call
+   * may be served from the recording, or refused, without calling fn.
    */
   run<T>(request: StartSpanRequest, fn: (span: SpanHandle) => T): T {
     const span = this.startSpan(request);
     if (span === undefined) {
       return fn(NOOP_SPAN_HANDLE);
+    }
+    const replay = span.replay;
+    if (replay !== undefined && replay.action !== "run") {
+      return this.settleWithoutRunning(span, replay, request.returnsPromise === true) as T;
     }
 
     let result: T;
@@ -427,9 +524,70 @@ export class Tracer {
     }
   }
 
+  /**
+   * Ends a replayed span whose function is not called, and returns what the
+   * call returns instead: the recorded result (served), or the recorded or
+   * replay error, thrown or as a rejected promise.
+   */
+  settleWithoutRunning(span: RecordingSpan, replay: SpanReplay, returnsPromise: boolean): unknown {
+    let outcome: { ok: true; value: unknown } | { ok: false; error: unknown };
+    if (replay.action === "serve" && replay.source !== undefined) {
+      const { model, provider } = replay.source.span;
+      span.setModel(model ?? undefined, provider ?? undefined);
+      outcome = replay.session.servedOutcome(replay.source);
+    } else {
+      outcome = { ok: false, error: replay.error ?? new Error("agenttrace: replay refused this call") };
+    }
+    span.end(outcome);
+    if (outcome.ok) {
+      return returnsPromise ? Promise.resolve(outcome.value) : outcome.value;
+    }
+    if (returnsPromise) {
+      return Promise.reject(outcome.error);
+    }
+    throw outcome.error;
+  }
+
   /** This tracer's span active in the current async context, if any. */
   activeSpan(): RecordingSpan | undefined {
     return this.storage.getStore()?.span;
+  }
+
+  /** The server to download cassettes from, if the SDK can reach one. */
+  private server(): { baseUrl: string; apiKey: string } | undefined {
+    const { enabled, endpoint, apiKey } = this.config;
+    return enabled && endpoint !== "" ? { baseUrl: endpoint.replace(/\/v1\/spans$/, ""), apiKey } : undefined;
+  }
+
+  /** at.replay: see AgentTrace.replay. Rejects only with ReplaySetupError, before fn runs. */
+  async replay<T>(options: unknown, fn: unknown): Promise<ReplayResult<Awaited<T>>> {
+    if (this.replayScope.getStore() !== undefined || this.storage.getStore()?.trace.replay !== undefined) {
+      throw new ReplaySetupError("nested_replay", "at.replay cannot run inside another replay");
+    }
+    const settings = readReplayOptions(options, fn);
+    const cassette =
+      settings.sourceTraceId === undefined
+        ? validateCassette(settings.cassette)
+        : await fetchCassette(this.server(), settings.sourceTraceId, this.cassetteFetch);
+    const session = new ReplaySession(cassette, settings.fromSpanId, {
+      liveTools: settings.liveTools,
+      onDivergence: settings.onDivergence,
+      captureContent: this.config.captureContent,
+    });
+
+    const run = fn as () => T | Promise<T>;
+    let outcome: ReplayResult<Awaited<T>>["outcome"];
+    this.activeReplays += 1;
+    try {
+      // Outside any span of the caller's: the first span fn starts is the
+      // replay's root, even when at.replay is called inside a trace.
+      outcome = { ok: true, value: await this.storage.exit(() => this.replayScope.run(session, run)) };
+    } catch (error) {
+      outcome = { ok: false, error };
+    } finally {
+      this.activeReplays -= 1;
+    }
+    return session.finish(outcome, INVALID_TRACE_ID);
   }
 }
 
@@ -439,6 +597,10 @@ function readSpanOptions(raw: unknown): SpanOptions {
 
 function readKind(raw: unknown, fallback: SpanKind): SpanKind {
   return SPAN_KINDS.find((kind) => kind === raw) ?? fallback;
+}
+
+function readReplayChoice(raw: unknown): "cache" | "rerun" | undefined {
+  return raw === "cache" || raw === "rerun" ? raw : undefined;
 }
 
 /** (name, fn) or (name, options, fn). */
@@ -473,6 +635,8 @@ export interface TracerDeps {
   onBeforeExit?: (listener: () => void) => () => void;
   /** Replaces the monotonic clock, to test it apart from the wall clock. */
   monotonicNow?: () => number;
+  /** Downloads cassettes for at.replay; defaults to the global fetch. */
+  fetchCassette?: CassetteFetch;
 }
 
 function buildTracer(options: AgentTraceOptions, deps: TracerDeps): Tracer {
@@ -492,7 +656,7 @@ function buildTracer(options: AgentTraceOptions, deps: TracerDeps): Tracer {
       onBeforeExit: deps.onBeforeExit,
     });
   }
-  return new Tracer(config, report, exporter, deps.random);
+  return new Tracer(config, report, exporter, deps.random, deps.fetchCassette);
 }
 
 /** createAgentTrace with test seams; the public one passes none. */
@@ -520,6 +684,8 @@ export function createAgentTraceWith(options: AgentTraceOptions, deps: TracerDep
         kind: readKind(options.kind, defaultKind),
         attributes: options.attributes,
         newTrace,
+        replay: readReplayChoice(options.replay),
+        canServe: true,
       };
       if (hasOwn(options, "input")) {
         request.input = { value: options.input };
@@ -542,10 +708,21 @@ export function createAgentTraceWith(options: AgentTraceOptions, deps: TracerDep
       const wrapOptions: WrapOptions = isRecord(options) ? options : {};
       const name = wrapOptions.name ?? (fn.name || "anonymous");
       const kind = readKind(wrapOptions.kind, "function");
+      const replay = readReplayChoice(wrapOptions.replay);
+      const returnsPromise = isAsyncFunction(fn);
 
       const wrapped = function (this: unknown, ...args: A): R {
         return tracer.run(
-          { name, kind, input: { value: args }, attributes: wrapOptions.attributes, newTrace: false },
+          {
+            name,
+            kind,
+            input: { value: args },
+            attributes: wrapOptions.attributes,
+            newTrace: false,
+            replay,
+            returnsPromise,
+            canServe: true,
+          },
           () => Reflect.apply(fn, this, args) as R,
         );
       };
@@ -569,6 +746,10 @@ export function createAgentTraceWith(options: AgentTraceOptions, deps: TracerDep
 
     stats(): AgentTraceStats {
       return tracer.exporter?.stats() ?? { queuedSpans: 0, exportedSpans: 0, droppedSpans: 0 };
+    },
+
+    replay<T>(options: ReplayOptions, fn: () => T | Promise<T>): Promise<ReplayResult<Awaited<T>>> {
+      return tracer.replay<T>(options, fn);
     },
   };
 

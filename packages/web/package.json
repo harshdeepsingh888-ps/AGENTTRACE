@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "node scripts/playwright.mjs",
+    "screenshots": "node scripts/playwright.mjs --update-screenshots"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",

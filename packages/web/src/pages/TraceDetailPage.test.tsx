@@ -31,6 +31,11 @@ function traceServer(outline: TraceOutline, payloads: Record<string, Payloads> =
       expect(url.searchParams.get("payloads")).toBe("false");
       return jsonResponse(outline);
     },
+    // The page asks for the trace's replays; it has none.
+    "/v1/traces": (url) => {
+      expect(url.searchParams.get("replayOf")).toBe(outline.trace.traceId);
+      return jsonResponse({ traces: [], nextCursor: null });
+    },
   });
   const outlineOnly = fetchImpl;
   const withSpans = Object.assign(
@@ -78,7 +83,8 @@ describe("the trace detail page", () => {
     expect(items[0]).toHaveAttribute("aria-expanded", "true");
     expect(items[1]).toHaveAttribute("aria-level", "2");
     expect(items[2]).toHaveAccessibleName(/get_weather, tool, failed/);
-    expect(fetchImpl.calls.map((call) => call.url.pathname)).toEqual([`/v1/traces/${TRACE_ID}`]);
+    // The outline and the replays lookup, a list without payloads: no span's payload.
+    expect(fetchImpl.calls.map((call) => call.url.pathname).sort()).toEqual(["/v1/traces", `/v1/traces/${TRACE_ID}`]);
   });
 
   test("a failed span shows its error type, message and stack", async () => {
@@ -115,6 +121,23 @@ describe("the trace detail page", () => {
     expect(router.state.location.search).toBe("?span=a000000000000003");
     expect(treeRow(/get_weather, tool, failed/)).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tree")).toHaveAttribute("aria-activedescendant", "span-row-a000000000000003");
+  });
+
+  test("Jump to first error moves focus to the tree, so the arrow keys go on from the failed span", async () => {
+    const user = userEvent.setup();
+    renderApp(`/traces/${TRACE_ID}`, {
+      fetchImpl: traceServer(exampleOutline()),
+      storage: connectedStorage(),
+    });
+
+    const jump = await screen.findByRole("button", { name: "Jump to first error" });
+    await user.click(jump);
+
+    const tree = screen.getByRole("tree", { name: "Spans" });
+    expect(document.activeElement).toBe(tree);
+    expect(tree).toHaveAttribute("aria-activedescendant", "span-row-a000000000000003");
+    await user.keyboard("{ArrowDown}");
+    expect(tree).toHaveAttribute("aria-activedescendant", "span-row-a000000000000004");
   });
 
   test("the keyboard moves through rows, collapses, expands and selects", async () => {

@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import { isApiError } from "../api/client";
-import { useTraceOutline } from "../api/queries";
-import type { TraceOutline } from "../api/types";
+import { useReplays, useTraceOutline } from "../api/queries";
+import type { ReplayOf, SpanOutlineNode, TraceOutline } from "../api/types";
 import { CopyButton } from "../components/CopyButton";
+import { ReplayBadge } from "../components/DiffBadges";
 import { ErrorState } from "../components/ErrorState";
 import { SpanPanel } from "../components/SpanPanel";
 import { SpanTree, type ScrollTarget } from "../components/SpanTree";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatCost, formatDuration, formatTimestamp, formatTokenPair } from "../lib/format";
+import { replayPlan } from "../lib/replay";
 import { ancestorIds, firstError, flattenTree, indexSpans } from "../lib/tree";
 import { timeWindow } from "../lib/waterfall";
 
@@ -64,6 +66,117 @@ interface TraceViewProps {
   onRefresh(): void;
 }
 
+/** `/diff?base=…&head=…`. */
+export function diffPath(base: string, head: string): string {
+  return `/diff?${new URLSearchParams({ base, head }).toString()}`;
+}
+
+function findSpan(roots: readonly SpanOutlineNode[], spanId: string): SpanOutlineNode | null {
+  const stack = [...roots];
+  for (let span = stack.pop(); span !== undefined; span = stack.pop()) {
+    if (span.spanId === spanId) {
+      return span;
+    }
+    stack.push(...span.children);
+  }
+  return null;
+}
+
+const linkClass = "text-indigo-600 underline dark:text-indigo-400";
+
+/**
+ * On a replay: where it came from, named from the source trace's outline
+ * (cached, and without payloads), and a link to compare the two.
+ */
+function ReplayBanner({ traceId, replayOf }: { traceId: string; replayOf: ReplayOf }) {
+  const source = useTraceOutline(replayOf.traceId);
+  const missing = source.isError && isApiError(source.error, "not_found");
+  const span = source.data === undefined ? null : findSpan([...source.data.spans, ...source.data.orphans], replayOf.spanId);
+  const sourceName = source.data?.trace.name ?? null;
+
+  return (
+    <div
+      role="note"
+      aria-label="Replay"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-950 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-100"
+    >
+      <ReplayBadge />
+      {missing ? (
+        <p className="min-w-0 break-words">
+          Replay of trace <code className="text-xs">{replayOf.traceId}</code> from span{" "}
+          <code className="text-xs">{replayOf.spanId}</code>. This server does not have that trace.
+        </p>
+      ) : (
+        <>
+          <p className="min-w-0 break-words">
+            Replay of{" "}
+            <Link to={`/traces/${replayOf.traceId}`} className={linkClass}>
+              {sourceName ?? <code className="text-xs">{replayOf.traceId}</code>}
+            </Link>{" "}
+            from{" "}
+            <Link to={`/traces/${replayOf.traceId}?span=${replayOf.spanId}`} className={linkClass}>
+              {span?.name ?? <code className="text-xs">{replayOf.spanId}</code>}
+            </Link>
+          </p>
+          <Link
+            to={diffPath(replayOf.traceId, traceId)}
+            className="ml-auto rounded-md bg-sky-700 px-3 py-1 text-sm font-medium text-white hover:bg-sky-800"
+          >
+            Compare with source
+          </Link>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** On any trace: the replays recorded from it, newest first, each with a Compare link. */
+function ReplayList({ traceId }: { traceId: string }) {
+  const replays = useReplays(traceId);
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  if (!replays.isSuccess || replays.data.traces.length === 0) {
+    return null;
+  }
+  const { traces, nextCursor } = replays.data;
+  const count = nextCursor === null ? String(traces.length) : `${traces.length}+`;
+
+  return (
+    <div className="text-sm">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((current) => !current)}
+        className="rounded-md border border-gray-300 px-2.5 py-1 hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800"
+      >
+        <span aria-hidden="true">{open ? "▾ " : "▸ "}</span>
+        Replays ({count})
+      </button>
+      {open && (
+        <ul
+          id={listId}
+          aria-label="Replays of this trace"
+          className="mt-2 max-h-48 divide-y divide-gray-100 overflow-auto rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800"
+        >
+          {traces.map((replay) => (
+            <li key={replay.traceId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
+              <StatusBadge status={replay.status} />
+              <Link to={`/traces/${replay.traceId}`} className={linkClass}>
+                <time dateTime={replay.startTime}>{formatTimestamp(replay.startTime)}</time>
+              </Link>
+              <code className="text-xs text-gray-500">{replay.traceId}</code>
+              <Link to={diffPath(traceId, replay.traceId)} className={`ml-auto ${linkClass}`}>
+                Compare
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
   const { trace, spans, orphans } = outline;
   const [searchParams, setSearchParams] = useSearchParams();
@@ -81,6 +194,10 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
   const timeline = useMemo(() => timeWindow(trace.startTime, trace.endTime), [trace.startTime, trace.endTime]);
   const failed = useMemo(() => firstError(index), [index]);
   const selected = selectedId === null ? null : (index.get(selectedId)?.span ?? null);
+  const replay = useMemo(
+    () => (selected === null ? undefined : replayPlan(spans, selected.spanId)),
+    [spans, selected],
+  );
 
   useEffect(() => {
     if (panelRef.current !== null) {
@@ -99,7 +216,10 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
     );
   }
 
-  /** Selects a span anywhere in the tree: opens its ancestors and scrolls to it. */
+  /**
+   * Selects a span anywhere in the tree: opens its ancestors, scrolls to it
+   * and moves keyboard focus to the tree with the span as its active row.
+   */
   function reveal(spanId: string) {
     const ancestors = ancestorIds(index, spanId);
     if (ancestors.some((id) => collapsed.has(id))) {
@@ -113,7 +233,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
     }
     select(spanId);
     setActiveId(spanId);
-    setScrollTarget((current) => ({ spanId, request: (current?.request ?? 0) + 1 }));
+    setScrollTarget((current) => ({ spanId, request: (current?.request ?? 0) + 1, focus: true }));
   }
 
   function toggle(spanId: string, expanded: boolean) {
@@ -183,6 +303,8 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
             </span>
           </Stat>
         </dl>
+        {trace.replayOf !== null && <ReplayBanner traceId={trace.traceId} replayOf={trace.replayOf} />}
+        <ReplayList traceId={trace.traceId} />
         {trace.status === "ok" && trace.errorCount > 0 && (
           <p className="text-xs text-gray-600 dark:text-gray-400">
             The run finished, but {trace.errorCount} {trace.errorCount === 1 ? "span" : "spans"} failed along the
@@ -218,7 +340,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
           className="min-h-0 overflow-auto rounded-lg border border-gray-200 dark:border-gray-800"
         >
           {selected !== null ? (
-            <SpanPanel key={selected.spanId} traceId={trace.traceId} span={selected} />
+            <SpanPanel key={selected.spanId} traceId={trace.traceId} span={selected} replay={replay} />
           ) : (
             <div className="p-4 text-sm text-gray-600 dark:text-gray-400">
               {selectedId !== null ? (

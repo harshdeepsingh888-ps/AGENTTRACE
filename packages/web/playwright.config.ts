@@ -3,7 +3,8 @@ import { defineConfig } from "@playwright/test";
 import { E2E_BASE_URL } from "./e2e/environment";
 
 /**
- * The smoke test: `E2E=1 TEST_DATABASE_URL=... npm run test:e2e`. The
+ * The smoke test: `npm run test:e2e` with TEST_DATABASE_URL set (the script
+ * sets E2E=1; `npm run screenshots` also sets UPDATE_SCREENSHOTS=1). The
  * global setup starts the real server on that database and records the
  * example agent's traces; see e2e/global-setup.ts.
  */

@@ -14,6 +14,13 @@ import {
   type StreamAccumulator,
 } from "./common";
 import { openAIResponsesAdapter } from "./openai-responses";
+import {
+  createdSeconds,
+  recordedFinishReasons,
+  recordedId,
+  recordedModel,
+  type RecordedLlmCall,
+} from "./replay";
 
 /** The part of an OpenAI client this wraps; the openai package is not needed. */
 export interface OpenAIClientLike {
@@ -167,7 +174,111 @@ function createAccumulator(): StreamAccumulator {
   };
 }
 
-const openAIAdapter: LlmAdapter = {
+/** The recorded assistant message(s): one per choice. */
+function recordedMessages(output: unknown): Record<string, unknown>[] {
+  if (Array.isArray(output)) {
+    return output.filter(isRecord);
+  }
+  return isRecord(output) ? [output] : [];
+}
+
+/** A recording of the whole response (one without choices) is served as it is. */
+function isWholeCompletion(output: unknown): boolean {
+  return isRecord(output) && Array.isArray(safeGet(output, "choices"));
+}
+
+function replayUsage(call: RecordedLlmCall) {
+  const prompt = call.usage.inputTokens ?? 0;
+  const completion = call.usage.outputTokens ?? 0;
+  return { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion };
+}
+
+/** A chat.completion rebuilt from a recorded call. */
+function replayCompletion(call: RecordedLlmCall, params: Record<string, unknown> | undefined): unknown {
+  if (isWholeCompletion(call.output)) {
+    return call.output;
+  }
+  const reasons = recordedFinishReasons(call);
+  return {
+    id: recordedId(call, "chatcmpl-replay-"),
+    object: "chat.completion",
+    created: createdSeconds(call),
+    model: recordedModel(call, params),
+    choices: recordedMessages(call.output).map((message, index) => ({
+      index,
+      message,
+      finish_reason: reasons[index] ?? "stop",
+      logprobs: null,
+    })),
+    usage: replayUsage(call),
+  };
+}
+
+/**
+ * The chunks of a recorded completion: per choice, its role and content,
+ * its tool calls whole, then its finish reason; and a final usage chunk
+ * when the request asked for one (stream_options.include_usage).
+ */
+function replayChunks(call: RecordedLlmCall, params: Record<string, unknown> | undefined): unknown[] {
+  const base = {
+    id: recordedId(call, "chatcmpl-replay-"),
+    object: "chat.completion.chunk",
+    created: createdSeconds(call),
+    model: recordedModel(call, params),
+  };
+  const reasons = recordedFinishReasons(call);
+  const chunk = (index: number, delta: Record<string, unknown>, finishReason: string | null) => ({
+    ...base,
+    choices: [{ index, delta, logprobs: null, finish_reason: finishReason }],
+  });
+
+  const chunks: unknown[] = [];
+  recordedMessages(call.output).forEach((message, index) => {
+    const content = safeGet(message, "content");
+    const first: Record<string, unknown> = {
+      role: readString(message, "role") ?? "assistant",
+      content: typeof content === "string" ? content : null,
+    };
+    const refusal = readString(message, "refusal");
+    if (refusal !== undefined && refusal !== "") {
+      first.refusal = refusal;
+    }
+    chunks.push(chunk(index, first, null));
+
+    const toolCalls = asArray(safeGet(message, "tool_calls")).filter(isRecord);
+    if (toolCalls.length > 0) {
+      chunks.push(
+        chunk(
+          index,
+          {
+            tool_calls: toolCalls.map((toolCall, callIndex) => {
+              const fn = safeGet(toolCall, "function");
+              return {
+                index: callIndex,
+                id: readString(toolCall, "id"),
+                type: readString(toolCall, "type") ?? "function",
+                function: {
+                  name: isRecord(fn) ? (readString(fn, "name") ?? "") : "",
+                  arguments: isRecord(fn) ? (readString(fn, "arguments") ?? "") : "",
+                },
+              };
+            }),
+          },
+          null,
+        ),
+      );
+    }
+    chunks.push(chunk(index, {}, reasons[index] ?? "stop"));
+  });
+
+  const streamOptions = params === undefined ? undefined : safeGet(params, "stream_options");
+  if (isRecord(streamOptions) && safeGet(streamOptions, "include_usage") === true) {
+    chunks.push({ ...base, choices: [], usage: replayUsage(call) });
+  }
+  return chunks;
+}
+
+export const openAIAdapter: LlmAdapter = {
   provider: "openai",
 
   recordResponse(span, response) {
@@ -197,6 +308,8 @@ const openAIAdapter: LlmAdapter = {
   },
 
   createStreamAccumulator: createAccumulator,
+  replayResponse: replayCompletion,
+  replayEvents: replayChunks,
 };
 
 /**

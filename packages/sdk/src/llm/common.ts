@@ -1,6 +1,8 @@
+import type { SpanReplay } from "../replay/session";
 import { safeGet } from "../serialize";
 import { getDefaultTracer, tracerOf, type RecordingSpan, type Tracer } from "../tracer";
 import type { AgentTrace } from "../types";
+import { replayStream, servedApiPromise, type RecordedLlmCall } from "./replay";
 
 /** Set on an abandoned stream's span: the consumer stopped before the end. */
 export const STREAM_INCOMPLETE_ATTRIBUTE = "agenttrace.stream.incomplete";
@@ -41,6 +43,14 @@ export interface LlmAdapter {
   provider: string;
   recordResponse(span: RecordingSpan, response: unknown): ReportedFailure;
   createStreamAccumulator(): StreamAccumulator;
+  /** In a replay: the response the client returns, rebuilt from a recorded call. */
+  replayResponse(call: RecordedLlmCall, params: Record<string, unknown> | undefined): unknown;
+  /**
+   * In a replay: the events of a streamed response, rebuilt from a
+   * recorded call. The stream accumulator reads them back to the
+   * recorded output.
+   */
+  replayEvents(call: RecordedLlmCall, params: Record<string, unknown> | undefined): unknown[];
 }
 
 type Method = (...args: unknown[]) => unknown;
@@ -279,7 +289,7 @@ export function traceLlmCall(
   options: LlmWrapperOptions | undefined,
 ): unknown {
   const tracer = resolveTracer(options);
-  if (tracer === undefined || !tracer.recording) {
+  if (tracer === undefined || (!tracer.recording && tracer.activeReplays === 0)) {
     return Reflect.apply(original, thisArg, args);
   }
 
@@ -294,6 +304,7 @@ export function traceLlmCall(
       kind: "llm",
       ...(params === undefined ? {} : { input: { value: requestInput(params) } }),
       newTrace: false,
+      canServe: true,
     });
     span?.setModel(requestModel, adapter.provider);
   } catch (error) {
@@ -302,6 +313,10 @@ export function traceLlmCall(
   }
   if (span === undefined) {
     return Reflect.apply(original, thisArg, args);
+  }
+  const replay = span.replay;
+  if (replay !== undefined && replay.action !== "run") {
+    return settleFromRecording(adapter, span, replay, params, streamed, args[1]);
   }
 
   const active = span;
@@ -331,6 +346,52 @@ export function traceLlmCall(
     active.end({ ok: true, value: undefined });
   }
   return result;
+}
+
+/**
+ * A replayed call that is not made: the client's response rebuilt from
+ * the recording (a stream of rebuilt events when the call streams), or the
+ * recorded or replay error, as a rejected promise. The span ends at once.
+ */
+function settleFromRecording(
+  adapter: LlmAdapter,
+  span: RecordingSpan,
+  replay: SpanReplay,
+  params: Record<string, unknown> | undefined,
+  streamed: boolean,
+  transport: unknown,
+): Promise<unknown> {
+  const source = replay.source;
+  let settled: Promise<unknown>;
+  if (replay.action === "serve" && source !== undefined) {
+    const outcome = replay.session.servedOutcome(source);
+    if (outcome.ok) {
+      const recorded = source.span;
+      const call: RecordedLlmCall = {
+        spanId: recorded.spanId,
+        output: outcome.value,
+        model: recorded.model,
+        startTime: recorded.startTime,
+        attributes: recorded.attributes,
+        usage: { inputTokens: recorded.usage.inputTokens, outputTokens: recorded.usage.outputTokens },
+      };
+      const value = streamed
+        ? replayStream(adapter.replayEvents(call, params), transport)
+        : adapter.replayResponse(call, params);
+      span.setModel(recorded.model ?? undefined, recorded.provider ?? adapter.provider);
+      span.setOutput(outcome.value);
+      span.end({ ok: true, value: undefined });
+      settled = Promise.resolve(value);
+    } else {
+      span.end({ ok: false, error: outcome.error });
+      settled = Promise.reject(outcome.error);
+    }
+  } else {
+    const error = replay.error ?? new Error("agenttrace: replay refused this call");
+    span.end({ ok: false, error });
+    settled = Promise.reject(error);
+  }
+  return servedApiPromise(settled);
 }
 
 function isObjectLike(value: unknown): value is object {

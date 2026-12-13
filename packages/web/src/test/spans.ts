@@ -116,6 +116,7 @@ export function exampleOutline(): TraceOutline {
       outputTokens: 38,
       costUsd: 0.000085,
       updatedAt: at(7300),
+      replayOf: null,
     },
     spans,
     orphans: [],

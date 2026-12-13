@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
+
+import { canonicalJson, canonicalSha256 } from "../src/canonical";
 
 import {
   clampCostUsd,
@@ -13,7 +16,9 @@ import {
   sanitizeText,
   serializePayload,
   toJsonValue,
+  TRUNCATED_HASH_LIMIT_FACTOR,
   TRUNCATED_KEY,
+  TRUNCATED_SHA256_KEY,
 } from "../src/serialize";
 import type { JsonObject, JsonValue } from "../src/types";
 
@@ -372,4 +377,60 @@ test("describeError survives hostile errors and keeps every field storable", () 
 
 test("toJsonValue converts without a size limit by default", () => {
   assert.deepEqual(toJsonValue({ a: [1n, new Date(0)] }), { a: ["1", "1970-01-01T00:00:00.000Z"] });
+});
+
+// ---------------------------------------------------------------------
+// Canonical JSON and the truncation marker's sha256
+// ---------------------------------------------------------------------
+
+test("canonical JSON sorts keys at every depth and writes values as JSON.stringify does", () => {
+  const value: JsonValue = { b: [3, { z: 1, a: null }], a: "é\u0000😀", c: 1.0, d: -0, e: 1e21, f: 0.1 };
+  assert.equal(canonicalJson(value), '{"a":"é\\u0000😀","b":[3,{"a":null,"z":1}],"c":1,"d":0,"e":1e+21,"f":0.1}');
+  const reordered: JsonValue = { f: 0.1, e: 1e21, d: 0, c: 1, a: "é\u0000😀", b: [3, { a: null, z: 1 }] };
+  assert.equal(canonicalSha256(reordered), canonicalSha256(value));
+  // Through a JSON round trip, as storage does, the hash holds.
+  assert.equal(canonicalSha256(JSON.parse(JSON.stringify(value)) as JsonValue), canonicalSha256(value));
+  assert.equal(
+    canonicalSha256(value),
+    createHash("sha256").update(canonicalJson(value), "utf8").digest("hex"),
+  );
+});
+
+test("canonicalSha256 streams a large value to the same hash as its whole text", () => {
+  const value: JsonValue = Array.from({ length: 20_000 }, (_, index) => ({ index, text: "😀".repeat(index % 7) }));
+  assert.equal(
+    canonicalSha256(value),
+    createHash("sha256").update(canonicalJson(value), "utf8").digest("hex"),
+  );
+});
+
+test("a truncation marker carries the sha256 of the whole value, whatever its key order", () => {
+  const big = { text: "x".repeat(10_000), nested: { b: 2, a: [1.5, "é"] } };
+  const payload = serializePayload(big, 4096);
+  assert.ok(payload?.truncated);
+  assertTruncated(payload.value, 4096, "");
+  const marker = payload.value as JsonObject;
+  const whole = toJsonValue(big);
+  assert.ok(whole !== undefined);
+  assert.equal(marker[TRUNCATED_SHA256_KEY], canonicalSha256(whole));
+
+  const reordered = { nested: { a: [1.5, "é"], b: 2 }, text: "x".repeat(10_000) };
+  assert.equal((serializePayload(reordered, 4096)?.value as JsonObject)[TRUNCATED_SHA256_KEY], marker[TRUNCATED_SHA256_KEY]);
+  const changed = { ...big, text: `${"x".repeat(9999)}y` };
+  assert.notEqual((serializePayload(changed, 4096)?.value as JsonObject)[TRUNCATED_SHA256_KEY], marker[TRUNCATED_SHA256_KEY]);
+
+  // A long string alone is hashed as the whole string.
+  const text = "é".repeat(5000);
+  assert.equal((serializePayload(text, 1024)?.value as JsonObject)[TRUNCATED_SHA256_KEY], canonicalSha256(text));
+});
+
+test("a value too large to hash quickly is truncated without a sha256", () => {
+  const maxBytes = 1024;
+  const huge = { text: "x".repeat(maxBytes * TRUNCATED_HASH_LIMIT_FACTOR + 10) };
+  const payload = serializePayload(huge, maxBytes);
+  assert.ok(payload?.truncated);
+  assertTruncated(payload.value, maxBytes, "");
+  const marker = payload.value as JsonObject;
+  assert.equal(marker[TRUNCATED_KEY], true);
+  assert.equal(TRUNCATED_SHA256_KEY in marker, false);
 });

@@ -5,8 +5,9 @@
   "description": "A small agent traced with @agenttrace/sdk",
   "scripts": {
     "start": "tsx src/main.ts",
+    "replay": "tsx src/replay.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test test/agent.test.ts test/e2e.test.ts"
+    "test": "tsx --test test/agent.test.ts test/e2e.test.ts test/replay-e2e.test.ts"
   },
   "dependencies": {
     "@agenttrace/sdk": "0.1.0"

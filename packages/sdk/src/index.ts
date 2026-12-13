@@ -25,3 +25,15 @@ export type {
 export { wrapAnthropic, type AnthropicClientLike } from "./llm/anthropic";
 export type { LlmWrapperOptions } from "./llm/common";
 export { wrapOpenAI, type OpenAIClientLike } from "./llm/openai";
+export { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "./replay/errors";
+export type {
+  Cassette,
+  CassetteSpan,
+  ReplayDivergence,
+  ReplayDivergenceKind,
+  ReplayMode,
+  ReplayOptions,
+  ReplayResult,
+  ReplaySetupErrorCode,
+  ReplayStep,
+} from "./replay/types";

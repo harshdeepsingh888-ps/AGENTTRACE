@@ -2,14 +2,14 @@
   "name": "@agenttrace/server",
   "version": "0.1.0",
   "private": true,
-  "description": "AgentTrace API server: span ingestion, trace queries and the legacy runs API",
+  "description": "AgentTrace API server: span ingestion and trace queries",
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
-    "test": "tsx --test test/graph.test.ts test/executor.test.ts test/partial-executor.test.ts test/migrate.test.ts test/runs.repo.test.ts test/runs.service.test.ts test/node-types.test.ts test/builtins.test.ts test/rerun-preconditions.test.ts test/runs.api.test.ts test/span-validation.test.ts test/api-keys.test.ts test/auth.middleware.test.ts test/limits.test.ts test/cursor.test.ts test/trace-tree.test.ts test/tracing-query.test.ts test/tracing.api.test.ts test/sdk-contract.test.ts test/web-ui.test.ts test/tracing.integration.test.ts",
+    "test": "tsx --test test/migrate.test.ts test/span-validation.test.ts test/api-keys.test.ts test/auth.middleware.test.ts test/limits.test.ts test/cursor.test.ts test/trace-tree.test.ts test/trace-diff.test.ts test/tracing-query.test.ts test/tracing.api.test.ts test/sdk-contract.test.ts test/web-ui.test.ts test/tracing.integration.test.ts",
     "db:migrate": "tsx src/config/migrate.ts",
     "keys:create": "tsx src/scripts/create-key.ts"
   },

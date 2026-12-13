@@ -40,13 +40,19 @@ export class NotFoundError extends Error {
 }
 
 /**
- * A well-formed rerun request that the source run's current state cannot
- * satisfy: it is still in progress, lacks a needed cached output, names a
- * node its graph does not have, and so on. HTTP 409.
+ * A well-formed request that the resource's current state cannot satisfy:
+ * a trace still waiting for its root span, say. HTTP 409. `code` says
+ * which state, so a client can tell cases apart without reading the
+ * message; `details` can list what is in the way.
  */
-export class RerunPreconditionError extends Error {
-  constructor(message: string) {
+export class ConflictError extends Error {
+  readonly code: string;
+  readonly details: readonly JsonObject[] | undefined;
+
+  constructor(code: string, message: string, details?: readonly JsonObject[]) {
     super(message);
-    this.name = "RerunPreconditionError";
+    this.name = "ConflictError";
+    this.code = code;
+    this.details = details;
   }
 }

@@ -61,6 +61,27 @@ test("the migration runner finds packages/server/migrations after the move", () 
   }
 });
 
+test("migration 004 drops the legacy run tables, node_results before runs, and 001 still creates them", () => {
+  const migrations = loadMigrationFiles();
+  const versions = migrations.map((migration) => migration.version);
+  assert.ok(versions.indexOf("004_drop_legacy_run_tables.sql") > versions.indexOf("003_add_span_sequence.sql"));
+
+  const read = (version: string): string => {
+    const migration = migrations.find((candidate) => candidate.version === version);
+    assert.ok(migration, version);
+    return fs.readFileSync(migration.filePath, "utf8");
+  };
+  const drop = read("004_drop_legacy_run_tables.sql");
+  const dropNodeResults = drop.indexOf("DROP TABLE IF EXISTS node_results;");
+  const dropRuns = drop.indexOf("DROP TABLE IF EXISTS runs;");
+  assert.ok(dropNodeResults !== -1 && dropRuns !== -1, drop);
+  assert.ok(dropNodeResults < dropRuns, "node_results references runs, so it is dropped first");
+
+  // Applied migrations are never edited: a database migrated before Phase 4
+  // has 001 recorded as applied, and 004 removes what it created.
+  assert.match(read("001_create_execution_tables.sql"), /CREATE TABLE runs \(/);
+});
+
 test("the server reads the .env at the repository root, next to .env.example", () => {
   assert.equal(path.basename(ROOT_ENV_FILE), ".env");
   assert.ok(fs.existsSync(path.join(path.dirname(ROOT_ENV_FILE), ".env.example")));

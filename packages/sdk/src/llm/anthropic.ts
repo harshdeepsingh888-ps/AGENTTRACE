@@ -13,6 +13,13 @@ import {
   type LlmWrapperOptions,
   type StreamAccumulator,
 } from "./common";
+import {
+  recordedFinishReasons,
+  recordedId,
+  recordedModel,
+  recordedNumber,
+  type RecordedLlmCall,
+} from "./replay";
 
 /** The part of an Anthropic client this wraps; @anthropic-ai/sdk is not needed. */
 export interface AnthropicClientLike {
@@ -159,7 +166,109 @@ function createAccumulator(): StreamAccumulator {
   };
 }
 
-const anthropicAdapter: LlmAdapter = {
+/** Usage as the API reports it: the recorded inputTokens include the cache parts. */
+function replayUsage(call: RecordedLlmCall): Record<string, number> {
+  const cacheRead = recordedNumber(call, CACHE_READ_TOKENS);
+  const cacheCreation = recordedNumber(call, CACHE_CREATION_TOKENS);
+  const usage: Record<string, number> = {
+    input_tokens: Math.max(0, (call.usage.inputTokens ?? 0) - (cacheRead ?? 0) - (cacheCreation ?? 0)),
+    output_tokens: call.usage.outputTokens ?? 0,
+  };
+  if (cacheCreation !== undefined) {
+    usage.cache_creation_input_tokens = cacheCreation;
+  }
+  if (cacheRead !== undefined) {
+    usage.cache_read_input_tokens = cacheRead;
+  }
+  return usage;
+}
+
+/** A recording of a whole message (one without content) is served as it is. */
+function isWholeMessage(output: unknown): boolean {
+  return isRecord(output) && readString(output, "type") === "message";
+}
+
+/** A Message rebuilt from a recorded call. */
+function replayMessage(call: RecordedLlmCall, params: Record<string, unknown> | undefined): Record<string, unknown> {
+  if (isWholeMessage(call.output) && isRecord(call.output)) {
+    return call.output;
+  }
+  const recorded = isRecord(call.output) ? call.output : {};
+  return {
+    id: recordedId(call, "msg_replay_"),
+    type: "message",
+    role: readString(recorded, "role") ?? "assistant",
+    content: asArray(safeGet(recorded, "content")),
+    model: recordedModel(call, params),
+    stop_reason: recordedFinishReasons(call)[0] ?? null,
+    stop_sequence: null,
+    usage: replayUsage(call),
+  };
+}
+
+/** Block types whose input streams as input_json_delta. */
+const TOOL_INPUT_BLOCKS = new Set(["tool_use", "server_tool_use", "mcp_tool_use"]);
+
+/**
+ * The events of a recorded streamed message: message_start, then per
+ * content block its start, one delta per field (text, input JSON,
+ * thinking, signature) and stop, then message_delta and message_stop.
+ */
+function replayEvents(call: RecordedLlmCall, params: Record<string, unknown> | undefined): unknown[] {
+  const message = replayMessage(call, params);
+  const usage = safeGet(message, "usage");
+  const events: unknown[] = [
+    {
+      type: "message_start",
+      message: {
+        ...message,
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { ...(isRecord(usage) ? usage : {}), output_tokens: 0 },
+      },
+    },
+  ];
+  asArray(safeGet(message, "content")).forEach((block, index) => {
+    if (!isRecord(block)) {
+      return;
+    }
+    const type = readString(block, "type") ?? "";
+    const delta = (fields: Record<string, unknown>) => events.push({ type: "content_block_delta", index, delta: fields });
+    if (type === "text") {
+      events.push({ type: "content_block_start", index, content_block: { ...block, text: "" } });
+      delta({ type: "text_delta", text: readString(block, "text") ?? "" });
+    } else if (type === "thinking") {
+      const start: Record<string, unknown> = { ...block, thinking: "" };
+      const signature = readString(block, "signature");
+      if (signature !== undefined) {
+        start.signature = "";
+      }
+      events.push({ type: "content_block_start", index, content_block: start });
+      delta({ type: "thinking_delta", thinking: readString(block, "thinking") ?? "" });
+      if (signature !== undefined) {
+        delta({ type: "signature_delta", signature });
+      }
+    } else if (TOOL_INPUT_BLOCKS.has(type) && Object.prototype.hasOwnProperty.call(block, "input")) {
+      events.push({ type: "content_block_start", index, content_block: { ...block, input: {} } });
+      delta({ type: "input_json_delta", partial_json: JSON.stringify(safeGet(block, "input")) ?? "" });
+    } else {
+      events.push({ type: "content_block_start", index, content_block: block });
+    }
+    events.push({ type: "content_block_stop", index });
+  });
+  events.push(
+    {
+      type: "message_delta",
+      delta: { stop_reason: safeGet(message, "stop_reason") ?? null, stop_sequence: null },
+      usage: { output_tokens: isRecord(usage) ? (readNumber(usage, "output_tokens") ?? 0) : 0 },
+    },
+    { type: "message_stop" },
+  );
+  return events;
+}
+
+export const anthropicAdapter: LlmAdapter = {
   provider: "anthropic",
 
   recordResponse(span, response) {
@@ -184,6 +293,8 @@ const anthropicAdapter: LlmAdapter = {
   },
 
   createStreamAccumulator: createAccumulator,
+  replayResponse: replayMessage,
+  replayEvents,
 };
 
 /**

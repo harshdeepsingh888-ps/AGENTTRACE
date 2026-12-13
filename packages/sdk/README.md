@@ -113,6 +113,11 @@ stays synchronous, and an async one returns the same promise object.
 | `name` | `fn.name` |
 | `kind` | `"function"` |
 | `attributes` | none |
+| `replay` | `"cache"` or `"rerun"`: what [`at.replay`](#atreplayoptions-fn) does with it before the replay point. Default: serve `llm`, `tool` and `retrieval`, rerun the rest |
+
+Wrap anything with side effects (sending email, paying, writing) with
+`kind: "tool"`: a replay serves tools from the recording before the replay
+point, and blocks a tool call with a new input after it unless allowed.
 
 ### Span options
 
@@ -123,6 +128,7 @@ stays synchronous, and an async one returns the same promise object.
 | `kind` | `"agent"`, `"llm"`, `"tool"`, `"retrieval"` or `"function"` |
 | `input` | What the step received. Any value |
 | `attributes` | Extra key/value data, ideally with [OpenTelemetry GenAI](https://opentelemetry.io/docs/specs/semconv/gen-ai/) names |
+| `replay` | As for `wrap()` |
 
 ### The span handle
 
@@ -244,6 +250,30 @@ Returns counters:
 - `queuedSpans`: spans waiting to be sent;
 - `exportedSpans`: spans the server accepted;
 - `droppedSpans`: spans given up on.
+
+### `at.replay(options, fn)`
+
+Runs `fn` again as a replay of a recorded trace, from one of its spans:
+`llm`, `tool` and `retrieval` calls before that span return their recorded
+results without running (no network, no tokens), and that span and
+everything after it run live. The replay is recorded as a new trace linked
+to the source, which the viewer can compare with it.
+
+```ts
+const result = await at.replay(
+  { sourceTraceId: "<trace id>", fromSpanId: "<span id>", liveTools: ["search"] },
+  () => runMyAgent(question),
+);
+await at.flush();
+console.log(result.traceId, result.outcome, result.divergences);
+```
+
+It rejects only with `ReplaySetupError`, before `fn` runs. In a replay, and
+only there, a call can throw `ReplayDivergenceError` (it differs from the
+recording before the replay point) or `ReplayBlockedError` (a tool not in
+`liveTools` would run with a new input after it). Options, results, what
+can be replayed and the limitations are in
+[docs/REPLAY.md](../../docs/REPLAY.md).
 
 ## Configuration
 
