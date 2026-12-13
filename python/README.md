@@ -1,0 +1,190 @@
+# agenttrace (Python)
+
+The Python SDK for [AgentTrace](https://github.com/harshdeepsingh888-ps/AGENTTRACE), a visual debugger for AI and
+LLM pipelines. It records your agent's steps as spans, wraps OpenAI and Anthropic clients, and replays a recorded
+run from any step.
+
+- Python 3.10 or later, zero runtime dependencies.
+- The same wire format, reserved attributes and replay semantics as the TypeScript SDK
+  (`packages/sdk`), down to the bytes of canonical JSON and its hashes.
+- Nothing the SDK does raises into your code: problems are logged once per kind (logger `agenttrace`).
+
+## Quick start
+
+```python
+from agenttrace import AgentTrace, wrap_openai
+from openai import OpenAI
+
+at = AgentTrace()  # reads AGENTTRACE_API_KEY and AGENTTRACE_BASE_URL (default http://localhost:4000)
+client = wrap_openai(OpenAI(), agent_trace=at)
+
+@at.span(kind="tool")
+def get_weather(city: str) -> dict:
+    return {"city": city, "temperature_c": 14}
+
+@at.trace("weather-agent")
+def agent(question: str) -> str:
+    weather = get_weather("Oslo")
+    reply = client.chat.completions.create(
+        model="gpt-4o-mini", messages=[{"role": "user", "content": f"{question} {weather}"}]
+    )
+    return reply.choices[0].message.content
+
+agent("Do I need an umbrella?")
+at.flush()
+```
+
+Without an API key, or with `enabled=False`, the SDK records nothing and only runs your code.
+
+## Spans
+
+`at.trace()` starts a new trace and `at.span()` a child of the active span. `at.wrap()` traces a function. Each one
+works as a context manager or as a decorator, on sync and async functions:
+
+```python
+with at.trace("answer", input={"question": q}) as span:
+    with at.span("search", kind="retrieval", input=q) as search:
+        search.set_output(results)
+    span.set_usage(input_tokens=120, output_tokens=40, cost_usd=0.0004)
+    span.set_model("gpt-4o-mini", "openai")
+    span.set_attributes({"user.tier": "pro"})
+
+@at.trace                      # the function's name; input: its arguments; output: its return value
+async def run(question): ...
+
+@at.span(kind="tool")          # kinds: agent, llm, tool, retrieval, function
+def send_email(to, body): ...
+
+fetch = at.wrap(requests_get, name="fetch", kind="tool")
+```
+
+- **Context:** the active span lives in a `contextvars.ContextVar`, so it follows `await` and asyncio tasks. A new
+  thread starts with no active span.
+- **Inputs and outputs:**
+  - a decorated function's input is its positional arguments, then its keyword arguments as one object;
+  - its output is the return value, unless `span.set_output()` chose another (recorded as
+    `agenttrace.output.source = "set_output"`);
+  - inside a decorated function, `at.current_span()` gives the span handle.
+- **Exporting:**
+  - spans are sent from a background thread in batches, gzipped above 16 KiB;
+  - retries back off and honour `Retry-After`; a 401 stops sending, and a 413 splits the batch;
+  - `at.flush(timeout)` and `at.shutdown(timeout)` wait for delivery, and an exit handler flushes for up to 5 s.
+
+Options: `api_key`, `base_url`, `enabled`, `capture_content` (False: no inputs or outputs), `max_payload_bytes`
+(default 1 MiB per field; larger values become a truncation marker carrying the whole value's SHA-256),
+`max_queue_size`, `max_batch_size`, `max_batch_bytes`, `flush_interval` (seconds), `logger`, `transport`.
+
+## LLM wrappers
+
+```python
+from agenttrace import wrap_anthropic, wrap_openai
+
+openai_client = wrap_openai(OpenAI(), agent_trace=at)           # chat.completions.create, responses.create
+anthropic_client = wrap_anthropic(Anthropic(), agent_trace=at)  # messages.create, beta.messages.create
+```
+
+- **What is recorded:** each call is an `llm` span with the request as its input, and the reply as its output
+  (messages, tool calls, content blocks). It also carries:
+  - the model and token usage (Anthropic cache tokens included);
+  - the response ID;
+  - the finish reasons.
+- **What you get back:** sync and async clients both work, streaming included. The objects returned are the
+  provider's own, so a stream is still an `openai.Stream`, observed as you iterate it. Closing a stream early
+  marks the span `agenttrace.stream.incomplete`.
+- **Recorded Anthropic streams** keep each tool block's input JSON text exactly as the model streamed it (spacing,
+  `1.0`, key order), under the reserved key `agenttrace.input_json` on the recorded block, as the TypeScript SDK does.
+  A replayed stream sends that text again when it still parses to the block's `input`, and the key never reaches
+  your code.
+
+## Replay
+
+```python
+result = at.replay(agent, source_trace_id="…")                # full replay: every llm/tool/retrieval call served
+result = at.replay(agent, source_trace_id="…", from_span_id="…", live_tools=["send_email"])
+result = await at.areplay(async_agent, cassette=cassette_dict)
+```
+
+`at.replay(fn, …)` runs `fn()` again, with the recorded trace standing in for every step before `from_span_id`:
+
+- **Before the point:** `llm`, `tool` and `retrieval` calls return (or raise) what they did in the recording without
+  running. `agent` and `function` spans run again.
+- **The point, and what comes after it:** run live. A tool whose input changed is refused with `ReplayBlockedError`
+  unless it is listed in `live_tools` (or `live_tools="all"`), so a replay never repeats a side effect by accident.
+- **`from_span_id=None`:** a full replay, which calls no provider at all.
+- **Matching:** each call is matched to a recorded span with the same kind and name under the same parent. The
+  first one with an equal input (SHA-256 of canonical JSON) wins, in sequence order.
+- **Divergences:** each one carries `region` = `"before"`, `"point"` or `"after"`. Before the point, a divergence
+  raises `ReplayDivergenceError` at the call; pass `on_divergence="live"` to let it run live instead.
+
+`ReplayResult` holds `outcome` (what `fn` returned or raised), `divergences`, `calls`
+(`{"cached", "live", "blocked"}`), `steps`, `inputs_verified` and `reached_replay_point`.
+`at.replay` itself raises only `ReplaySetupError`, before `fn` runs.
+
+- **Served LLM calls** come back in the provider's own types: a `ChatCompletion`, a `Response` with `output_text`, an
+  Anthropic `Message`. A served stream yields the provider's chunk or event types.
+- **A call that failed in the recording** raises a `RecordedCallError` subclass named after the recorded error type.
+- **A `with` block** cannot be skipped, so it is never served from the recording. Put calls you want served in
+  decorated functions or LLM wrappers.
+
+## Record and cassette tests
+
+`at.record(fn)` runs `fn()` and keeps the trace it starts as a cassette, with or without a server. It returns
+`RecordResult(cassette, trace_id, outcome)`.
+
+```python
+from agenttrace.testing import cassette_test
+
+def test_weather_agent():
+    run = cassette_test(lambda: agent("Umbrella?"), "tests/cassettes/weather.json", at=at)
+    assert "umbrella" in run.value.lower()
+
+def test_with_fixture(agenttrace_cassette):        # cassette: tests/cassettes/test_with_fixture.json
+    assert agenttrace_cassette(lambda: agent("Umbrella?")).value
+```
+
+`AGENTTRACE_RECORD` picks the mode:
+
+| Mode | Behaviour |
+| --- | --- |
+| `none` | The default. Replay; a missing cassette fails the test |
+| `missing` | Record when the cassette does not exist yet, otherwise replay |
+| `all` | Always record, overwriting the cassette |
+
+- **A replay calls no provider.** Every recorded llm, tool and retrieval call is served, and any divergence fails
+  the test with `CassetteMismatch`.
+- **Reports:** with `AGENTTRACE_REPORT_DIR` set, each run writes a JSON report there.
+- **Async:** use `acassette_test`, or `await agenttrace_cassette.arun(fn)`.
+
+## Example
+
+`examples/weather_agent.py` mirrors `examples/basic-agent`. The agent asks the model, the weather API times out once
+and is retried, then the model answers. The run is then replayed from the second model call. It runs offline with a
+fake model unless `OPENAI_API_KEY` is set.
+
+## Development
+
+PowerShell:
+
+```powershell
+py -3.12 -m venv python/.venv
+python/.venv/Scripts/python.exe -m pip install -e "python[dev]"
+python/.venv/Scripts/python.exe -m pytest python/tests
+python/.venv/Scripts/python.exe -m ruff check python
+```
+
+Linux and macOS:
+
+```sh
+python3 -m venv python/.venv && python/.venv/bin/python -m pip install -e "python[dev]"
+python/.venv/bin/python -m pytest python/tests
+```
+
+- **The contract with TypeScript:**
+  - `fixtures/contract/canonical.json` is generated by `npm run contract:fixture -w @agenttrace/sdk`, and the
+    Python suite must reproduce every vector;
+  - `fixtures/contract/python-spans.json` is checked by the server's span validation. Regenerate it with
+    `AGENTTRACE_UPDATE_FIXTURES=1`.
+- **The end-to-end test** (`tests/test_e2e.py`) runs when `TEST_DATABASE_URL` points at a database of its own. It
+  migrates that database, starts the TypeScript server from this repository on port 4200
+  (`AGENTTRACE_E2E_PORT`), records a run, then replays it from the server's cassette with no model requests. Run
+  `npm ci` first.

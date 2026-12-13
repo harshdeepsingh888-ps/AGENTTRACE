@@ -56,7 +56,8 @@
   "scripts": {
     "build": "tsup && node scripts/verify-dist.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test test/version.test.ts test/ids.test.ts test/serialize.test.ts test/options.test.ts test/tracer.test.ts test/exporter.test.ts test/openai.test.ts test/anthropic.test.ts test/compat.test.ts test/replay.test.ts test/replay-llm.test.ts test/ai-sdk.test.ts test/testing.test.ts"
+    "contract:fixture": "tsx scripts/write-contract-fixture.ts",
+    "test": "tsx --test test/version.test.ts test/ids.test.ts test/serialize.test.ts test/options.test.ts test/tracer.test.ts test/exporter.test.ts test/openai.test.ts test/anthropic.test.ts test/compat.test.ts test/replay.test.ts test/replay-llm.test.ts test/ai-sdk.test.ts test/testing.test.ts test/contract-anthropic.test.ts"
   },
   "devDependencies": {
     "@ai-sdk/openai-compatible": "^3.0.105",
