@@ -1,3 +1,5 @@
+import type { ReplayOptions, ReplayResult } from "./replay/types";
+
 /** Kinds the AgentTrace server accepts. */
 export type SpanKind = "agent" | "llm" | "tool" | "retrieval" | "function";
 
@@ -15,6 +17,13 @@ export interface SpanOptions {
   input?: unknown;
   /** Extra key/value data, ideally with OpenTelemetry attribute names. */
   attributes?: Record<string, unknown>;
+  /**
+   * What at.replay does with this span before the replay point: "cache"
+   * serves the recorded result without calling fn, "rerun" calls fn again.
+   * By default llm, tool and retrieval spans are served and agent and
+   * function spans run again. Outside a replay it does nothing.
+   */
+  replay?: "cache" | "rerun";
 }
 
 export interface Usage {
@@ -136,6 +145,8 @@ export interface WrapOptions {
   name?: string;
   kind?: SpanKind;
   attributes?: Record<string, unknown>;
+  /** As SpanOptions.replay. A served async function returns a promise of the recorded value. */
+  replay?: "cache" | "rerun";
 }
 
 export interface AgentTrace {
@@ -156,6 +167,15 @@ export interface AgentTrace {
   /** Flushes, then stops: later spans run but are not recorded. Never rejects. */
   shutdown(): Promise<void>;
   stats(): AgentTraceStats;
+  /**
+   * Runs fn again with the recorded trace standing in for every step before
+   * `fromSpanId`: those llm, tool and retrieval calls return their recorded
+   * results without running. The span and everything after it run live, and
+   * the run is recorded as a new trace linked to the source. Resolves with
+   * what fn did and how the replay went; rejects only with
+   * ReplaySetupError, before fn runs. See docs/REPLAY.md.
+   */
+  replay<T>(options: ReplayOptions, fn: () => T | Promise<T>): Promise<ReplayResult<Awaited<T>>>;
 }
 
 /** A span in the shape POST /v1/spans takes. */
