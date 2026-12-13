@@ -185,7 +185,8 @@ describe("Replay from here", () => {
 
     await user.click(await screen.findByRole("button", { name: "Replay from here" }));
     expect(screen.getByTestId("replay-served")).toHaveTextContent(
-      "3 steps (200 tokens, $0.000039) will be served from the recording.",
+      // The two get_weather calls recorded no cost: the total is unknown.
+      "3 steps (200 tokens) will be served from the recording.",
     );
     await user.click(screen.getByRole("dialog").parentElement as HTMLElement);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

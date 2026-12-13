@@ -26,7 +26,12 @@ export type ReplayPlan =
       /** Recorded usage of the served spans and everything under them. */
       inputTokens: number;
       outputTokens: number;
-      costUsd: number;
+      /**
+       * Their recorded cost; null unless every one of them recorded a cost
+       * (a tool or an unpriced model records none), so a partial sum is
+       * never shown as the total.
+       */
+      costUsd: number | null;
     }
   | { available: false; reason: string };
 
@@ -57,7 +62,7 @@ export function replayPlan(
   }
 
   const ancestors = new Set(path.slice(0, -1));
-  const plan = { available: true as const, steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 };
+  const plan = { available: true as const, steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 as number | null };
   const stack: SpanOutlineNode[] = [root];
   while (stack.length > 0) {
     const span = stack.pop() as SpanOutlineNode;
@@ -74,7 +79,7 @@ export function replayPlan(
     }
     stack.push(...span.children);
   }
-  plan.costUsd = Math.round(plan.costUsd * 1e8) / 1e8;
+  plan.costUsd = plan.costUsd === null ? null : Math.round(plan.costUsd * 1e8) / 1e8;
   return plan;
 }
 
@@ -94,7 +99,7 @@ function pathTo(root: SpanOutlineNode, spanId: string): SpanOutlineNode[] | null
 }
 
 function addUsage(
-  plan: { inputTokens: number; outputTokens: number; costUsd: number },
+  plan: { inputTokens: number; outputTokens: number; costUsd: number | null },
   top: SpanOutlineNode,
 ): void {
   const stack = [top];
@@ -102,7 +107,8 @@ function addUsage(
     const span = stack.pop() as SpanOutlineNode;
     plan.inputTokens += span.inputTokens ?? 0;
     plan.outputTokens += span.outputTokens ?? 0;
-    plan.costUsd += span.costUsd ?? 0;
+    // One span without a cost makes the total unknown.
+    plan.costUsd = plan.costUsd === null || span.costUsd === null ? null : plan.costUsd + span.costUsd;
     stack.push(...span.children);
   }
 }
