@@ -174,6 +174,48 @@ export interface TraceOutline {
   orphans: SpanOutlineNode[];
 }
 
+/** One span of a cassette: a stored span with its usage grouped. */
+export interface CassetteSpan {
+  spanId: SpanId;
+  parentSpanId: SpanId | null;
+  name: string;
+  kind: SpanKind;
+  /** Never null in a cassette: a trace with an unnumbered span is not replayable. */
+  sequence: number;
+  startTime: string;
+  endTime: string;
+  status: SpanStatus;
+  /** Absent: not recorded. Present, possibly null: recorded. As in StoredSpan. */
+  input?: JsonValue;
+  output?: JsonValue;
+  /** Present exactly when status is "error". */
+  error?: SpanError;
+  attributes: JsonObject;
+  model: string | null;
+  provider: string | null;
+  usage: { inputTokens: number | null; outputTokens: number | null; costUsd: number | null };
+}
+
+/**
+ * GET /v1/traces/:traceId/cassette: a recorded trace in the form the SDK
+ * replays from, spans ordered by sequence (the order they started in).
+ */
+export interface Cassette {
+  format: "agenttrace.cassette";
+  version: 1;
+  exportedAt: string;
+  trace: {
+    traceId: TraceId;
+    name: string;
+    status: SpanStatus;
+    startedAt: string;
+    endedAt: string;
+    durationMs: number;
+    spanCount: number;
+  };
+  spans: CassetteSpan[];
+}
+
 export class TraceNotFoundError extends NotFoundError {
   constructor(traceId: string) {
     super(`Trace not found: ${traceId}`);

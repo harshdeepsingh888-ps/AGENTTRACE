@@ -1,8 +1,10 @@
 import { pool } from "../../config/db";
+import { buildCassette } from "./cassette";
 import { encodeCursor } from "./cursor";
 import { buildSpanTree } from "./trace-tree";
 import { createTracingRepository, type TracingRepository } from "./tracing.repo";
 import type {
+  Cassette,
   IngestResult,
   IngestSpan,
   ProjectId,
@@ -93,6 +95,21 @@ export async function getTraceOutline(
 
   const { roots, orphans } = buildSpanTree(stored.spans);
   return { trace: stored.trace, spans: roots, orphans };
+}
+
+/**
+ * The trace as a cassette for replay, or null if `projectId` has no such
+ * trace. Read with the same snapshot query as getTraceDetail. Throws a
+ * ConflictError (409) when the trace cannot be replayed: see buildCassette.
+ */
+export async function getCassette(
+  projectId: ProjectId,
+  traceId: TraceId,
+  deps: TracingServiceDeps = defaultDeps,
+  now: () => Date = () => new Date(),
+): Promise<Cassette | null> {
+  const stored = await deps.repository.getTrace(projectId, traceId);
+  return stored === null ? null : buildCassette(stored, now());
 }
 
 /** One span with all its fields, or null if `projectId` has no such span in that trace. */

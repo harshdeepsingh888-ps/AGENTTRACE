@@ -213,6 +213,7 @@ curl.exe -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H 
 | `GET /v1/traces?limit=&cursor=&status=&q=` | API key | List traces, newest first, with keyset pagination. Filter by status and by name |
 | `GET /v1/traces/:traceId?payloads=false` | API key | One trace: summary, span tree and orphans. `payloads=false` leaves out inputs, outputs and attributes |
 | `GET /v1/traces/:traceId/spans/:spanId` | API key | One span with its input, output, error and attributes |
+| `GET /v1/traces/:traceId/cassette` | API key | The trace in the form the SDK replays from, spans by sequence. 409 when it cannot be replayed |
 | `GET /health` | none | Liveness check |
 | `GET /`, `/connect`, `/traces/...` | none (the page asks for a key) | The trace viewer, when `packages/web/dist` is built |
 

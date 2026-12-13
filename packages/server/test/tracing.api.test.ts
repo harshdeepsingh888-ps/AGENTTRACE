@@ -9,6 +9,7 @@ import { generateApiKey } from "../src/modules/auth/api-keys";
 import { findProjectIdByApiKey } from "../src/modules/auth/api-keys.service";
 import { encodeCursor } from "../src/modules/tracing/cursor";
 import {
+  getCassette,
   getSpan,
   getTraceDetail,
   getTraceOutline,
@@ -72,6 +73,8 @@ async function startApi(t: TestContext, overrides: Partial<V1Deps> = {}): Promis
     getTraceDetail: (projectId, traceId) => getTraceDetail(projectId, traceId, { repository }),
     getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId, { repository }),
     getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, { repository }),
+    getCassette: (projectId, traceId) =>
+      getCassette(projectId, traceId, { repository }, () => new Date("2026-06-01T12:00:00.000Z")),
     ingestMaxBodyBytes: DEFAULT_INGEST_MAX_BODY_BYTES,
     ...overrides,
   };
@@ -1211,4 +1214,180 @@ test("a version-1 cursor from before filters still pages the unfiltered list", a
 
   assert.deepEqual(traceIds(await api.send(`/v1/traces?cursor=${legacy}`)), [T2, T1]);
   assert.equal((await api.send(`/v1/traces?status=ok&cursor=${legacy}`)).status, 400);
+});
+
+// ---------------------------------------------------------------------
+// Cassettes
+// ---------------------------------------------------------------------
+
+/** A trace whose spans started out of sequence order, with null and absent payloads. */
+function cassetteSpans(): Array<Record<string, unknown>> {
+  return [
+    span({ sequence: 0, input: { question: "umbrella?" }, output: null }),
+    // Same start time as the next one: only the sequence orders them.
+    span({
+      spanId: "00f067aa0ba902c2",
+      parentSpanId: "00f067aa0ba902b7",
+      name: "second",
+      kind: "tool",
+      sequence: 2,
+      startTime: "2026-01-01T00:00:01.000Z",
+      endTime: "2026-01-01T00:00:01.500Z",
+      input: null,
+    }),
+    span({
+      spanId: "00f067aa0ba902c1",
+      parentSpanId: "00f067aa0ba902b7",
+      name: "first",
+      kind: "llm",
+      sequence: 1,
+      startTime: "2026-01-01T00:00:01.000Z",
+      endTime: "2026-01-01T00:00:01.200Z",
+      model: "gpt-4o-mini",
+      provider: "openai",
+      inputTokens: 12,
+      outputTokens: 3,
+      costUsd: 0.0001,
+      attributes: { "gen_ai.response.id": "chatcmpl-1" },
+    }),
+    span({
+      spanId: "00f067aa0ba902c3",
+      parentSpanId: "00f067aa0ba902b7",
+      name: "failing",
+      kind: "tool",
+      status: "error",
+      sequence: 3,
+      startTime: "2026-01-01T00:00:00.500Z",
+      endTime: "2026-01-01T00:00:00.600Z",
+      error: { type: "TimeoutError", message: "timed out", stack: "TimeoutError: timed out" },
+    }),
+  ];
+}
+
+test("GET /v1/traces/:traceId/cassette needs a key", async (t) => {
+  const api = await startApi(t);
+  await api.postSpans({ spans: cassetteSpans() });
+
+  const response = await api.send(`/v1/traces/${TRACE_ID}/cassette`, { key: null });
+
+  assert.equal(response.status, 401);
+  assert.equal(errorCode(response), "UNAUTHORIZED");
+});
+
+test("a cassette lists the spans by sequence, keeping null apart from not recorded", async (t) => {
+  const api = await startApi(t);
+  await api.postSpans({ spans: cassetteSpans() });
+
+  const response = await api.send(`/v1/traces/${TRACE_ID}/cassette`);
+
+  assert.equal(response.status, 200);
+  const cassette = response.body as {
+    format: string;
+    version: number;
+    exportedAt: string;
+    trace: Record<string, unknown>;
+    spans: Array<Record<string, unknown>>;
+  };
+  assert.equal(cassette.format, "agenttrace.cassette");
+  assert.equal(cassette.version, 1);
+  assert.equal(cassette.exportedAt, "2026-06-01T12:00:00.000Z");
+  assert.deepEqual(cassette.trace, {
+    traceId: TRACE_ID,
+    name: "agent",
+    status: "ok",
+    startedAt: "2026-01-01T00:00:00.000Z",
+    endedAt: "2026-01-01T00:00:03.000Z",
+    durationMs: 3000,
+    spanCount: 4,
+  });
+  assert.deepEqual(
+    cassette.spans.map((entry) => [entry.sequence, entry.name]),
+    [
+      [0, "agent"],
+      [1, "first"],
+      [2, "second"],
+      [3, "failing"],
+    ],
+  );
+
+  const [root, first, second, failing] = cassette.spans;
+  // Recorded as null: present. Not recorded: absent.
+  assert.equal(Object.prototype.hasOwnProperty.call(root, "output"), true);
+  assert.equal(root?.output, null);
+  assert.equal(Object.prototype.hasOwnProperty.call(second, "input"), true);
+  assert.equal(second?.input, null);
+  assert.equal(Object.prototype.hasOwnProperty.call(second, "output"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(first, "input"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(first, "error"), false);
+
+  assert.deepEqual(first, {
+    spanId: "00f067aa0ba902c1",
+    parentSpanId: "00f067aa0ba902b7",
+    name: "first",
+    kind: "llm",
+    sequence: 1,
+    startTime: "2026-01-01T00:00:01.000Z",
+    endTime: "2026-01-01T00:00:01.200Z",
+    status: "ok",
+    attributes: { "gen_ai.response.id": "chatcmpl-1" },
+    model: "gpt-4o-mini",
+    provider: "openai",
+    usage: { inputTokens: 12, outputTokens: 3, costUsd: 0.0001 },
+  });
+  assert.deepEqual(failing?.error, { type: "TimeoutError", message: "timed out", stack: "TimeoutError: timed out" });
+  assert.deepEqual(root?.usage, { inputTokens: null, outputTokens: null, costUsd: null });
+});
+
+test("another project's trace, an unknown trace and a malformed id are all a 404", async (t) => {
+  const api = await startApi(t);
+  await api.postSpans({ spans: cassetteSpans() });
+
+  for (const [path, key] of [
+    [`/v1/traces/${TRACE_ID}/cassette`, KEY_B.key],
+    [`/v1/traces/${"e".repeat(32)}/cassette`, KEY_A.key],
+    ["/v1/traces/not-a-trace/cassette", KEY_A.key],
+  ] as const) {
+    const response = await api.send(path, { key });
+    assert.equal(response.status, 404, path);
+    assert.equal(errorCode(response), "NOT_FOUND", path);
+  }
+});
+
+test("a trace whose root has not arrived is a 409 trace_incomplete", async (t) => {
+  const api = await startApi(t);
+  const [, child] = cassetteSpans();
+  await api.postSpans({ spans: [child] });
+
+  const response = await api.send(`/v1/traces/${TRACE_ID}/cassette`);
+
+  assert.equal(response.status, 409);
+  assert.equal(errorCode(response), "trace_incomplete");
+  assert.equal((response.body as { error: { details?: unknown } }).error.details, undefined);
+});
+
+test("a trace with unnumbered spans is a 409 not_replayable listing up to 20 of them", async (t) => {
+  const api = await startApi(t);
+  const children = Array.from({ length: 25 }, (_unused, index) =>
+    span({
+      spanId: (0x1000 + index).toString(16).padStart(16, "0"),
+      parentSpanId: "00f067aa0ba902b7",
+      name: `step ${index}`,
+      kind: "function",
+      startTime: "2026-01-01T00:00:01.000Z",
+      endTime: "2026-01-01T00:00:01.000Z",
+    }),
+  );
+  await api.postSpans({ spans: [span({ sequence: 0 }), ...children] });
+
+  const response = await api.send(`/v1/traces/${TRACE_ID}/cassette`);
+
+  assert.equal(response.status, 409);
+  assert.equal(errorCode(response), "not_replayable");
+  const { error } = response.body as { error: { message: string; details: Array<{ spanId: string }> } };
+  assert.match(error.message, /25 of its spans have no sequence/);
+  assert.equal(error.details.length, 20);
+  for (const detail of error.details) {
+    assert.deepEqual(Object.keys(detail), ["spanId"]);
+    assert.match(detail.spanId, /^[0-9a-f]{16}$/);
+  }
 });

@@ -60,7 +60,8 @@ Every error has the same shape:
 { "error": { "code": "VALIDATION_ERROR", "message": "...", "details": [ ... ] } }
 ```
 
-`details` appears only on per-span validation errors.
+`details` appears only on per-span validation errors and on a 409 that lists
+what is in the way.
 
 | Status | `code` | When |
 | --- | --- | --- |
@@ -69,6 +70,7 @@ Every error has the same shape:
 | 400 | `BAD_REQUEST` | The body could not be read (aborted, or does not match `Content-Length`) |
 | 401 | `UNAUTHORIZED` | Missing, malformed, unknown or revoked API key |
 | 404 | `NOT_FOUND` | Unknown route, or the trace does not exist in this project |
+| 409 | `trace_incomplete`, `not_replayable` | The trace cannot be replayed (yet): see [the cassette](#get-v1tracestraceidcassette) |
 | 413 | `PAYLOAD_TOO_LARGE` | Body larger than the ingest limit, measured after decompression |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | `Content-Encoding` other than gzip, deflate or br, or a charset that is not a UTF encoding. Send UTF-8 |
 | 500 | `INTERNAL_ERROR` | Server fault. Nothing internal is returned. Safe to retry |
@@ -77,8 +79,9 @@ Every error has the same shape:
 
 - Retry `500`, network errors and timeouts with backoff. Ingestion is
   idempotent, so a retry can never store a span twice.
-- Do not retry `400`, `401`, `404`, `413` or `415` unchanged: they will fail
-  the same way.
+- Do not retry `400`, `401`, `404`, `413`, `415` or a `409 not_replayable`
+  unchanged: they will fail the same way. A `409 trace_incomplete` can
+  succeed once the root span arrives.
   - On a `413`, split the batch.
   - On a `400`, drop or fix the spans listed in `details`.
 
@@ -397,6 +400,65 @@ The span has every [span field](#span-fields) as stored, plus
 `durationMs`, with the same rules as a [span node](#get-v1tracestraceid):
 `input` and `output` are omitted when not recorded. It has no
 `children`.
+
+## GET /v1/traces/{traceId}/cassette
+
+The whole trace in the form the SDK replays from (`at.replay`, see
+[REPLAY.md](REPLAY.md)): every span with its payloads, in the order the spans
+started. 404 in the same cases as [the trace](#get-v1tracestraceid).
+
+### Response
+
+**200 OK.**
+
+```json
+{
+  "format": "agenttrace.cassette",
+  "version": 1,
+  "exportedAt": "2026-06-01T12:00:00.000Z",
+  "trace": {
+    "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "name": "weather-agent",
+    "status": "ok",
+    "startedAt": "2026-06-01T11:59:58.000Z",
+    "endedAt": "2026-06-01T11:59:59.250Z",
+    "durationMs": 1250,
+    "spanCount": 5
+  },
+  "spans": [
+    {
+      "spanId": "00f067aa0ba902b7",
+      "parentSpanId": null,
+      "name": "weather-agent",
+      "kind": "agent",
+      "sequence": 0,
+      "startTime": "2026-06-01T11:59:58.000Z",
+      "endTime": "2026-06-01T11:59:59.250Z",
+      "status": "ok",
+      "input": { "question": "Do I need an umbrella in Oslo today?" },
+      "output": { "answer": "..." },
+      "attributes": {},
+      "model": null,
+      "provider": null,
+      "usage": { "inputTokens": null, "outputTokens": null, "costUsd": null }
+    }
+  ]
+}
+```
+
+- `spans` are ordered by `sequence`.
+- `input` and `output` are omitted when not recorded, and `null` when
+  recorded as null. `error` is present exactly when `status` is `error`.
+- The cassette is read in one snapshot, with the same query as
+  `GET /v1/traces/{traceId}`. Its size is bounded by what ingestion
+  accepted; there is no separate limit.
+
+**409** when the trace cannot be replayed:
+
+| `code` | When |
+| --- | --- |
+| `trace_incomplete` | The root span has not arrived yet. Try again later |
+| `not_replayable` | Some span has no `sequence` (sent by another client, or stored before sequences existed). `details` lists up to 20 of them as `{ "spanId": ... }` |
 
 ## Example
 

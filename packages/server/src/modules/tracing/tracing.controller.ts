@@ -8,6 +8,7 @@ import { isSpanId, isTraceId, validateSpanBatch } from "./span-validation";
 import {
   SpanNotFoundError,
   TraceNotFoundError,
+  type Cassette,
   type IngestResult,
   type IngestSpan,
   type ProjectId,
@@ -29,6 +30,7 @@ export interface TracingControllerDeps {
   getTraceDetail: (projectId: ProjectId, traceId: TraceId) => Promise<TraceDetail | null>;
   getTraceOutline: (projectId: ProjectId, traceId: TraceId) => Promise<TraceOutline | null>;
   getSpan: (projectId: ProjectId, traceId: TraceId, spanId: SpanId) => Promise<SpanDetail | null>;
+  getCassette: (projectId: ProjectId, traceId: TraceId) => Promise<Cassette | null>;
 }
 
 interface TraceParams {
@@ -173,6 +175,23 @@ export function createTracingController(deps: TracingControllerDeps) {
       }
 
       response.status(200).json(detail);
+    },
+
+    /**
+     * GET /v1/traces/:traceId/cassette: the trace in the form the SDK
+     * replays from. 404 as for getTrace; 409 trace_incomplete or
+     * not_replayable when it cannot be replayed.
+     */
+    async getCassette(request: Request<TraceParams>, response: Response): Promise<void> {
+      const projectId = requireProjectId(request);
+      const { traceId } = request.params;
+
+      const cassette = isTraceId(traceId) ? await deps.getCassette(projectId, traceId) : null;
+      if (cassette === null) {
+        throw new TraceNotFoundError(traceId);
+      }
+
+      response.status(200).json(cassette);
     },
 
     /**
