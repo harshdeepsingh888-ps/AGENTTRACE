@@ -320,6 +320,12 @@ class RecordingSpan:
     def set_sdk_attribute(self, key: str, value: Any) -> None:
         self.sdk_attributes[key] = clean_sdk_value(value)
 
+    def set_raw_sdk_attribute(self, key: str, value: Any) -> None:
+        """An SDK attribute kept whole (sanitized, not cut), within max_payload_bytes."""
+        payload = serialize_payload(value, self.tracer.config.max_payload_bytes)
+        if payload is not None and not payload.truncated:
+            self.sdk_attributes[key] = payload.value
+
     def end(self, ok: bool, value: Any = None, error: BaseException | None = None) -> None:
         """Ends the span once; later calls do nothing. Never raises."""
         if self.ended:
