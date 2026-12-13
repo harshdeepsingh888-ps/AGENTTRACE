@@ -313,6 +313,11 @@ function pairTree(
   return roots;
 }
 
+/** a + b, where null is "not recorded": null only while nothing was. */
+function plusRecorded(sum: number | null, value: number | null): number | null {
+  return value === null ? sum : (sum ?? 0) + value;
+}
+
 function rowKey(pair: Pair): string {
   return `${pair.base?.span.spanId ?? "-"}:${pair.head?.span.spanId ?? "-"}`;
 }
@@ -334,7 +339,12 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
     cached: 0,
     skipped: 0,
   };
-  const saved = { durationMs: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 };
+  // What the served steps spent in the recording. Usage that no counted
+  // span recorded stays null, as in a trace's totals: unknown, not zero.
+  let savedDurationMs = 0;
+  let savedInputTokens: number | null = null;
+  let savedOutputTokens: number | null = null;
+  let savedCostUsd: number | null = null;
   const rows: DiffRow[] = [];
   const parentIndex: number[] = [];
 
@@ -362,11 +372,11 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
 
     if (baseSpan !== undefined && (state === "cached" || state === "skipped")) {
       if (state === "cached") {
-        saved.durationMs += baseSpan.durationMs;
+        savedDurationMs += baseSpan.durationMs;
       }
-      saved.inputTokens += baseSpan.inputTokens ?? 0;
-      saved.outputTokens += baseSpan.outputTokens ?? 0;
-      saved.costUsd += baseSpan.costUsd ?? 0;
+      savedInputTokens = plusRecorded(savedInputTokens, baseSpan.inputTokens);
+      savedOutputTokens = plusRecorded(savedOutputTokens, baseSpan.outputTokens);
+      savedCostUsd = plusRecorded(savedCostUsd, baseSpan.costUsd);
     }
 
     const index = rows.length;
@@ -415,7 +425,15 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
         costUsd: difference(headTotals.costUsd, baseTotals.costUsd, true),
       },
     },
-    saved: relation === "replay" ? { ...saved, costUsd: roundCost(saved.costUsd) } : null,
+    saved:
+      relation === "replay"
+        ? {
+            durationMs: savedDurationMs,
+            inputTokens: savedInputTokens,
+            outputTokens: savedOutputTokens,
+            costUsd: savedCostUsd === null ? null : roundCost(savedCostUsd),
+          }
+        : null,
     firstDivergence: first === -1 ? null : (rows[first] as DiffRow).key,
   };
 

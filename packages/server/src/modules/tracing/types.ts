@@ -328,7 +328,8 @@ export interface DiffSummary {
   totals: { base: DiffNumbers; head: DiffNumbers; delta: DiffNumbers };
   /**
    * For a replay: what serving recorded steps saved, from the source's
-   * cached spans and the skipped spans under them. Null when unrelated.
+   * cached spans and the skipped spans under them; a usage field is null
+   * when none of them recorded it. Null when unrelated.
    */
   saved: DiffNumbers | null;
   /**

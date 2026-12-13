@@ -214,6 +214,15 @@ test("saved counts cached spans and the skipped spans under them, for a replay o
   assert.equal(unrelated.summary.saved, null);
 });
 
+test("saved usage that no served span recorded is null, not zero", () => {
+  // A model with no price: the recording has tokens but no cost.
+  const base = weatherBase();
+  const unpriced = { ...base, spans: base.spans.map((each) => ({ ...each, costUsd: null })) };
+  const diff = diffTraces(unpriced, weatherReplay());
+
+  assert.deepEqual(diff.summary.saved, { durationMs: 1000, inputTokens: 112, outputTokens: 20, costUsd: null });
+});
+
 test("firstDivergence is the first differing row with nothing differing below it", () => {
   const diff = diffTraces(weatherBase(), weatherReplay());
 

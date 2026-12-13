@@ -1589,7 +1589,8 @@ test("GET /v1/diff compares a replay with its source, payloads left out", async 
     ],
   );
   assert.equal(diff.summary.firstDivergence, "a000000000000003:c000000000000003");
-  assert.deepEqual(diff.summary.saved, { durationMs: 1000, inputTokens: 10, outputTokens: 0, costUsd: 0.001 });
+  // The served chat recorded input tokens and cost, but no output tokens.
+  assert.deepEqual(diff.summary.saved, { durationMs: 1000, inputTokens: 10, outputTokens: null, costUsd: 0.001 });
   const text = JSON.stringify(response.body);
   assert.equal(text.includes("do not leak"), false, "payloads are never in a diff");
   assert.equal(text.includes("Oslo"), false);
