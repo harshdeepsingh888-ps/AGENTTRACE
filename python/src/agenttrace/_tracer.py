@@ -534,6 +534,21 @@ class Tracer:
             raise
         finally:
             self.deactivate(token)
+        if inspect.iscoroutine(result):
+            # A coroutine runs when awaited: run it inside the span, which ends when it does.
+            return self._run_coroutine(span, result)
+        span.end(True, result)
+        return result
+
+    async def _run_coroutine(self, span: RecordingSpan, coroutine: Any) -> Any:
+        token = self.activate(span)
+        try:
+            result = await coroutine
+        except BaseException as error:
+            span.end(False, error=error)
+            raise
+        finally:
+            self.deactivate(token)
         span.end(True, result)
         return result
 
