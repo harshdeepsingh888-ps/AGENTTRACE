@@ -313,6 +313,9 @@ describe("openai chat.completions in a replay", () => {
     );
     const chunks = value(result);
     assertServed(spans, cassette);
+    // Recorded in three pieces (name, then '{"city":' and '"Paris"}'), the
+    // tool call is served in one chunk, its arguments joined.
+    assert.equal(chunks.filter((piece) => piece.choices.some((choice) => choice.delta.tool_calls !== undefined)).length, 1);
     const toolCall = chunks.flatMap((piece) => piece.choices.flatMap((choice) => choice.delta.tool_calls ?? []))[0];
     assert.deepEqual(toolCall, {
       index: 0,

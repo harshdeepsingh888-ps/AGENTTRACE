@@ -201,6 +201,26 @@ differing row below it: the deepest place the runs first went apart.
 - **Inputs are compared only when they can be.** With `captureContent: false`,
   or a recorded input larger than 8 times `maxPayloadBytes`, calls are
   matched by kind and name alone, and `result.inputsVerified` is false.
+- **A served stream arrives in fewer, larger pieces.** It is rebuilt from
+  the recorded response, not from the chunks the provider sent, so each
+  piece of text or JSON comes in one event:
+  - Anthropic: each content block's text, thinking or tool-input JSON is a
+    single `content_block_delta` (a thinking block also gets its
+    `signature_delta`).
+  - OpenAI Chat Completions: per choice, one chunk carries the role and the
+    whole content, and one more carries every tool call whole, with its
+    `id`, `name` and full `arguments` string; then the finish reason, and
+    a usage chunk if the request asked for one. Arguments the model streamed
+    in many pieces arrive as one string, the pieces joined.
+  - OpenAI Responses: each text part, and each function call's arguments, is
+    a single `.delta` event, followed by its `.done` event.
+
+  Code that counts delta events or chunks, or shows progress per chunk, sees
+  fewer than in the recording. What they add up to is the same: the joined
+  text, the joined `partial_json` (byte for byte; see
+  [provider fidelity](#json-return-values-and-provider-fidelity)), the
+  joined `arguments` string, and what `finalMessage()`,
+  `finalChatCompletion()` and `finalResponse()` return.
 - **Recordings stored before migration 006** keep objects' keys in the order
   PostgreSQL's JSONB put them in (shorter keys first). See below.
 
