@@ -54,6 +54,11 @@ export function isTraceId(value: string): boolean {
   return TRACE_ID_PATTERN.test(value);
 }
 
+/** Well-formed span id: 16 lowercase hex characters. */
+export function isSpanId(value: string): boolean {
+  return SPAN_ID_PATTERN.test(value);
+}
+
 function hasOwn(record: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(record, key);
 }

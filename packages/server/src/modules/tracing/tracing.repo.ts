@@ -8,32 +8,46 @@ import type {
   SpanError,
   SpanId,
   SpanKind,
+  SpanOutline,
   SpanStatus,
   StoredSpan,
-  TraceCursor,
   TraceId,
+  TraceListQuery,
   TraceSummary,
 } from "./types";
-
-export interface ListTracesQuery {
-  /** Rows to return at most. */
-  limit: number;
-  /** Return only traces after this position in newest-first order. */
-  after: TraceCursor | null;
-}
 
 export interface StoredTrace {
   trace: TraceSummary;
   spans: StoredSpan[];
 }
 
+export interface StoredTraceOutline {
+  trace: TraceSummary;
+  spans: SpanOutline[];
+}
+
 /** Every method is scoped to one project: no query can read another's rows. */
 export interface TracingRepository {
   ingestSpans(projectId: ProjectId, spans: readonly IngestSpan[]): Promise<IngestResult>;
-  /** Newest first: started_at DESC, then trace_id DESC. */
-  listTraces(projectId: ProjectId, query: ListTracesQuery): Promise<TraceSummary[]>;
+  /**
+   * Newest first: started_at DESC, then trace_id DESC. `query.limit` rows
+   * at most, after `query.after`, matching `query.filter`.
+   */
+  listTraces(projectId: ProjectId, query: TraceListQuery): Promise<TraceSummary[]>;
   /** The trace and all its spans, or null if this project has no such trace. */
   getTrace(projectId: ProjectId, traceId: TraceId): Promise<StoredTrace | null>;
+  /** Like getTrace, but the spans come without input, output and attributes. */
+  getTraceOutline(projectId: ProjectId, traceId: TraceId): Promise<StoredTraceOutline | null>;
+  /** One span with every field, or null if this project has no such span in that trace. */
+  getSpan(projectId: ProjectId, traceId: TraceId, spanId: SpanId): Promise<StoredSpan | null>;
+}
+
+/**
+ * Escapes LIKE's wildcards (`%`, `_`) and its escape character (`\`)
+ * so user text matches literally. Used with `ESCAPE '\'`.
+ */
+export function escapeLikePattern(text: string): string {
+  return text.replace(/[\\%_]/g, (character) => `\\${character}`);
 }
 
 /**
@@ -186,18 +200,46 @@ const TRACE_COLUMNS = `
  * Keyset pagination: the row comparison matches the index order
  * (project_id, started_at DESC, trace_id DESC), so each page is an index
  * range scan however deep it is, unlike OFFSET.
+ *
+ * The SQL is put together from fixed fragments only; every value, the
+ * user's search text included, is a bind parameter. Filters are checked
+ * while walking that index, which stops once a page is full: cheap when
+ * matches are common, a longer scan when they are rare.
  */
-const LIST_TRACES_SQL = `
-  SELECT ${TRACE_COLUMNS} FROM traces
-  WHERE project_id = $1::uuid
-  ORDER BY started_at DESC, trace_id DESC
-  LIMIT $2`;
+export function buildListTracesQuery(
+  projectId: ProjectId,
+  { limit, after, filter }: TraceListQuery,
+): { text: string; values: unknown[] } {
+  const values: unknown[] = [projectId, limit];
+  const conditions = ["project_id = $1::uuid"];
+  const parameter = (value: unknown): string => {
+    values.push(value);
+    return `$${values.length}`;
+  };
 
-const LIST_TRACES_AFTER_SQL = `
+  if (after !== null) {
+    const startTime = parameter(after.startTime);
+    const traceId = parameter(after.traceId);
+    conditions.push(`(started_at, trace_id) < (${startTime}::timestamptz, ${traceId}::text)`);
+  }
+  if (filter.status !== null) {
+    conditions.push(`status = ${parameter(filter.status)}`);
+  }
+  if (filter.nameContains !== null) {
+    conditions.push(
+      `name ILIKE '%' || ${parameter(escapeLikePattern(filter.nameContains))} || '%' ESCAPE '\\'`,
+    );
+  }
+
+  return {
+    text: `
   SELECT ${TRACE_COLUMNS} FROM traces
-  WHERE project_id = $1::uuid AND (started_at, trace_id) < ($3::timestamptz, $4::text)
+  WHERE ${conditions.join(" AND ")}
   ORDER BY started_at DESC, trace_id DESC
-  LIMIT $2`;
+  LIMIT $2`,
+    values,
+  };
+}
 
 const GET_TRACE_SQL = `
   SELECT ${TRACE_COLUMNS} FROM traces
@@ -218,6 +260,31 @@ const GET_SPANS_SQL = `
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2
   ORDER BY started_at, sequence NULLS LAST, span_id`;
+
+/**
+ * GET_SPANS_SQL without the payload columns. payload_bytes is the size of
+ * what was left out as JSONB's text form, which spaces things slightly
+ * differently from the JSON a client receives, hence "approximate".
+ */
+const GET_SPAN_OUTLINES_SQL = `
+  SELECT trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
+         input IS NOT NULL AS has_input, output IS NOT NULL AS has_output,
+         COALESCE(octet_length(input::text), 0)::bigint
+           + COALESCE(octet_length(output::text), 0)::bigint
+           + octet_length(attributes::text)::bigint AS payload_bytes,
+         error, model, provider, input_tokens, output_tokens, cost_usd
+  FROM spans
+  WHERE project_id = $1::uuid AND trace_id = $2
+  ORDER BY started_at, sequence NULLS LAST, span_id`;
+
+/** A primary-key lookup. */
+const GET_SPAN_SQL = `
+  SELECT trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
+         input IS NOT NULL AS has_input, input,
+         output IS NOT NULL AS has_output, output,
+         error, model, provider, input_tokens, output_tokens, cost_usd, attributes
+  FROM spans
+  WHERE project_id = $1::uuid AND trace_id = $2 AND span_id = $3`;
 
 /** As node-postgres returns it: BIGINT and NUMERIC arrive as strings. */
 interface TraceRow {
@@ -257,6 +324,10 @@ interface SpanRow {
   cost_usd: string | null;
   attributes: JsonObject;
 }
+
+type SpanOutlineRow = Omit<SpanRow, "input" | "output" | "attributes"> & {
+  payload_bytes: string;
+};
 
 /**
  * BIGINT and NUMERIC as numbers. Token sums stay far below 2^53, and cost
@@ -316,6 +387,29 @@ function toStoredSpan(row: SpanRow): StoredSpan {
   return span;
 }
 
+function toSpanOutline(row: SpanOutlineRow): SpanOutline {
+  return {
+    traceId: row.trace_id,
+    spanId: row.span_id,
+    parentSpanId: row.parent_span_id,
+    name: row.name,
+    kind: row.kind,
+    status: row.status,
+    startTime: row.started_at.toISOString(),
+    endTime: row.ended_at.toISOString(),
+    sequence: row.sequence,
+    error: row.error,
+    model: row.model,
+    provider: row.provider,
+    inputTokens: row.input_tokens,
+    outputTokens: row.output_tokens,
+    costUsd: toNumberOrNull(row.cost_usd),
+    hasInput: row.has_input,
+    hasOutput: row.has_output,
+    payloadBytes: Number(row.payload_bytes),
+  };
+}
+
 function toError(value: unknown): Error {
   return value instanceof Error ? value : new Error(String(value));
 }
@@ -369,53 +463,65 @@ export function createTracingRepository(pool: Pool): TracingRepository {
       }
     },
 
-    async listTraces(projectId, { limit, after }) {
-      const result =
-        after === null
-          ? await pool.query<TraceRow>(LIST_TRACES_SQL, [projectId, limit])
-          : await pool.query<TraceRow>(LIST_TRACES_AFTER_SQL, [
-              projectId,
-              limit,
-              after.startTime,
-              after.traceId,
-            ]);
-
+    async listTraces(projectId, query) {
+      const { text, values } = buildListTracesQuery(projectId, query);
+      const result = await pool.query<TraceRow>(text, values);
       return result.rows.map(toTraceSummary);
     },
 
-    /**
-     * Reads the summary and the spans in one REPEATABLE READ snapshot, so
-     * an ingest landing in between cannot make them disagree (say, a
-     * spanCount of 3 next to 4 spans).
-     */
-    async getTrace(projectId, traceId) {
-      const client = await pool.connect();
-      let brokenConnection: Error | undefined;
+    getTrace(projectId, traceId) {
+      return readTrace(pool, projectId, traceId, GET_SPANS_SQL, toStoredSpan);
+    },
 
-      try {
-        await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-        const traceResult = await client.query<TraceRow>(GET_TRACE_SQL, [projectId, traceId]);
-        const traceRow = traceResult.rows[0];
-        const spanResult =
-          traceRow === undefined
-            ? undefined
-            : await client.query<SpanRow>(GET_SPANS_SQL, [projectId, traceId]);
-        await client.query("COMMIT");
+    getTraceOutline(projectId, traceId) {
+      return readTrace(pool, projectId, traceId, GET_SPAN_OUTLINES_SQL, toSpanOutline);
+    },
 
-        if (traceRow === undefined || spanResult === undefined) {
-          return null;
-        }
-        return { trace: toTraceSummary(traceRow), spans: spanResult.rows.map(toStoredSpan) };
-      } catch (error) {
-        try {
-          await client.query("ROLLBACK");
-        } catch (rollbackError) {
-          brokenConnection = toError(rollbackError);
-        }
-        throw error;
-      } finally {
-        client.release(brokenConnection);
-      }
+    async getSpan(projectId, traceId, spanId) {
+      const result = await pool.query<SpanRow>(GET_SPAN_SQL, [projectId, traceId, spanId]);
+      const row = result.rows[0];
+      return row === undefined ? null : toStoredSpan(row);
     },
   };
+}
+
+/**
+ * Reads a trace's summary and its spans in one REPEATABLE READ snapshot, so
+ * an ingest landing in between cannot make them disagree (say, a
+ * spanCount of 3 next to 4 spans).
+ */
+async function readTrace<Row extends object, Span>(
+  pool: Pool,
+  projectId: ProjectId,
+  traceId: TraceId,
+  spansSql: string,
+  toSpan: (row: Row) => Span,
+): Promise<{ trace: TraceSummary; spans: Span[] } | null> {
+  const client = await pool.connect();
+  let brokenConnection: Error | undefined;
+
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const traceResult = await client.query<TraceRow>(GET_TRACE_SQL, [projectId, traceId]);
+    const traceRow = traceResult.rows[0];
+    const spanResult =
+      traceRow === undefined ? undefined : await client.query<Row>(spansSql, [projectId, traceId]);
+    await client.query("COMMIT");
+
+    if (traceRow === undefined || spanResult === undefined) {
+      return null;
+    }
+    return { trace: toTraceSummary(traceRow), spans: spanResult.rows.map(toSpan) };
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      // The connection is in an unknown state; release(error) below
+      // destroys it instead of returning it to the pool.
+      brokenConnection = toError(rollbackError);
+    }
+    throw error;
+  } finally {
+    client.release(brokenConnection);
+  }
 }

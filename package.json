@@ -6,19 +6,22 @@
   "workspaces": [
     "packages/sdk",
     "packages/server",
-    "examples/basic-agent"
+    "examples/basic-agent",
+    "packages/web"
   ],
   "scripts": {
     "dev": "npm run dev -w @agenttrace/server",
+    "dev:web": "npm run dev -w @agenttrace/web",
     "start": "npm run start -w @agenttrace/server",
     "db:migrate": "npm run db:migrate -w @agenttrace/server",
     "keys:create": "npm run keys:create -w @agenttrace/server --",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
+    "test:e2e": "npm run test:e2e -w @agenttrace/web",
     "example": "npm run start -w @agenttrace/example-basic-agent"
   },
   "engines": {
-    "node": ">=20"
+    "node": "^20.19.0 || >=22.12.0"
   }
 }

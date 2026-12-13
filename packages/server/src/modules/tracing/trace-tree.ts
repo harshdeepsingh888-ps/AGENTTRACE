@@ -1,10 +1,22 @@
-import type { SpanId, SpanNode, StoredSpan } from "./types";
+import type { SpanId, StoredSpan } from "./types";
 
-export interface SpanTree {
+/** The fields that place a span in the tree and order it among its siblings. */
+export type TreeSpan = Pick<
+  StoredSpan,
+  "spanId" | "parentSpanId" | "startTime" | "endTime" | "sequence"
+>;
+
+/** A span of type S with its duration and its children. */
+export type TreeNode<S extends TreeSpan> = S & {
+  durationMs: number;
+  children: Array<TreeNode<S>>;
+};
+
+export interface SpanTree<S extends TreeSpan> {
   /** Spans without a parent, each with its subtree. */
-  roots: SpanNode[];
+  roots: Array<TreeNode<S>>;
   /** Spans whose parent is not in the trace (yet), each with its subtree. */
-  orphans: SpanNode[];
+  orphans: Array<TreeNode<S>>;
 }
 
 /**
@@ -13,7 +25,10 @@ export interface SpanTree {
  * per client, and spans from a client that sends none still need an order.
  * Matches GET_SPANS_SQL in tracing.repo.ts.
  */
-export function compareSpans(a: StoredSpan, b: StoredSpan): number {
+export function compareSpans(
+  a: Pick<TreeSpan, "startTime" | "sequence" | "spanId">,
+  b: Pick<TreeSpan, "startTime" | "sequence" | "spanId">,
+): number {
   // Both are normalized UTC ISO strings, so text order is time order.
   if (a.startTime !== b.startTime) {
     return a.startTime < b.startTime ? -1 : 1;
@@ -30,7 +45,7 @@ export function compareSpans(a: StoredSpan, b: StoredSpan): number {
   return a.spanId < b.spanId ? -1 : a.spanId > b.spanId ? 1 : 0;
 }
 
-function toNode(span: StoredSpan): SpanNode {
+function toNode<S extends TreeSpan>(span: S): TreeNode<S> {
   return {
     ...span,
     durationMs: Date.parse(span.endTime) - Date.parse(span.startTime),
@@ -49,13 +64,13 @@ function toNode(span: StoredSpan): SpanNode {
  * earliest span, which is then reported as an orphan, so the result is
  * always a finite tree that serializes to JSON.
  */
-export function buildSpanTree(spans: readonly StoredSpan[]): SpanTree {
+export function buildSpanTree<S extends TreeSpan>(spans: readonly S[]): SpanTree<S> {
   const nodes = [...spans].sort(compareSpans).map(toNode);
-  const nodeById = new Map<SpanId, SpanNode>(nodes.map((node) => [node.spanId, node]));
-  const childrenById = new Map<SpanId, SpanNode[]>();
+  const nodeById = new Map<SpanId, TreeNode<S>>(nodes.map((node) => [node.spanId, node]));
+  const childrenById = new Map<SpanId, TreeNode<S>[]>();
 
-  const roots: SpanNode[] = [];
-  const orphanCandidates: SpanNode[] = [];
+  const roots: TreeNode<S>[] = [];
+  const orphanCandidates: TreeNode<S>[] = [];
 
   for (const node of nodes) {
     if (node.parentSpanId === null) {
@@ -75,7 +90,7 @@ export function buildSpanTree(spans: readonly StoredSpan[]): SpanTree {
   // Attach children by walking down from each top-level node, so a span
   // reachable only through a cycle is never attached.
   const attached = new Set<SpanId>();
-  function attachSubtree(top: SpanNode): void {
+  function attachSubtree(top: TreeNode<S>): void {
     attached.add(top.spanId);
     const pending = [top];
     for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
@@ -98,7 +113,7 @@ export function buildSpanTree(spans: readonly StoredSpan[]): SpanTree {
   // its subtree also attaches everything hanging below the cycle, so each
   // span is walked a bounded number of times.
   const orphans = [...orphanCandidates];
-  const parentOf = (node: SpanNode): SpanNode => {
+  const parentOf = (node: TreeNode<S>): TreeNode<S> => {
     const parent = node.parentSpanId === null ? undefined : nodeById.get(node.parentSpanId);
     if (parent === undefined) {
       throw new Error(`Span ${node.spanId} was expected to have a parent in the trace`);

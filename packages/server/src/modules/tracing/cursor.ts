@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
+
 import { isRecord } from "../../shared/validation";
 import { isTraceId } from "./span-validation";
-import type { TraceCursor } from "./types";
+import { NO_TRACE_FILTER, type TraceCursor, type TraceFilter } from "./types";
 
 /**
  * Opaque cursors for GET /v1/traces: base64url of a small versioned JSON
@@ -8,19 +10,49 @@ import type { TraceCursor } from "./types";
  * change; versioned so an old cursor fails cleanly instead of being misread.
  * A cursor is a position, not a secret or a permission: every query is
  * still scoped to the API key's project.
+ *
+ * A cursor also carries a short hash of the filter (status and q) of the
+ * list it came from. A position from one filtered list means nothing in
+ * another, so the controller rejects a cursor used with a different filter
+ * instead of silently returning a page with gaps. The hash keeps the
+ * cursor short however long q is; it is a consistency check, not a
+ * security measure.
  */
 
-const CURSOR_VERSION = 1;
+const CURSOR_VERSION = 2;
+/** Version 1 had no filter hash; it was only ever issued for the unfiltered list. */
+const LEGACY_CURSOR_VERSION = 1;
 
 // Exactly what Date#toISOString produces for years 0000-9999. Stored
 // timestamps have millisecond precision, so this round-trips exactly.
 const ISO_MS_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 /** Generous bound on a cursor's length, so junk input is not decoded. */
 const MAX_CURSOR_LENGTH = 256;
+/** 16 base64url characters: 96 bits of the SHA-256. */
+const FILTER_KEY_PATTERN = /^[A-Za-z0-9_-]{16}$/;
 
-export function encodeCursor(cursor: TraceCursor): string {
+export interface DecodedCursor {
+  position: TraceCursor;
+  /** traceFilterKey() of the filter the cursor was issued for. */
+  filterKey: string;
+}
+
+/** A short, stable fingerprint of a filter, compared by the controller. */
+export function traceFilterKey(filter: TraceFilter): string {
+  return createHash("sha256")
+    .update(JSON.stringify([filter.status, filter.nameContains]), "utf8")
+    .digest("base64url")
+    .slice(0, 16);
+}
+
+export function encodeCursor(position: TraceCursor, filter: TraceFilter = NO_TRACE_FILTER): string {
   return Buffer.from(
-    JSON.stringify({ v: CURSOR_VERSION, t: cursor.startTime, id: cursor.traceId }),
+    JSON.stringify({
+      v: CURSOR_VERSION,
+      t: position.startTime,
+      id: position.traceId,
+      f: traceFilterKey(filter),
+    }),
     "utf8",
   ).toString("base64url");
 }
@@ -36,8 +68,11 @@ function isCanonicalIsoTimestamp(value: string): boolean {
   return Number.isFinite(epochMs) && new Date(epochMs).toISOString() === value;
 }
 
-/** The cursor's position, or null if it is malformed, tampered with or from another version. */
-export function decodeCursor(value: string): TraceCursor | null {
+/**
+ * The cursor's position and filter key, or null if it is malformed,
+ * tampered with or from an unknown version.
+ */
+export function decodeCursor(value: string): DecodedCursor | null {
   if (value.length === 0 || value.length > MAX_CURSOR_LENGTH || !/^[A-Za-z0-9_-]+$/.test(value)) {
     return null;
   }
@@ -56,7 +91,20 @@ export function decodeCursor(value: string): TraceCursor | null {
     return null;
   }
 
-  if (!isRecord(decoded) || decoded.v !== CURSOR_VERSION) {
+  if (!isRecord(decoded)) {
+    return null;
+  }
+
+  let filterKey: string;
+  if (decoded.v === CURSOR_VERSION) {
+    if (typeof decoded.f !== "string" || !FILTER_KEY_PATTERN.test(decoded.f)) {
+      return null;
+    }
+    filterKey = decoded.f;
+  } else if (decoded.v === LEGACY_CURSOR_VERSION) {
+    // Keeps clients that were paging when the server was upgraded working.
+    filterKey = traceFilterKey(NO_TRACE_FILTER);
+  } else {
     return null;
   }
 
@@ -70,5 +118,5 @@ export function decodeCursor(value: string): TraceCursor | null {
     return null;
   }
 
-  return { startTime, traceId };
+  return { position: { startTime, traceId }, filterKey };
 }

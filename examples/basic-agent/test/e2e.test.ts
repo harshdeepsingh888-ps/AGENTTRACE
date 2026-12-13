@@ -15,7 +15,9 @@ import { createApiKeysRepository } from "../../../packages/server/src/modules/au
 import { findProjectIdByApiKey } from "../../../packages/server/src/modules/auth/api-keys.service";
 import { createTracingRepository } from "../../../packages/server/src/modules/tracing/tracing.repo";
 import {
+  getSpan,
   getTraceDetail,
+  getTraceOutline,
   ingestSpans,
   listTraces,
 } from "../../../packages/server/src/modules/tracing/tracing.service";
@@ -57,8 +59,10 @@ describe("the example agent, end to end", { skip: TEST_DATABASE_URL === undefine
       v1: {
         findProjectIdByApiKey: (key) => findProjectIdByApiKey(key, apiKeys),
         ingestSpans: (projectId, spans) => ingestSpans(projectId, spans, tracing),
-        listTraces: (projectId, limit, cursor) => listTraces(projectId, limit, cursor, tracing),
+        listTraces: (projectId, query) => listTraces(projectId, query, tracing),
         getTraceDetail: (projectId, traceId) => getTraceDetail(projectId, traceId, tracing),
+        getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId, tracing),
+        getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, tracing),
         ingestMaxBodyBytes: DEFAULT_INGEST_MAX_BODY_BYTES,
       },
     });

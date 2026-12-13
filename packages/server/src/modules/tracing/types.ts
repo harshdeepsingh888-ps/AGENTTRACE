@@ -74,6 +74,34 @@ export interface SpanNode extends StoredSpan {
   children: SpanNode[];
 }
 
+/**
+ * A span without its payloads, for GET /v1/traces/:traceId?payloads=false:
+ * enough to draw the tree and the timeline and to mark failures, without
+ * the prompts and responses that can make a full trace tens of megabytes.
+ */
+export interface SpanOutline extends Omit<StoredSpan, "input" | "output" | "attributes"> {
+  /** Whether `input` was recorded (possibly as null). */
+  hasInput: boolean;
+  /** Whether `output` was recorded (possibly as null). */
+  hasOutput: boolean;
+  /**
+   * Approximate size in bytes of what was left out (input, output and
+   * attributes) as JSON text. A hint for clients, not an exact length.
+   */
+  payloadBytes: number;
+}
+
+/** A SpanOutline in a trace tree, ordered like SpanNode. */
+export interface SpanOutlineNode extends SpanOutline {
+  durationMs: number;
+  children: SpanOutlineNode[];
+}
+
+/** One span with every stored field, for GET /v1/traces/:traceId/spans/:spanId. */
+export interface SpanDetail extends StoredSpan {
+  durationMs: number;
+}
+
 /** One row of the trace list, recomputed from the trace's spans on ingest. */
 export interface TraceSummary {
   traceId: TraceId;
@@ -106,6 +134,25 @@ export interface TraceCursor {
   traceId: TraceId;
 }
 
+/** Which traces GET /v1/traces lists. Null fields do not filter. */
+export interface TraceFilter {
+  /** Only traces with this status. */
+  status: SpanStatus | null;
+  /** Only traces whose name contains this text, ignoring case. Never empty. */
+  nameContains: string | null;
+}
+
+export const NO_TRACE_FILTER: TraceFilter = Object.freeze({ status: null, nameContains: null });
+
+/** One page request of the trace list. */
+export interface TraceListQuery {
+  /** Traces to return at most. */
+  limit: number;
+  /** Return only traces after this position in newest-first order. */
+  after: TraceCursor | null;
+  filter: TraceFilter;
+}
+
 export interface TracePage {
   traces: TraceSummary[];
   /** Pass back as ?cursor= for the next page; null on the last page. */
@@ -120,9 +167,23 @@ export interface TraceDetail {
   orphans: SpanNode[];
 }
 
+/** GET /v1/traces/:traceId?payloads=false: the tree without payloads. */
+export interface TraceOutline {
+  trace: TraceSummary;
+  spans: SpanOutlineNode[];
+  orphans: SpanOutlineNode[];
+}
+
 export class TraceNotFoundError extends NotFoundError {
   constructor(traceId: string) {
     super(`Trace not found: ${traceId}`);
     this.name = "TraceNotFoundError";
+  }
+}
+
+export class SpanNotFoundError extends NotFoundError {
+  constructor(spanId: string) {
+    super(`Span not found: ${spanId}`);
+    this.name = "SpanNotFoundError";
   }
 }

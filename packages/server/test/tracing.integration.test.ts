@@ -8,15 +8,28 @@ import { runMigrations } from "../src/config/migrate";
 import { generateApiKey } from "../src/modules/auth/api-keys";
 import { createApiKeysRepository, type ApiKeysRepository } from "../src/modules/auth/api-keys.repo";
 import { validateSpanBatch } from "../src/modules/tracing/span-validation";
-import { decodeCursor } from "../src/modules/tracing/cursor";
+import { decodeCursor, traceFilterKey } from "../src/modules/tracing/cursor";
 import {
+  buildListTracesQuery,
   createTracingRepository,
   lockTraces,
   TRACE_LOCK_NAMESPACE,
   type TracingRepository,
 } from "../src/modules/tracing/tracing.repo";
-import { getTraceDetail, listTraces } from "../src/modules/tracing/tracing.service";
-import type { IngestSpan, ProjectId, TraceId } from "../src/modules/tracing/types";
+import {
+  getSpan,
+  getTraceDetail,
+  getTraceOutline,
+  listTraces,
+} from "../src/modules/tracing/tracing.service";
+import {
+  NO_TRACE_FILTER,
+  type IngestSpan,
+  type ProjectId,
+  type TraceCursor,
+  type TraceId,
+  type TracePage,
+} from "../src/modules/tracing/types";
 
 /**
  * Runs against a real PostgreSQL only when TEST_DATABASE_URL is set, and
@@ -709,18 +722,220 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       .map((entry) => entry.traceId);
 
     const seen: string[] = [];
-    let cursor = null;
+    let cursor: TraceCursor | null = null;
     let pages = 0;
     do {
-      const page = await listTraces(projectId, 2, cursor, { repository: tracing });
+      const page: TracePage = await listTraces(
+        projectId,
+        { limit: 2, after: cursor, filter: NO_TRACE_FILTER },
+        { repository: tracing },
+      );
       seen.push(...page.traces.map((trace) => trace.traceId));
-      cursor = page.nextCursor === null ? null : decodeCursor(page.nextCursor);
+      cursor = page.nextCursor === null ? null : (decodeCursor(page.nextCursor)?.position ?? null);
       assert.ok(page.nextCursor === null || cursor !== null, "nextCursor must decode");
       pages += 1;
     } while (cursor !== null);
 
     assert.deepEqual(seen, expected);
     assert.equal(pages, 4);
+  });
+
+  test("listTraces filters by status and by name, ignoring case and taking wildcards literally", async () => {
+    const projectId = await newProject();
+    const at = (second: number) => `2026-05-01T00:00:${String(second).padStart(2, "0")}.000Z`;
+    const traces: Array<{ name: string; status: "ok" | "error" }> = [
+      { name: "Weather-Agent", status: "ok" },
+      { name: "weather report", status: "error" },
+      { name: "50% off", status: "ok" },
+      { name: "a_b", status: "ok" },
+      { name: "axb", status: "ok" },
+      { name: "back\\slash", status: "error" },
+      { name: "WEATHER again", status: "error" },
+    ];
+    const ids = traces.map(() => newTraceId());
+    await tracing.ingestSpans(
+      projectId,
+      validated(
+        traces.map(({ name, status }, index) => ({
+          traceId: ids[index],
+          spanId: "c000000000000001",
+          name,
+          kind: "agent",
+          status,
+          startTime: at(index + 1),
+          endTime: at(index + 1),
+          ...(status === "error" ? { error: { message: "failed" } } : {}),
+        })),
+      ),
+    );
+    // A trace whose root has not arrived has no name, so a name search skips it.
+    await tracing.ingestSpans(
+      projectId,
+      validated([
+        {
+          traceId: newTraceId(),
+          spanId: "c000000000000002",
+          parentSpanId: "c000000000000009",
+          name: "weather child",
+          kind: "tool",
+          status: "ok",
+          startTime: at(30),
+          endTime: at(30),
+        },
+      ]),
+    );
+
+    const list = async (status: "ok" | "error" | null, nameContains: string | null) => {
+      const page = await listTraces(
+        projectId,
+        { limit: 50, after: null, filter: { status, nameContains } },
+        { repository: tracing },
+      );
+      return page.traces.map((trace) => trace.name);
+    };
+
+    assert.deepEqual(await list(null, "weather"), ["WEATHER again", "weather report", "Weather-Agent"]);
+    assert.deepEqual(await list("error", "WeAtHeR"), ["WEATHER again", "weather report"]);
+    // The nameless trace is ok and newest, so a status filter alone lists it.
+    assert.deepEqual(await list("ok", null), [null, "axb", "a_b", "50% off", "Weather-Agent"]);
+    assert.deepEqual(await list(null, "%"), ["50% off"]);
+    assert.deepEqual(await list(null, "a_b"), ["a_b"]);
+    assert.deepEqual(await list(null, "\\"), ["back\\slash"]);
+    assert.deepEqual(await list(null, "' OR ''='"), []);
+  });
+
+  test("listTraces pages a filtered list through its cursor without gaps or repeats", async () => {
+    const projectId = await newProject();
+    const at = (second: number) => `2026-05-02T00:00:${String(second).padStart(2, "0")}.000Z`;
+    const ids = Array.from({ length: 9 }, () => newTraceId());
+    await tracing.ingestSpans(
+      projectId,
+      validated(
+        ids.map((traceId, index) => ({
+          traceId,
+          spanId: "d000000000000001",
+          name: index % 3 === 0 ? "nightly-eval" : "chat",
+          kind: "agent",
+          status: index % 2 === 0 ? "error" : "ok",
+          startTime: at(index),
+          endTime: at(index),
+          ...(index % 2 === 0 ? { error: { message: "failed" } } : {}),
+        })),
+      ),
+    );
+    const filter = { status: "error" as const, nameContains: "EVAL" };
+    // Errors named *eval*: indexes 0 and 6, newest first.
+    const expected = [ids[6], ids[0]];
+
+    const seen: string[] = [];
+    let cursor: TraceCursor | null = null;
+    do {
+      const page: TracePage = await listTraces(
+        projectId,
+        { limit: 1, after: cursor, filter },
+        { repository: tracing },
+      );
+      seen.push(...page.traces.map((trace) => trace.traceId));
+      const decoded = page.nextCursor === null ? null : decodeCursor(page.nextCursor);
+      assert.ok(decoded === null || decoded.filterKey === traceFilterKey(filter));
+      cursor = decoded?.position ?? null;
+    } while (cursor !== null);
+
+    assert.deepEqual(seen, expected);
+  });
+
+  test("getTraceOutline leaves payloads out and reports what was there", async () => {
+    const projectId = await newProject();
+    const traceId = newTraceId();
+    const [root, llm, tool] = agentTrace(traceId);
+    const bigPrompt = "x".repeat(10_000);
+    await tracing.ingestSpans(
+      projectId,
+      validated([
+        { ...root, input: null, attributes: { "gen_ai.system": "x" } },
+        { ...llm, input: [{ role: "user", content: bigPrompt }], output: "ok" },
+        tool,
+      ]),
+    );
+
+    const outline = await getTraceOutline(projectId, traceId, { repository: tracing });
+    const detail = await getTraceDetail(projectId, traceId, { repository: tracing });
+
+    assert.ok(outline !== null && detail !== null);
+    assert.deepEqual(outline.trace, detail.trace);
+    assert.deepEqual(outline.orphans, []);
+    const [rootNode] = outline.spans;
+    assert.ok(rootNode !== undefined);
+    const [llmNode, toolNode] = rootNode.children;
+    assert.ok(llmNode !== undefined && toolNode !== undefined);
+
+    for (const node of [rootNode, llmNode, toolNode]) {
+      for (const field of ["input", "output", "attributes"]) {
+        assert.equal(Object.prototype.hasOwnProperty.call(node, field), false, field);
+      }
+    }
+    assert.deepEqual([rootNode.hasInput, rootNode.hasOutput], [true, false]);
+    assert.deepEqual([llmNode.hasInput, llmNode.hasOutput], [true, true]);
+    assert.deepEqual([toolNode.hasInput, toolNode.hasOutput], [false, false]);
+    // JSONB's text form spaces things differently, so sizes are bounds.
+    assert.ok(llmNode.payloadBytes >= bigPrompt.length, String(llmNode.payloadBytes));
+    assert.ok(llmNode.payloadBytes < bigPrompt.length + 200, String(llmNode.payloadBytes));
+    assert.ok(rootNode.payloadBytes > 0 && rootNode.payloadBytes < 100, String(rootNode.payloadBytes));
+    assert.deepEqual(toolNode.error, { type: "HTTPError", message: "503" });
+    assert.equal(llmNode.inputTokens, 1200);
+    assert.equal(llmNode.costUsd, 0.0123);
+    assert.equal(toolNode.durationMs, 4500);
+    assert.equal(await getTraceOutline(await newProject(), traceId, { repository: tracing }), null);
+  });
+
+  test("getSpan reads one span by id, only within its trace and project", async () => {
+    const projectId = await newProject();
+    const other = await newProject();
+    const traceId = newTraceId();
+    const [root, llm] = agentTrace(traceId);
+    await tracing.ingestSpans(
+      projectId,
+      validated([root, { ...llm, input: { messages: [] }, output: null, attributes: { a: 1 } }]),
+    );
+
+    const span = await getSpan(projectId, traceId, "a000000000000002", { repository: tracing });
+
+    assert.ok(span !== null);
+    assert.deepEqual(span.input, { messages: [] });
+    assert.equal(Object.prototype.hasOwnProperty.call(span, "output"), true);
+    assert.equal(span.output, null);
+    assert.deepEqual(span.attributes, { a: 1 });
+    assert.equal(span.parentSpanId, "a000000000000001");
+    assert.equal(span.durationMs, 1750);
+    assert.equal(await getSpan(other, traceId, "a000000000000002", { repository: tracing }), null);
+    assert.equal(
+      await getSpan(projectId, newTraceId(), "a000000000000002", { repository: tracing }),
+      null,
+    );
+    assert.equal(await getSpan(projectId, traceId, "a000000000000009", { repository: tracing }), null);
+  });
+
+  test("a filtered list query still walks the index in order, with no sort step", async () => {
+    const projectId = await newProject();
+    const client = await pool.connect();
+
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL enable_seqscan = off");
+      const { text, values } = buildListTracesQuery(projectId, {
+        limit: 21,
+        after: { startTime: "2026-01-01T00:00:00.000Z", traceId: "f".repeat(32) },
+        filter: { status: "error", nameContains: "weather" },
+      });
+      const plan = await client.query<{ "QUERY PLAN": string }>(`EXPLAIN ${text}`, values);
+      const planText = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
+
+      assert.match(planText, /Index (Only )?Scan using traces_project_started_idx/);
+      assert.doesNotMatch(planText, /Sort/);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
   });
 
   test("the keyset list query is served in index order, with no sort step", async () => {

@@ -10,7 +10,13 @@ import { findProjectIdByApiKey } from "../src/modules/auth/api-keys.service";
 import type { RunsRouterDeps } from "../src/modules/runs/runs.routes";
 import { createDefaultNodeTypeRegistry } from "../src/modules/nodes/builtins";
 import { encodeCursor } from "../src/modules/tracing/cursor";
-import { getTraceDetail, ingestSpans, listTraces } from "../src/modules/tracing/tracing.service";
+import {
+  getSpan,
+  getTraceDetail,
+  getTraceOutline,
+  ingestSpans,
+  listTraces,
+} from "../src/modules/tracing/tracing.service";
 import {
   createInMemoryTracingRepository,
   type InMemoryTracingRepository,
@@ -73,8 +79,10 @@ async function startApi(t: TestContext, overrides: Partial<V1Deps> = {}): Promis
         },
       }),
     ingestSpans: (projectId, spans) => ingestSpans(projectId, spans, { repository }),
-    listTraces: (projectId, limit, after) => listTraces(projectId, limit, after, { repository }),
+    listTraces: (projectId, query) => listTraces(projectId, query, { repository }),
     getTraceDetail: (projectId, traceId) => getTraceDetail(projectId, traceId, { repository }),
+    getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId, { repository }),
+    getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, { repository }),
     ingestMaxBodyBytes: DEFAULT_INGEST_MAX_BODY_BYTES,
     ...overrides,
   };
@@ -884,4 +892,349 @@ test("an empty cursor means the first page", async (t) => {
     (response.body as TracePageBody).traces.map((trace) => trace.traceId),
     [T1],
   );
+});
+
+// ---------------------------------------------------------------------
+// GET /v1/traces/:traceId?payloads=false
+// ---------------------------------------------------------------------
+
+const PAYLOAD_FIELDS = ["input", "output", "attributes"];
+
+function walk(nodes: SpanNodeBody[]): SpanNodeBody[] {
+  return nodes.flatMap((node) => [node, ...walk(node.children)]);
+}
+
+test("payloads=false returns the same tree without input, output and attributes", async (t) => {
+  const api = await startApi(t);
+  await api.postSpans({
+    spans: [
+      ...THREE_SPANS,
+      // A recorded null still counts as recorded.
+      span({
+        spanId: "00f067aa0ba902c0",
+        parentSpanId: "00f067aa0ba902b7",
+        name: "nulls",
+        kind: "function",
+        startTime: "2026-01-01T00:00:02.500Z",
+        endTime: "2026-01-01T00:00:02.600Z",
+        input: null,
+        attributes: { "gen_ai.request.temperature": 0.2 },
+      }),
+    ],
+  });
+
+  const full = (await api.send(`/v1/traces/${TRACE_ID}`)).body as TraceDetailBody;
+  const explicit = (await api.send(`/v1/traces/${TRACE_ID}?payloads=true`)).body;
+  const response = await api.send(`/v1/traces/${TRACE_ID}?payloads=false`);
+
+  assert.deepEqual(explicit, full);
+  assert.equal(response.status, 200);
+  const outline = response.body as TraceDetailBody;
+  assert.deepEqual(outline.trace, full.trace);
+  assert.deepEqual(shape(outline.spans), shape(full.spans));
+  assert.deepEqual(outline.orphans, []);
+
+  const fullById = new Map(walk(full.spans).map((node) => [node.spanId, node]));
+  for (const node of walk(outline.spans)) {
+    const original = fullById.get(node.spanId);
+    assert.ok(original !== undefined);
+    for (const field of PAYLOAD_FIELDS) {
+      assert.equal(field in node, false, `${node.spanId} must not have ${field}`);
+    }
+    // Every other field is unchanged.
+    const { input, output, attributes, children, ...rest } = original;
+    const { hasInput, hasOutput, payloadBytes, children: outlineChildren, ...outlineRest } = node;
+    assert.deepEqual(outlineRest, rest);
+    assert.equal(hasInput, "input" in original);
+    assert.equal(hasOutput, "output" in original);
+    assert.equal(
+      payloadBytes,
+      ("input" in original ? JSON.stringify(input).length : 0) +
+        ("output" in original ? JSON.stringify(output).length : 0) +
+        JSON.stringify(attributes).length,
+    );
+    assert.equal(outlineChildren.length, children.length);
+  }
+
+  const byName = new Map(walk(outline.spans).map((node) => [node.name, node]));
+  assert.deepEqual(
+    [byName.get("agent")?.hasInput, byName.get("agent")?.hasOutput],
+    [true, true],
+  );
+  assert.deepEqual(
+    [byName.get("nulls")?.hasInput, byName.get("nulls")?.hasOutput],
+    [true, false],
+  );
+  assert.deepEqual(byName.get("get_weather")?.error, {
+    type: "TimeoutError",
+    message: "weather API timed out",
+  });
+});
+
+test("payloads must be true or false, given once", async (t) => {
+  const api = await startApi(t);
+  await api.postSpans({ spans: THREE_SPANS });
+
+  for (const query of ["payloads=", "payloads=no", "payloads=FALSE", "payloads=0", "payloads=false&payloads=false"]) {
+    const response = await api.send(`/v1/traces/${TRACE_ID}?${query}`);
+    assert.equal(response.status, 400, query);
+    assert.deepEqual(response.body, {
+      error: { code: "VALIDATION_ERROR", message: 'payloads must be "true" or "false"' },
+    });
+  }
+});
+
+test("payloads=false keeps the 404s: malformed, missing and another project's trace", async (t) => {
+  const api = await startApi(t);
+  await api.postSpans({ spans: THREE_SPANS }, KEY_B.key);
+
+  for (const traceId of [TRACE_ID, TRACE_ID.toUpperCase(), "nope"]) {
+    const response = await api.send(`/v1/traces/${traceId}?payloads=false`);
+    assert.equal(response.status, 404, traceId);
+    assert.equal(errorCode(response), "NOT_FOUND");
+  }
+});
+
+// ---------------------------------------------------------------------
+// GET /v1/traces/:traceId/spans/:spanId
+// ---------------------------------------------------------------------
+
+test("GET /v1/traces/:traceId/spans/:spanId returns one span with every field", async (t) => {
+  const api = await startApi(t);
+  await api.postSpans({
+    spans: [
+      span({
+        input: { question: "weather in Oslo?" },
+        output: "Sunny",
+        attributes: { "agenttrace.truncated_fields": ["input"] },
+      }),
+      THREE_SPANS[2],
+    ],
+  });
+
+  const root = await api.send(`/v1/traces/${TRACE_ID}/spans/00f067aa0ba902b7`);
+  const failed = await api.send(`/v1/traces/${TRACE_ID}/spans/00f067aa0ba902b9`);
+
+  assert.equal(root.status, 200);
+  assert.deepEqual(root.body, {
+    span: {
+      traceId: TRACE_ID,
+      spanId: "00f067aa0ba902b7",
+      parentSpanId: null,
+      name: "agent",
+      kind: "agent",
+      status: "ok",
+      startTime: "2026-01-01T00:00:00.000Z",
+      endTime: "2026-01-01T00:00:03.000Z",
+      sequence: null,
+      error: null,
+      model: null,
+      provider: null,
+      inputTokens: null,
+      outputTokens: null,
+      costUsd: null,
+      attributes: { "agenttrace.truncated_fields": ["input"] },
+      input: { question: "weather in Oslo?" },
+      output: "Sunny",
+      durationMs: 3000,
+    },
+  });
+  assert.equal(failed.status, 200);
+  const failedSpan = (failed.body as { span: Record<string, unknown> }).span;
+  assert.deepEqual(failedSpan.error, { type: "TimeoutError", message: "weather API timed out" });
+  // Not recorded stays absent, as in the trace detail.
+  assert.equal("input" in failedSpan, false);
+  assert.equal("output" in failedSpan, false);
+  assert.equal(failedSpan.durationMs, 500);
+});
+
+test("a span is a 404 when an id is malformed, it is missing, or it belongs to another trace or project", async (t) => {
+  const api = await startApi(t);
+  const OTHER_TRACE = "a".repeat(32);
+  await api.postSpans({ spans: THREE_SPANS });
+  await api.postSpans({ spans: [span({ traceId: OTHER_TRACE, spanId: "0000000000000001" })] });
+  await api.postSpans({ spans: [span({ spanId: "0000000000000002" })] }, KEY_B.key);
+
+  const paths = [
+    // The span exists, but in another trace of this project.
+    `/v1/traces/${TRACE_ID}/spans/0000000000000001`,
+    // The span exists, in another project.
+    `/v1/traces/${TRACE_ID}/spans/0000000000000002`,
+    `/v1/traces/${TRACE_ID}/spans/ffffffffffffffff`,
+    `/v1/traces/${TRACE_ID}/spans/00F067AA0BA902B7`,
+    `/v1/traces/${TRACE_ID}/spans/00f067aa0ba902b`,
+    `/v1/traces/${TRACE_ID.toUpperCase()}/spans/00f067aa0ba902b7`,
+    `/v1/traces/not-a-trace/spans/00f067aa0ba902b7`,
+  ];
+  const bodies = [];
+  for (const path of paths) {
+    const response = await api.send(path);
+    assert.equal(response.status, 404, path);
+    assert.equal(errorCode(response), "NOT_FOUND");
+    bodies.push(response.body);
+  }
+
+  // The other project sees its own span; this one never does.
+  const own = await api.send(`/v1/traces/${TRACE_ID}/spans/0000000000000002`, { key: KEY_B.key });
+  assert.equal(own.status, 200);
+  assert.equal((await api.send(`/v1/traces/${TRACE_ID}/spans/00f067aa0ba902b7`, { key: null })).status, 401);
+});
+
+// ---------------------------------------------------------------------
+// GET /v1/traces?status=&q=
+// ---------------------------------------------------------------------
+
+interface NamedTrace {
+  traceId: string;
+  second: number;
+  name: string;
+  status?: "ok" | "error";
+}
+
+/** Single-span traces with the given names and statuses. */
+async function ingestNamed(api: TestApi, traces: NamedTrace[]): Promise<void> {
+  const spans = traces.map(({ traceId, second, name, status = "ok" }) => {
+    const startTime = `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
+    return span({
+      traceId,
+      name,
+      status,
+      startTime,
+      endTime: startTime,
+      ...(status === "error" ? { error: { message: "failed" } } : {}),
+    });
+  });
+  const response = await api.postSpans({ spans });
+  assert.equal(response.status, 200);
+}
+
+function traceIds(response: ApiResponse): string[] {
+  return (response.body as TracePageBody).traces.map((trace) => trace.traceId);
+}
+
+const T6 = "6".repeat(32);
+const T7 = "7".repeat(32);
+
+test("status= lists only traces with that status, and pages through them", async (t) => {
+  const api = await startApi(t);
+  await ingestNamed(api, [
+    { traceId: T1, second: 1, name: "a", status: "error" },
+    { traceId: T2, second: 2, name: "b" },
+    { traceId: T3, second: 3, name: "c", status: "error" },
+    { traceId: T4, second: 4, name: "d" },
+    { traceId: T5, second: 5, name: "e", status: "error" },
+  ]);
+
+  assert.deepEqual(traceIds(await api.send("/v1/traces?status=ok")), [T4, T2]);
+  assert.deepEqual(traceIds(await api.send("/v1/traces?status=")), [T5, T4, T3, T2, T1]);
+
+  const first = await api.send("/v1/traces?status=error&limit=2");
+  const cursor = (first.body as TracePageBody).nextCursor;
+  assert.deepEqual(traceIds(first), [T5, T3]);
+  assert.notEqual(cursor, null);
+  const second = await api.send(`/v1/traces?status=error&limit=2&cursor=${cursor}`);
+  assert.deepEqual(traceIds(second), [T1]);
+  assert.equal((second.body as TracePageBody).nextCursor, null);
+});
+
+test("q= matches names containing the text, ignoring case, with wildcards taken literally", async (t) => {
+  const api = await startApi(t);
+  await ingestNamed(api, [
+    { traceId: T1, second: 1, name: "Weather-Agent" },
+    { traceId: T2, second: 2, name: "support bot" },
+    { traceId: T3, second: 3, name: "50% off" },
+    { traceId: T4, second: 4, name: "a_b" },
+    { traceId: T5, second: 5, name: "axb" },
+    { traceId: T6, second: 6, name: "back\\slash" },
+    { traceId: T7, second: 7, name: "weather report", status: "error" },
+  ]);
+  const search = async (query: string) =>
+    traceIds(await api.send(`/v1/traces?${query}`));
+
+  assert.deepEqual(await search("q=WEATHER"), [T7, T1]);
+  assert.deepEqual(await search("q=%20%20weather%20"), [T7, T1], "surrounding spaces are ignored");
+  assert.deepEqual(await search("q=weather&status=ok"), [T1]);
+  assert.deepEqual(await search("q=%25"), [T3], "% is not a wildcard");
+  assert.deepEqual(await search("q=a_b"), [T4], "_ is not a wildcard");
+  assert.deepEqual(await search("q=%5C"), [T6], "a backslash matches itself");
+  assert.deepEqual(await search("q=nothing-like-this"), []);
+  assert.deepEqual(await search("q=%20%20"), [T7, T6, T5, T4, T3, T2, T1], "blank means no filter");
+});
+
+test("invalid status or q is a 400", async (t) => {
+  const api = await startApi(t);
+  const cases: Array<[string, string]> = [
+    ["status=failed", 'status must be "ok" or "error"'],
+    ["status=OK", 'status must be "ok" or "error"'],
+    ["status=ok&status=error", 'status must be "ok" or "error"'],
+    ["q=a&q=b", "q must be given at most once"],
+    [`q=${"x".repeat(201)}`, "q must be at most 200 characters"],
+    ["q=a%00b", "q must not contain a NUL character"],
+  ];
+
+  for (const [query, message] of cases) {
+    const response = await api.send(`/v1/traces?${query}`);
+    assert.equal(response.status, 400, query);
+    assert.deepEqual(response.body, { error: { code: "VALIDATION_ERROR", message } });
+  }
+  assert.equal((await api.send(`/v1/traces?q=${"x".repeat(200)}`)).status, 200);
+});
+
+test("a cursor only works with the filters it was issued for", async (t) => {
+  const api = await startApi(t);
+  await ingestNamed(api, [
+    { traceId: T1, second: 1, name: "weather", status: "error" },
+    { traceId: T2, second: 2, name: "weather", status: "error" },
+    { traceId: T3, second: 3, name: "weather" },
+    { traceId: T4, second: 4, name: "weather", status: "error" },
+  ]);
+  const cursorOf = async (query: string) =>
+    (((await api.send(`/v1/traces?limit=1&${query}`)).body as TracePageBody).nextCursor ?? "");
+
+  const unfiltered = await cursorOf("");
+  const errors = await cursorOf("status=error");
+  const named = await cursorOf("q=weather");
+  const both = await cursorOf("status=error&q=Weather");
+
+  const mismatches: Array<[string, string]> = [
+    ["status=error", unfiltered],
+    ["", errors],
+    ["status=ok", errors],
+    ["q=weather", errors],
+    ["status=error&q=weather", errors],
+    ["", named],
+    ["q=weathe", named],
+    ["status=error", both],
+    // The filter key is taken after trimming but before case folding.
+    ["status=error&q=weather", both],
+  ];
+  for (const [query, cursor] of mismatches) {
+    const response = await api.send(`/v1/traces?limit=1&${query}&cursor=${cursor}`);
+    assert.equal(response.status, 400, `${query} with another filter's cursor`);
+    assert.equal(errorCode(response), "VALIDATION_ERROR");
+    assert.match(
+      (response.body as { error: { message: string } }).error.message,
+      /different status or q/,
+    );
+  }
+
+  // The same filters, including an equivalent q, carry on where they left off.
+  assert.deepEqual(traceIds(await api.send(`/v1/traces?limit=1&status=error&cursor=${errors}`)), [T2]);
+  assert.deepEqual(traceIds(await api.send(`/v1/traces?limit=1&q=%20weather&cursor=${named}`)), [T3]);
+  assert.deepEqual(
+    traceIds(await api.send(`/v1/traces?limit=1&q=Weather&status=error&cursor=${both}`)),
+    [T2],
+  );
+  assert.deepEqual(traceIds(await api.send(`/v1/traces?limit=1&cursor=${unfiltered}`)), [T3]);
+});
+
+test("a version-1 cursor from before filters still pages the unfiltered list", async (t) => {
+  const api = await startApi(t);
+  await ingestTraces(api, { [T1]: 1, [T2]: 2, [T3]: 3 });
+  const legacy = Buffer.from(
+    JSON.stringify({ v: 1, t: "2026-01-01T00:00:03.000Z", id: T3 }),
+  ).toString("base64url");
+
+  assert.deepEqual(traceIds(await api.send(`/v1/traces?cursor=${legacy}`)), [T2, T1]);
+  assert.equal((await api.send(`/v1/traces?status=ok&cursor=${legacy}`)).status, 400);
 });

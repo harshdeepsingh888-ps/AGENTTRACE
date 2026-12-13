@@ -18,6 +18,7 @@ export function createTracingRouter(deps: TracingRouterDeps): Router {
   router.post("/spans", express.json({ limit: deps.ingestMaxBodyBytes }), controller.ingestSpans);
   router.get("/traces", controller.listTraces);
   router.get("/traces/:traceId", controller.getTrace);
+  router.get("/traces/:traceId/spans/:spanId", controller.getSpan);
 
   return router;
 }
