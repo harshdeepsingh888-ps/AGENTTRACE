@@ -445,7 +445,8 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
         input_is_sql_null: false,
         input: "null",
         output_is_sql_null: false,
-        output: '{"items": [null], "answer": null}',
+        // Stored as sent (JSON, not JSONB: see migration 006).
+        output: '{"answer":null,"items":[null]}',
         error: null,
         attributes: "{}",
       },
@@ -468,6 +469,25 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
         attributes: "{}",
       },
     ]);
+  });
+
+  test("payloads come back with their keys in the order they were sent, not JSONB's", async () => {
+    const projectId = await newProject();
+    const traceId = newTraceId();
+    const [root, llm, tool] = agentTrace(traceId);
+    // Keys not in JSONB's order (shorter keys first), at every level.
+    const input = { question: "umbrella?", q: 1, nested: [{ zeta: 1, b: 2 }] };
+    const output = { temperatureC: 14, city: "Oslo", conditions: "light rain", "10": "ten", "2": "two" };
+
+    await tracing.ingestSpans(projectId, validated([{ ...root, input, output }, llm, tool]));
+
+    const rootSpanId = "a000000000000001";
+    const span = await tracing.getSpan(projectId, traceId, rootSpanId);
+    const stored = await tracing.getTrace(projectId, traceId);
+    for (const read of [span, stored?.spans.find((each) => each.spanId === rootSpanId)]) {
+      assert.equal(JSON.stringify(read?.input), JSON.stringify(input));
+      assert.equal(JSON.stringify(read?.output), JSON.stringify(output));
+    }
   });
 
   test("the same ids in two projects are separate spans and traces", async () => {

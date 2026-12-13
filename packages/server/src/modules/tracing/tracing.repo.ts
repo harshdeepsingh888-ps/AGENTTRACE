@@ -104,12 +104,16 @@ export async function lockTraces(
 }
 
 /**
- * All spans arrive as one JSONB array parameter, which keeps a 1000-span
+ * All spans arrive as one JSON array parameter, which keeps a 1000-span
  * batch far below Postgres's 65,535 bind-parameter limit.
  *
- * jsonb_array_elements plus `->` is used instead of jsonb_to_recordset
+ * JSON, not JSONB: input and output are stored as the text they were sent
+ * with, so a replay serves objects back with their keys in the order the
+ * program made them (see migration 006). error and attributes are JSONB.
+ *
+ * json_array_elements plus `->` is used instead of json_to_recordset
  * because the latter turns a JSON null into SQL NULL: `s->'input'` is SQL
- * NULL when the key is absent ("not recorded") and a JSONB null when it
+ * NULL when the key is absent ("not recorded") and a JSON null when it
  * was sent as null ("recorded as null"). `error` carries no such
  * distinction, so its JSON null becomes SQL NULL to satisfy
  * spans_status_error_chk.
@@ -139,14 +143,14 @@ const INSERT_SPANS_SQL = `
     (s->>'sequence')::integer,
     s->'input',
     s->'output',
-    NULLIF(s->'error', 'null'::jsonb),
+    NULLIF((s->'error')::jsonb, 'null'::jsonb),
     s->>'model',
     s->>'provider',
     (s->>'inputTokens')::integer,
     (s->>'outputTokens')::integer,
     (s->>'costUsd')::numeric,
-    s->'attributes'
-  FROM jsonb_array_elements($2::jsonb) AS s
+    (s->'attributes')::jsonb
+  FROM json_array_elements($2::json) AS s
   ON CONFLICT (project_id, trace_id, span_id) DO NOTHING
   RETURNING trace_id`;
 
@@ -334,14 +338,14 @@ const GET_SPAN_SQL = `
 
 /**
  * The spans of a trace for the diff, in the order of GET_SPANS_SQL. No
- * payloads: md5 of each stored payload's text instead (JSONB's text is
- * normalized, so equal values hash equally), NULL when not recorded.
+ * payloads: md5 of each payload's JSONB text instead (normalized, so equal
+ * values hash equally whatever their key order), NULL when not recorded.
  */
 const GET_DIFF_SPANS_SQL = `
   SELECT span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
          error->>'type' AS error_type, error->>'message' AS error_message,
          model, provider, input_tokens, output_tokens, cost_usd,
-         md5(input::text) AS input_hash, md5(output::text) AS output_hash,
+         md5(input::jsonb::text) AS input_hash, md5(output::jsonb::text) AS output_hash,
          attributes->>'agenttrace.replay.source_span_id' AS replay_source_span_id,
          attributes->>'agenttrace.replay.mode' AS replay_mode
   FROM spans
