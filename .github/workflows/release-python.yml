@@ -84,6 +84,10 @@ jobs:
           path: dist
       - name: Check the distributions and smoke-test the built wheel in a new venv
         run: python python/scripts/check_dist.py dist
+      - name: The same, run from inside a virtual environment, as from a dev venv
+        run: |
+          python -m venv "$RUNNER_TEMP/dev-venv"
+          "$RUNNER_TEMP/dev-venv/bin/python" python/scripts/check_dist.py dist
 
   publish-testpypi:
     name: Publish to TestPyPI
