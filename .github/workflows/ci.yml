@@ -29,6 +29,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+      # The packages as npm would publish them, installed in an empty project.
+      - run: npm run test:pack
       # Without TEST_DATABASE_URL the PostgreSQL suites skip themselves.
       - run: npm test
 
