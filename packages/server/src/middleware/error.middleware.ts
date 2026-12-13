@@ -3,7 +3,7 @@ import type { ErrorRequestHandler, RequestHandler } from "express";
 import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "../shared/errors";
 import type { JsonObject } from "../shared/json";
 
-interface ErrorDescription {
+export interface ErrorDescription {
   status: number;
   code: string;
   message: string;
@@ -94,6 +94,15 @@ function describeClientError(error: unknown): ErrorDescription | null {
  * internals (SQL, file paths, connection strings), so they are logged and
  * never sent.
  */
+/** The status and body fields for an error; logs the ones that are not the client's. */
+export function describeError(error: unknown): ErrorDescription {
+  const clientError = describeClientError(error);
+  if (clientError === null) {
+    console.error("Unhandled request error", error);
+  }
+  return clientError ?? INTERNAL_ERROR;
+}
+
 export const errorHandler: ErrorRequestHandler = (error: unknown, _request, response, next) => {
   if (response.headersSent) {
     // Too late to send a JSON error; Express's default handler closes the
@@ -102,12 +111,7 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _request, resp
     return;
   }
 
-  const clientError = describeClientError(error);
-  if (clientError === null) {
-    console.error("Unhandled request error", error);
-  }
-
-  const { status, code, message, details } = clientError ?? INTERNAL_ERROR;
+  const { status, code, message, details } = describeError(error);
 
   if (status === 401) {
     // RFC 6750: tells clients which authentication scheme to retry with.

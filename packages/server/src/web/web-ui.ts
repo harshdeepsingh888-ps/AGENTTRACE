@@ -43,7 +43,7 @@ export const securityHeaders: RequestHandler = (_request, response, next) => {
 };
 
 /** Paths that belong to the API: never answered with the UI. */
-const API_PREFIXES = ["/v1", "/health", "/runs"];
+const API_PREFIXES = ["/v1", "/otlp", "/health", "/healthz", "/runs"];
 
 export function isApiPath(requestPath: string): boolean {
   return API_PREFIXES.some((prefix) => requestPath === prefix || requestPath.startsWith(`${prefix}/`));

@@ -1,7 +1,9 @@
 import "./config/env";
 
 import { createApp } from "./app";
+import { checkDatabaseConnection } from "./config/db";
 import { parseIngestMaxBodyBytes } from "./config/limits";
+import { runMigrations } from "./config/migrate";
 import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
 import {
   getCassette,
@@ -57,6 +59,7 @@ function startServer(): void {
       ingestMaxBodyBytes,
     },
     ui: ui.built ? { dir: ui.dir } : undefined,
+    health: { ping: checkDatabaseConnection },
   });
 
   app.listen(port, () => {
@@ -68,4 +71,30 @@ function startServer(): void {
   });
 }
 
-startServer();
+/**
+ * With MIGRATE_ON_START=1, applies pending migrations first, and does not
+ * start at all if they fail: a server on a schema it does not expect would
+ * fail later and less clearly. Migrations take an advisory lock, so
+ * several replicas starting at once apply each migration once.
+ */
+async function main(): Promise<void> {
+  if (process.env.MIGRATE_ON_START === "1") {
+    try {
+      const applied = await runMigrations();
+      console.log(
+        applied.length === 0
+          ? "MIGRATE_ON_START: no pending migrations."
+          : `MIGRATE_ON_START: applied ${applied.length} migration(s): ${applied.join(", ")}`,
+      );
+    } catch (error) {
+      console.error(
+        `MIGRATE_ON_START: the migrations failed, so the server does not start: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      process.exitCode = 1;
+      return;
+    }
+  }
+  startServer();
+}
+
+void main();

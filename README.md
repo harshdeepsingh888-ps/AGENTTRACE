@@ -1,5 +1,7 @@
 # AgentTrace
 
+[![CI](https://github.com/harshdeepsingh888-ps/AGENTTRACE/actions/workflows/ci.yml/badge.svg)](https://github.com/harshdeepsingh888-ps/AGENTTRACE/actions/workflows/ci.yml)
+
 AgentTrace is a **replay-first debugger for AI agents**. It works with any
 agent framework, and TypeScript comes first.
 
@@ -14,9 +16,9 @@ agent framework, and TypeScript comes first.
 
 See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 
-| Traces | A failed tool call, and why |
-| --- | --- |
-| ![The trace list: three runs of the example agent, each OK with one failed span](docs/screenshots/trace-list.png) | ![A trace's span tree and timeline, with the failed get_weather span selected and its WeatherTimeoutError shown](docs/screenshots/trace-detail.png) |
+| Traces | A failed tool call, and why | A replay compared with its recording |
+| --- | --- | --- |
+| ![The trace list: three runs of the example agent, each OK with one failed span](docs/screenshots/trace-list.png) | ![A trace's span tree and timeline, with the failed get_weather span selected and its WeatherTimeoutError shown](docs/screenshots/trace-detail.png) | ![The diff page: the first LLM call served from the recording, get_weather changed from error to ok and marked as the first divergence](docs/screenshots/diff.png) |
 
 **Status:** Phases 1 to 5 are done.
 
@@ -33,6 +35,51 @@ the viewer compares the two runs: see [docs/REPLAY.md](docs/REPLAY.md).
 - [`@agenttrace/sdk/testing`](docs/TESTING.md);
 - the [`agenttrace` CLI](packages/cli/README.md);
 - a [GitHub Action](actions/replay-tests/action.yml).
+
+## 60-second quickstart
+
+You need Docker, Node.js 20.19 or later, and a clone of this repository.
+The first image build takes a few minutes. After that, getting from
+nothing to a replayed run takes under a minute. The example agent uses
+a scripted model, so no model API key is needed.
+
+1. Start AgentTrace and create a key:
+
+   ```bash
+   docker compose -f docker-compose.full.yml up -d --build --wait
+   docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project demo
+   ```
+
+2. Set the key, then install:
+
+   ```bash
+   export AGENTTRACE_API_KEY=<the at_... key>
+   npm install
+   ```
+
+   In PowerShell, set the key with `$env:AGENTTRACE_API_KEY = "<the at_... key>"` instead.
+
+3. Run the example agent:
+
+   ```bash
+   npm start -w examples/basic-agent
+   ```
+
+   Its `get_weather` call times out once, and is retried.
+
+4. Replay that run from the failed call, with the weather API fixed:
+
+   ```bash
+   npm run replay -w examples/basic-agent -- <traceId>
+   ```
+
+   The model call before `get_weather` is served from the recording.
+
+5. Open http://localhost:4000 and paste the key. The replay script prints
+   a link to the diff page, which shows the two runs side by side.
+
+To run from source instead, with the server in watch mode, follow the
+next section.
 
 ## Quickstart
 
@@ -291,6 +338,40 @@ In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) do
 
 The full workflow is in [docs/TESTING.md](docs/TESTING.md).
 
+## Self-hosting
+
+One container serves the API and the UI, beside PostgreSQL 16:
+
+```bash
+docker compose -f docker-compose.full.yml up -d --build
+docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project my-app
+```
+
+The server applies its migrations on start. `GET /healthz` checks the database.
+
+[docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) covers:
+- the environment variables;
+- backups with `pg_dump`;
+- upgrading;
+- running behind a reverse proxy;
+- notes for Render, Railway and Fly.io.
+
+## OpenTelemetry
+
+Any OpenTelemetry exporter can send traces to `POST /otlp/v1/traces`. This includes the Vercel AI SDK's `experimental_telemetry`. Configure the exporter with:
+
+```bash
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4000/otlp/v1/traces
+OTEL_EXPORTER_OTLP_PROTOCOL=http/json
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<your API key>
+```
+
+The GenAI semantic conventions map onto spans:
+- the operation becomes the kind;
+- model, provider, tokens, messages and tool arguments fill their own fields.
+
+These traces show in the viewer, but they cannot be replayed. See [docs/OTLP.md](docs/OTLP.md).
+
 ## Send and fetch a trace with HTTP
 
 [`examples/trace.json`](examples/trace.json) holds a 3-span trace:
@@ -361,6 +442,7 @@ Every field, limit and status code is in
 | `PORT` | `4000` | HTTP port |
 | `INGEST_MAX_BODY_BYTES` | `5242880` (5 MiB) | Largest `POST /v1/spans` body, measured after decompression |
 | `TEST_DATABASE_URL` | unset | Database for the integration and end-to-end tests. They are skipped when this is unset |
+| `AGENTTRACE_PERF` | unset | With `1`, the server's 2,000-span diff timing test holds its strict bound, a 300 ms median, instead of the default 2,000 ms. Use it on a quiet machine |
 | `AGENTTRACE_API_KEY` | unset | The SDK's API key. Read by the SDK and `npm run example` |
 | `AGENTTRACE_BASE_URL` | `http://localhost:4000` | The server the SDK sends spans to |
 | `AGENTTRACE_UI_DIR` | `packages/web/dist` | The built viewer the server serves |

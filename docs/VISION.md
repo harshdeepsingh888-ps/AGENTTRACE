@@ -54,9 +54,11 @@ These are deliberately out of scope until replay works end to end:
    drops.
 5. **Traces as tests** (done). `@agenttrace/sdk/testing`, the `agenttrace`
    CLI, a GitHub Action, and Vercel AI SDK support; see [TESTING.md](TESTING.md).
-6. **Later.**
+6. **Self-hosting and OpenTelemetry** (done). A Docker image and compose
+   file ([SELF_HOSTING.md](SELF_HOSTING.md)), and OTLP/HTTP JSON ingestion
+   ([OTLP.md](OTLP.md)).
+7. **Later.**
    - Python SDK
-   - OpenTelemetry (OTLP) ingestion
    - evals
    - hosted cloud
 
