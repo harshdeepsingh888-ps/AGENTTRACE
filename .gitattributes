@@ -1,1 +1,5 @@
 *.cassette.json text eol=lf
+
+# Fixtures are generated (npm run contract:fixture and the like) with LF line endings:
+# keep them LF in every checkout, so a regenerated fixture is not shown as modified.
+fixtures/** text eol=lf
