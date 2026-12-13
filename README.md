@@ -442,6 +442,7 @@ Every field, limit and status code is in
 | `PORT` | `4000` | HTTP port |
 | `INGEST_MAX_BODY_BYTES` | `5242880` (5 MiB) | Largest `POST /v1/spans` body, measured after decompression |
 | `TEST_DATABASE_URL` | unset | Database for the integration and end-to-end tests. They are skipped when this is unset |
+| `AGENTTRACE_PERF` | unset | With `1`, the server's 2,000-span diff timing test holds its strict bound, a 300 ms median, instead of the default 2,000 ms. Use it on a quiet machine |
 | `AGENTTRACE_API_KEY` | unset | The SDK's API key. Read by the SDK and `npm run example` |
 | `AGENTTRACE_BASE_URL` | `http://localhost:4000` | The server the SDK sends spans to |
 | `AGENTTRACE_UI_DIR` | `packages/web/dist` | The built viewer the server serves |
