@@ -1,0 +1,25 @@
+{
+  "name": "@agenttrace/cli",
+  "version": "0.1.0",
+  "description": "Command line for AgentTrace: pull a recorded trace as a cassette, inspect one",
+  "bin": {
+    "agenttrace": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "tsup && tsx --test test/cli.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.14",
+    "tsup": "^8.5.1",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}

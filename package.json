@@ -5,6 +5,7 @@
   "description": "Visual debugger for AI and LLM pipelines",
   "workspaces": [
     "packages/sdk",
+    "packages/cli",
     "packages/server",
     "examples/basic-agent",
     "examples/study-agent",
