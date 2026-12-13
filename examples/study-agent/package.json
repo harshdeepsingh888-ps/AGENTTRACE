@@ -1,0 +1,23 @@
+{
+  "name": "@agenttrace/example-study-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A Vercel AI SDK study agent that quizzes you from your notes, traced with @agenttrace/sdk",
+  "scripts": {
+    "quiz": "tsx src/quiz.ts",
+    "record": "node ../../scripts/with-env.mjs AGENTTRACE_RECORD=all -- tsx --test test/quiz.cassette.test.ts",
+    "test:replay": "tsx --test test/quiz.cassette.test.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/tools.test.ts test/quiz.cassette.test.ts test/replay.test.ts"
+  },
+  "dependencies": {
+    "@agenttrace/sdk": "0.2.0",
+    "@ai-sdk/openai-compatible": "^3.0.105",
+    "ai": "^7.1.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.14",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}

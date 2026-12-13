@@ -184,6 +184,31 @@ come back as the program made it: code that builds text from it (a prompt
 with `JSON.stringify(result)` in it) must build the same text. SDKs must
 check for the key, not test whether the value is truthy.
 
+**Reserved key in an output.** The SDK records an Anthropic message that
+was streamed with each tool call's input twice: `input`, parsed, and
+`agenttrace.input_json`, the input JSON text exactly as the model
+streamed it (its `input_json_delta` pieces joined). It is on the content
+block, in `tool_use`, `server_tool_use` and `mcp_tool_use` blocks:
+
+```json
+{
+  "role": "assistant",
+  "content": [
+    {
+      "type": "tool_use",
+      "id": "toolu_1",
+      "name": "get_weather",
+      "input": { "city": "Oslo", "temp": 1 },
+      "agenttrace.input_json": "{\"city\": \"Oslo\", \"temp\": 1.0}"
+    }
+  ]
+}
+```
+
+A replay sends that text in its rebuilt stream, and never hands the key to
+the program. Other clients should not send keys starting with
+`agenttrace.` in payloads.
+
 #### Text that cannot be stored
 
 PostgreSQL cannot store the NUL character (U+0000), or a UTF-16 surrogate

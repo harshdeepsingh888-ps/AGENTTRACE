@@ -1,6 +1,6 @@
 # @agenttrace/sdk
 
-The TypeScript SDK for [AgentTrace](../../README.md). It records your agent's
+The TypeScript SDK for [AgentTrace](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/README.md). It records your agent's
 steps, LLM calls and tool calls as spans, and sends them to an AgentTrace
 server in the background.
 
@@ -13,10 +13,13 @@ server in the background.
 
 ## Install
 
-The package is not on npm yet. Inside this repository it is a workspace
-package, and `npm install` at the root links it.
+```bash
+npm install @agenttrace/sdk
+```
 
-To use it from another project, build it and install the folder:
+Inside the AgentTrace repository it is a workspace package, and `npm
+install` at the root links it. To use a build of your checkout from
+another project, build it and install the folder:
 
 ```bash
 npm run build -w @agenttrace/sdk
@@ -27,7 +30,7 @@ npm install /path/to/AGENTTRACE/packages/sdk
 ## Quickstart
 
 Start the server and create an API key (see the
-[root README](../../README.md#quickstart)), then set:
+[root README](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/README.md#quickstart)), then set:
 
 ```bash
 export AGENTTRACE_API_KEY="at_..."
@@ -67,7 +70,7 @@ This records one trace: a `support-agent` span with two children,
 `search_docs` and `chat gpt-4o-mini`.
 
 For a complete agent that runs without an OpenAI key, see
-[examples/basic-agent](../../examples/basic-agent/src/agent.ts) (`npm run
+[examples/basic-agent](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/examples/basic-agent/src/agent.ts) (`npm run
 example` from the root).
 
 ## API
@@ -273,7 +276,54 @@ only there, a call can throw `ReplayDivergenceError` (it differs from the
 recording before the replay point) or `ReplayBlockedError` (a tool not in
 `liveTools` would run with a new input after it). Options, results, what
 can be replayed and the limitations are in
-[docs/REPLAY.md](../../docs/REPLAY.md).
+[docs/REPLAY.md](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/docs/REPLAY.md).
+
+Without `fromSpanId`, the whole run is replayed: every recorded `llm`,
+`tool` and `retrieval` call is served, and your own code runs again.
+
+### `at.record(fn)`
+
+Runs `fn` live. It resolves to `{ cassette, traceId, outcome }` once every
+span of the first trace `fn` started has ended. The cassette is the one the
+server would return for that trace (`GET /v1/traces/:traceId/cassette`),
+built in memory, so no API key or server is needed.
+
+## Vercel AI SDK
+
+```ts
+import { agentTraceMiddleware, traceTools } from "@agenttrace/sdk";
+import { generateText, wrapLanguageModel } from "ai";
+
+const result = await generateText({
+  model: wrapLanguageModel({ model, middleware: agentTraceMiddleware() }),
+  tools: traceTools({ search, saveNote }),
+  prompt,
+});
+```
+
+The middleware records each model call, streamed or not, as an `llm`
+span. `traceTools` records each tool's `execute` as a `tool` span. Both
+replay. See [docs/AI_SDK.md](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/docs/AI_SDK.md).
+
+## Traces as tests
+
+`@agenttrace/sdk/testing` turns a recorded run into a regression test that
+replays offline:
+
+```ts
+import { cassetteTest } from "@agenttrace/sdk/testing";
+
+const { value } = await cassetteTest({
+  agentTrace: at,
+  cassette: "test/cassettes/agent.cassette.json",
+  run: () => runMyAgent(question),
+});
+```
+
+Record the cassette once with `AGENTTRACE_RECORD=missing`. After that, the
+test fails with `CassetteTestError` when a call, the outcome or the output
+changes. It works under `node:test`, vitest and jest. See
+[docs/TESTING.md](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/docs/TESTING.md).
 
 ## Configuration
 

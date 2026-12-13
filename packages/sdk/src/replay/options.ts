@@ -4,7 +4,7 @@ import { ReplaySetupError } from "./errors";
 export interface ReadReplayOptions {
   sourceTraceId: string | undefined;
   cassette: unknown;
-  fromSpanId: string;
+  fromSpanId: string | undefined;
   liveTools: "all" | ReadonlySet<string>;
   onDivergence: "error" | "live";
 }
@@ -34,8 +34,8 @@ export function readReplayOptions(options: unknown, fn: unknown): ReadReplayOpti
   if (sourceTraceId !== undefined && !isTraceId(sourceTraceId)) {
     throw invalid("sourceTraceId must be a trace ID: 32 lowercase hex characters");
   }
-  if (typeof fromSpanId !== "string") {
-    throw invalid("fromSpanId must be the ID of the span where the replay goes live");
+  if (fromSpanId !== undefined && typeof fromSpanId !== "string") {
+    throw invalid("fromSpanId, if given, must be the ID of the span where the replay goes live");
   }
 
   let tools: "all" | ReadonlySet<string>;
@@ -56,7 +56,7 @@ export function readReplayOptions(options: unknown, fn: unknown): ReadReplayOpti
   return {
     sourceTraceId: typeof sourceTraceId === "string" ? sourceTraceId : undefined,
     cassette,
-    fromSpanId,
+    fromSpanId: typeof fromSpanId === "string" ? fromSpanId : undefined,
     liveTools: tools,
     onDivergence: onDivergence ?? "error",
   };

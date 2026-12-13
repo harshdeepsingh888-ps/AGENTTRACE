@@ -6,9 +6,10 @@ import { INVALID_SPAN_ID, INVALID_TRACE_ID, newSpanId, newTraceId, type RandomBy
 import { resolveConfig, type Environment, type ResolvedConfig } from "./options";
 import { fetchCassette, validateCassette, type CassetteFetch } from "./replay/cassette";
 import { ReplaySetupError } from "./replay/errors";
+import { TraceRecorder } from "./record";
 import { readReplayOptions } from "./replay/options";
 import { ReplaySession, type SpanReplay } from "./replay/session";
-import type { ReplayOptions, ReplayResult } from "./replay/types";
+import type { RecordResult, ReplayOptions, ReplayResult } from "./replay/types";
 import { createReport, type Report } from "./report";
 import {
   clampCostUsd,
@@ -57,9 +58,11 @@ interface TraceState {
   readonly monotonicAnchorMs: number;
   /** Set on the trace an at.replay runs as: every span in it is matched to the recording. */
   readonly replay?: ReplaySession;
+  /** Set on the trace an at.record runs as: its spans are collected into a cassette. */
+  readonly recorder?: TraceRecorder;
 }
 
-interface SpanContext {
+export interface SpanContext {
   readonly trace: TraceState;
   readonly span: RecordingSpan;
 }
@@ -163,6 +166,7 @@ export class RecordingSpan {
   private outputSetByUser = false;
   /** Spans of a replay without a server are matched but not sent. */
   private readonly exported: boolean;
+  private readonly recorder: TraceRecorder | undefined;
 
   constructor(
     private readonly tracer: Tracer,
@@ -174,6 +178,8 @@ export class RecordingSpan {
     this.spanId = newSpanId(tracer.random);
     this.parentSpanId = parent?.spanId;
     this.exported = tracer.recording;
+    this.recorder = trace.recorder;
+    this.recorder?.started();
     this.replay = undefined;
     this.name = request.name;
     this.kind = request.kind;
@@ -262,14 +268,20 @@ export class RecordingSpan {
       return;
     }
     this.ended = true;
+    let exported: ExportedSpan | undefined;
     try {
       const durationMs = Math.max(0, this.tracer.config.monotonicNow() - this.startMonotonicMs);
       this.replay?.session.onSpanEnd(this.replay, outcome.ok ? "ok" : "error", durationMs);
-      if (this.exported) {
-        this.tracer.exporter?.enqueue(this.toExportedSpan(outcome, this.startWallMs + durationMs));
+      if (this.exported || this.recorder !== undefined) {
+        exported = this.toExportedSpan(outcome, this.startWallMs + durationMs);
+      }
+      if (this.exported && exported !== undefined) {
+        this.tracer.exporter?.enqueue(exported);
       }
     } catch (error) {
       this.tracer.report("internal", "Could not record a span; it was dropped", error);
+    } finally {
+      this.recorder?.ended(exported);
     }
   }
 
@@ -396,6 +408,10 @@ export class Tracer {
   activeReplays = 0;
   /** The at.replay whose function is running, until its root span claims it. */
   private readonly replayScope = new AsyncLocalStorage<ReplaySession>();
+  /** at.record calls in progress, until every span of their trace ended. */
+  private activeRecordings = 0;
+  /** The at.record whose function is running, until its root span claims it. */
+  private readonly recordScope = new AsyncLocalStorage<TraceRecorder>();
 
   constructor(
     readonly config: ResolvedConfig,
@@ -405,6 +421,11 @@ export class Tracer {
     private readonly cassetteFetch?: CassetteFetch,
   ) {
     this.recording = config.enabled && exporter !== undefined;
+  }
+
+  /** Whether spans are made at all: recording, or inside at.replay or at.record. */
+  get active(): boolean {
+    return this.recording || this.activeReplays > 0 || this.activeRecordings > 0;
   }
 
   get captureContent(): boolean {
@@ -417,13 +438,13 @@ export class Tracer {
    * recording. Never throws.
    */
   startSpan(request: StartSpanRequest): RecordingSpan | undefined {
-    if (!this.recording && this.activeReplays === 0) {
+    if (!this.active) {
       return undefined;
     }
     try {
       const parent = request.newTrace ? undefined : this.storage.getStore();
       if (parent !== undefined) {
-        return this.recording || parent.trace.replay !== undefined
+        return this.recording || parent.trace.replay !== undefined || parent.trace.recorder !== undefined
           ? this.createSpan(request, parent.trace, parent.span)
           : undefined;
       }
@@ -433,7 +454,11 @@ export class Tracer {
       if (replay !== undefined && !replay.claimRoot(spanNameText(request.name), traceId)) {
         replay = undefined; // A second trace in the replay: recorded as a normal one.
       }
-      if (replay === undefined && !this.recording) {
+      let recorder = this.activeRecordings > 0 ? this.recordScope.getStore() : undefined;
+      if (recorder !== undefined && !recorder.claim(traceId)) {
+        recorder = undefined; // A second trace in the recording: recorded as a normal one.
+      }
+      if (replay === undefined && recorder === undefined && !this.recording) {
         return undefined;
       }
       const trace: TraceState = {
@@ -442,6 +467,7 @@ export class Tracer {
         wallAnchorMs: this.config.clock.now(),
         monotonicAnchorMs: this.config.monotonicNow(),
         replay,
+        recorder,
       };
       return this.createSpan(request, trace, undefined);
     } catch (error) {
@@ -559,10 +585,57 @@ export class Tracer {
     return enabled && endpoint !== "" ? { baseUrl: endpoint.replace(/\/v1\/spans$/, ""), apiKey } : undefined;
   }
 
-  /** at.replay: see AgentTrace.replay. Rejects only with ReplaySetupError, before fn runs. */
-  async replay<T>(options: unknown, fn: unknown): Promise<ReplayResult<Awaited<T>>> {
-    if (this.replayScope.getStore() !== undefined || this.storage.getStore()?.trace.replay !== undefined) {
-      throw new ReplaySetupError("nested_replay", "at.replay cannot run inside another replay");
+  /** Whether at.replay or at.record is running in this async context. */
+  private nested(): boolean {
+    const trace = this.storage.getStore()?.trace;
+    return (
+      this.replayScope.getStore() !== undefined ||
+      this.recordScope.getStore() !== undefined ||
+      trace?.replay !== undefined ||
+      trace?.recorder !== undefined
+    );
+  }
+
+  /** at.record: see AgentTrace.record. Rejects only with ReplaySetupError. */
+  async record<T>(fn: unknown): Promise<RecordResult<Awaited<T>>> {
+    if (typeof fn !== "function") {
+      throw new ReplaySetupError("invalid_options", "at.record: the argument must be the function to record");
+    }
+    if (this.nested()) {
+      throw new ReplaySetupError("nested_replay", "at.record cannot run inside at.replay or another at.record");
+    }
+    const recorder = new TraceRecorder();
+    const run = fn as () => T | Promise<T>;
+    let outcome: RecordResult<Awaited<T>>["outcome"];
+    this.activeRecordings += 1;
+    try {
+      try {
+        // Outside any span of the caller's: the first span fn starts is the
+        // recorded trace's root.
+        outcome = { ok: true, value: await this.storage.exit(() => this.recordScope.run(recorder, run)) };
+      } catch (error) {
+        outcome = { ok: false, error };
+      }
+      // A span can outlive fn (a stream read later): the cassette waits for it.
+      await recorder.idle();
+    } finally {
+      this.activeRecordings -= 1;
+    }
+    const cassette = recorder.cassette(new Date(this.config.clock.now()));
+    if (cassette === undefined || recorder.traceId === undefined) {
+      throw new ReplaySetupError("invalid_cassette", "at.record: the function started no trace, so there is nothing to record");
+    }
+    return { cassette, traceId: recorder.traceId, outcome };
+  }
+
+  /**
+   * at.replay: see AgentTrace.replay. Rejects only with ReplaySetupError,
+   * before fn runs. With a recorder (cassetteTest), the replay trace is also
+   * collected, as at.record collects one.
+   */
+  async replay<T>(options: unknown, fn: unknown, recorder?: TraceRecorder): Promise<ReplayResult<Awaited<T>>> {
+    if (this.nested()) {
+      throw new ReplaySetupError("nested_replay", "at.replay cannot run inside another replay or at.record");
     }
     const settings = readReplayOptions(options, fn);
     const cassette =
@@ -575,9 +648,13 @@ export class Tracer {
       captureContent: this.config.captureContent,
     });
 
-    const run = fn as () => T | Promise<T>;
+    const fnToRun = fn as () => T | Promise<T>;
+    const run = recorder === undefined ? fnToRun : () => this.recordScope.run(recorder, fnToRun);
     let outcome: ReplayResult<Awaited<T>>["outcome"];
     this.activeReplays += 1;
+    if (recorder !== undefined) {
+      this.activeRecordings += 1;
+    }
     try {
       // Outside any span of the caller's: the first span fn starts is the
       // replay's root, even when at.replay is called inside a trace.
@@ -586,6 +663,13 @@ export class Tracer {
       outcome = { ok: false, error };
     } finally {
       this.activeReplays -= 1;
+    }
+    if (recorder !== undefined) {
+      try {
+        await recorder.idle();
+      } finally {
+        this.activeRecordings -= 1;
+      }
     }
     return session.finish(outcome, INVALID_TRACE_ID);
   }
@@ -750,6 +834,10 @@ export function createAgentTraceWith(options: AgentTraceOptions, deps: TracerDep
 
     replay<T>(options: ReplayOptions, fn: () => T | Promise<T>): Promise<ReplayResult<Awaited<T>>> {
       return tracer.replay<T>(options, fn);
+    },
+
+    record<T>(fn: () => T | Promise<T>): Promise<RecordResult<Awaited<T>>> {
+      return tracer.record<T>(fn);
     },
   };
 

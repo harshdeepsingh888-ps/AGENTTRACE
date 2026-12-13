@@ -41,13 +41,31 @@ describe("replayPlan", () => {
 
     // From "tool" inside "act": chat (in a function that reruns), and search
     // with the embed under it, are served. "act" is an ancestor and runs.
+    // Only search recorded a cost, so the total is unknown.
     expect(replayPlan(spans, "b000000000000007")).toEqual({
       available: true,
       steps: 2,
       inputTokens: 17,
       outputTokens: 0,
-      costUsd: 0.5,
+      costUsd: null,
     });
+  });
+
+  test("the cost is the sum only when every served span recorded one", () => {
+    const spans = [
+      outlineSpan({ spanId: "d000000000000001", name: "agent", kind: "agent", sequence: 1 }, [
+        outlineSpan({ spanId: "d000000000000002", name: "chat", kind: "llm", sequence: 2, costUsd: 0.25 }),
+        outlineSpan({ spanId: "d000000000000003", name: "chat", kind: "llm", sequence: 3, costUsd: 0.5 }),
+        outlineSpan({ spanId: "d000000000000004", name: "local", kind: "llm", sequence: 4 }),
+        outlineSpan({ spanId: "d000000000000005", name: "chat", kind: "llm", sequence: 5 }),
+      ]),
+    ];
+
+    expect(replayPlan(spans, "d000000000000004")).toMatchObject({ steps: 2, costUsd: 0.75 });
+    // The unpriced "local" call is served too: its cost is unknown, not $0.
+    expect(replayPlan(spans, "d000000000000005")).toMatchObject({ steps: 3, costUsd: null });
+    // Nothing served: nothing spent.
+    expect(replayPlan(spans, "d000000000000002")).toMatchObject({ steps: 0, costUsd: 0 });
   });
 
   test("is unavailable for a span with no sequence, or one outside the first root", () => {
@@ -74,7 +92,10 @@ test("replaySnippet fills in the ids as string literals", () => {
   expect(replaySnippet("0af7651916cd43dd8448eb211c80319c", "a000000000000003")).toBe(
     [
       "const result = await at.replay(",
-      '  { sourceTraceId: "0af7651916cd43dd8448eb211c80319c", fromSpanId: "a000000000000003" },',
+      "  {",
+      '    sourceTraceId: "0af7651916cd43dd8448eb211c80319c",',
+      '    fromSpanId: "a000000000000003",',
+      "  },",
       "  () => /* call your agent's entry point */,",
       ");",
       "console.log(result.traceId, result.divergences);",

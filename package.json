@@ -5,8 +5,10 @@
   "description": "Visual debugger for AI and LLM pipelines",
   "workspaces": [
     "packages/sdk",
+    "packages/cli",
     "packages/server",
     "examples/basic-agent",
+    "examples/study-agent",
     "packages/web"
   ],
   "scripts": {
@@ -17,7 +19,9 @@
     "keys:create": "npm run keys:create -w @agenttrace/server --",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present && npm run test:actions",
+    "test:actions": "node --test actions/replay-tests/summary.test.mjs",
+    "test:pack": "node scripts/pack-test.mjs",
     "test:e2e": "npm run test:e2e -w @agenttrace/web",
     "example": "npm run start -w @agenttrace/example-basic-agent"
   },

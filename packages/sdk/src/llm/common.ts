@@ -74,7 +74,7 @@ export function readNumber(record: Record<string, unknown>, key: string): number
   return typeof value === "number" ? value : undefined;
 }
 
-function resolveTracer(options: LlmWrapperOptions | undefined): Tracer | undefined {
+export function resolveTracer(options: LlmWrapperOptions | undefined): Tracer | undefined {
   const agentTrace = options?.agentTrace;
   // tracerOf() of something that is not an AgentTrace is undefined: untraced.
   return agentTrace === undefined ? getDefaultTracer() : tracerOf(agentTrace);
@@ -289,7 +289,7 @@ export function traceLlmCall(
   options: LlmWrapperOptions | undefined,
 ): unknown {
   const tracer = resolveTracer(options);
-  if (tracer === undefined || (!tracer.recording && tracer.activeReplays === 0)) {
+  if (tracer === undefined || !tracer.active) {
     return Reflect.apply(original, thisArg, args);
   }
 
@@ -349,6 +349,45 @@ export function traceLlmCall(
 }
 
 /**
+ * An LLM call a replay does not make: the recorded call it is served
+ * from, or the recorded or replay error. Ends the span (with the recorded
+ * model and output, and no usage: nothing was spent). Shared by every LLM
+ * integration, so they all serve and refuse calls alike.
+ */
+export function serveLlmCall(
+  span: RecordingSpan,
+  replay: SpanReplay,
+  provider: string,
+): { ok: true; call: RecordedLlmCall } | { ok: false; error: unknown } {
+  const source = replay.source;
+  if (replay.action === "serve" && source !== undefined) {
+    const outcome = replay.session.servedOutcome(source);
+    if (!outcome.ok) {
+      span.end({ ok: false, error: outcome.error });
+      return outcome;
+    }
+    const recorded = source.span;
+    span.setModel(recorded.model ?? undefined, recorded.provider ?? provider);
+    span.setOutput(outcome.value);
+    span.end({ ok: true, value: undefined });
+    return {
+      ok: true,
+      call: {
+        spanId: recorded.spanId,
+        output: outcome.value,
+        model: recorded.model,
+        startTime: recorded.startTime,
+        attributes: recorded.attributes,
+        usage: { inputTokens: recorded.usage.inputTokens, outputTokens: recorded.usage.outputTokens },
+      },
+    };
+  }
+  const error = replay.error ?? new Error("agenttrace: replay refused this call");
+  span.end({ ok: false, error });
+  return { ok: false, error };
+}
+
+/**
  * A replayed call that is not made: the client's response rebuilt from
  * the recording (a stream of rebuilt events when the call streams), or the
  * recorded or replay error, as a rejected promise. The span ends at once.
@@ -361,37 +400,14 @@ function settleFromRecording(
   streamed: boolean,
   transport: unknown,
 ): Promise<unknown> {
-  const source = replay.source;
-  let settled: Promise<unknown>;
-  if (replay.action === "serve" && source !== undefined) {
-    const outcome = replay.session.servedOutcome(source);
-    if (outcome.ok) {
-      const recorded = source.span;
-      const call: RecordedLlmCall = {
-        spanId: recorded.spanId,
-        output: outcome.value,
-        model: recorded.model,
-        startTime: recorded.startTime,
-        attributes: recorded.attributes,
-        usage: { inputTokens: recorded.usage.inputTokens, outputTokens: recorded.usage.outputTokens },
-      };
-      const value = streamed
-        ? replayStream(adapter.replayEvents(call, params), transport)
-        : adapter.replayResponse(call, params);
-      span.setModel(recorded.model ?? undefined, recorded.provider ?? adapter.provider);
-      span.setOutput(outcome.value);
-      span.end({ ok: true, value: undefined });
-      settled = Promise.resolve(value);
-    } else {
-      span.end({ ok: false, error: outcome.error });
-      settled = Promise.reject(outcome.error);
-    }
-  } else {
-    const error = replay.error ?? new Error("agenttrace: replay refused this call");
-    span.end({ ok: false, error });
-    settled = Promise.reject(error);
+  const served = serveLlmCall(span, replay, adapter.provider);
+  if (!served.ok) {
+    return servedApiPromise(Promise.reject(served.error));
   }
-  return servedApiPromise(settled);
+  const value = streamed
+    ? replayStream(adapter.replayEvents(served.call, params), transport)
+    : adapter.replayResponse(served.call, params);
+  return servedApiPromise(Promise.resolve(value));
 }
 
 function isObjectLike(value: unknown): value is object {

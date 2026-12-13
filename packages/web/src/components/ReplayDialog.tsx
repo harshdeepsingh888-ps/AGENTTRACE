@@ -11,11 +11,14 @@ interface ReplayDialogProps {
   onClose(): void;
 }
 
-/** "3 steps (412 tokens, $0.000085)". */
+/**
+ * "3 steps (412 tokens, $0.000085)", or "3 steps (412 tokens)" when a
+ * served step recorded no cost: an unknown cost is left out, never "$0".
+ */
 export function servedSummary(plan: Extract<ReplayPlan, { available: true }>): string {
   const steps = `${plan.steps.toLocaleString("en-US")} ${plan.steps === 1 ? "step" : "steps"}`;
-  const tokens = formatTokens(plan.inputTokens + plan.outputTokens);
-  return `${steps} (${tokens} tokens, ${formatCost(plan.costUsd)})`;
+  const tokens = `${formatTokens(plan.inputTokens + plan.outputTokens)} tokens`;
+  return `${steps} (${plan.costUsd === null ? tokens : `${tokens}, ${formatCost(plan.costUsd)}`})`;
 }
 
 /**

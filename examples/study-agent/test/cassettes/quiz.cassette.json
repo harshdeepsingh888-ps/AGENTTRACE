@@ -1,0 +1,910 @@
+{
+  "format": "agenttrace.cassette",
+  "version": 1,
+  "exportedAt": "2026-12-13T15:24:41.058Z",
+  "trace": {
+    "traceId": "79d7e318e60f3d2fac104d4a6a2f4a5c",
+    "name": "study-agent",
+    "status": "ok",
+    "startedAt": "2026-12-13T15:24:40.897Z",
+    "endedAt": "2026-12-13T15:24:41.055Z",
+    "durationMs": 158,
+    "spanCount": 8
+  },
+  "spans": [
+    {
+      "spanId": "30f39ca36642dac1",
+      "parentSpanId": null,
+      "name": "study-agent",
+      "kind": "agent",
+      "sequence": 0,
+      "startTime": "2026-12-13T15:24:40.897Z",
+      "endTime": "2026-12-13T15:24:41.055Z",
+      "status": "ok",
+      "attributes": {
+        "agenttrace.output.source": "set_output"
+      },
+      "model": null,
+      "provider": null,
+      "usage": {
+        "inputTokens": null,
+        "outputTokens": null,
+        "costUsd": null
+      },
+      "input": {
+        "topic": "deadlocks"
+      },
+      "output": {
+        "quiz": "1. Name the four Coffman conditions.\n2. How does ordering resources prevent deadlock?\n3. How is deadlock different from starvation?"
+      }
+    },
+    {
+      "spanId": "8299867ccdde62ac",
+      "parentSpanId": "30f39ca36642dac1",
+      "name": "chat llama3.1",
+      "kind": "llm",
+      "sequence": 1,
+      "startTime": "2026-12-13T15:24:40.973Z",
+      "endTime": "2026-12-13T15:24:40.980Z",
+      "status": "ok",
+      "attributes": {
+        "agenttrace.ai_sdk.usage": {
+          "inputTokens": {
+            "total": 120,
+            "noCache": 120,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "outputTokens": {
+            "total": 30,
+            "text": 30,
+            "reasoning": 0
+          }
+        },
+        "agenttrace.ai_sdk.finish_reason": {
+          "unified": "tool-calls",
+          "raw": "tool_calls"
+        },
+        "gen_ai.response.finish_reasons": [
+          "tool-calls"
+        ],
+        "gen_ai.response.id": "resp-call-1",
+        "agenttrace.ai_sdk.response": {
+          "id": "resp-call-1",
+          "modelId": "llama3.1",
+          "timestamp": "2026-05-01T09:00:00.000Z"
+        }
+      },
+      "model": "llama3.1",
+      "provider": "ollama",
+      "usage": {
+        "inputTokens": 120,
+        "outputTokens": 30,
+        "costUsd": null
+      },
+      "input": {
+        "prompt": [
+          {
+            "role": "system",
+            "content": "You are a study coach. The student's notes are your only source.\n1. Call search_notes to find the notes about the topic.\n2. Call read_note to read the most relevant note in full.\n3. Write 3 short quiz questions with answers, from that note only.\n4. Call save_flashcards once with them.\n5. Reply with the questions only, numbered, so the student can try them."
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "Quiz me on deadlocks from my notes."
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "name": "search_notes",
+            "description": "Search the study notes. Returns, for each note that matches, the lines that contain the query's words.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string",
+                  "description": "Words to look for"
+                }
+              },
+              "required": [
+                "query"
+              ]
+            }
+          },
+          {
+            "name": "read_note",
+            "description": "Read one study note in full, by the file name search_notes returned.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "description": "The note's file name, such as os-deadlock.md"
+                }
+              },
+              "required": [
+                "file"
+              ]
+            }
+          },
+          {
+            "name": "save_flashcards",
+            "description": "Save quiz questions and their answers as a flashcards file. This writes a file.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "topic": {
+                  "type": "string"
+                },
+                "cards": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "question": {
+                        "type": "string"
+                      },
+                      "answer": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "question",
+                      "answer"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "topic",
+                "cards"
+              ]
+            }
+          }
+        ],
+        "toolChoice": {
+          "type": "auto"
+        }
+      },
+      "output": [
+        {
+          "type": "tool-call",
+          "toolCallId": "call-1",
+          "toolName": "search_notes",
+          "input": "{\"query\":\"deadlock Coffman\"}"
+        }
+      ]
+    },
+    {
+      "spanId": "c1145f9c4a51991f",
+      "parentSpanId": "30f39ca36642dac1",
+      "name": "search_notes",
+      "kind": "tool",
+      "sequence": 2,
+      "startTime": "2026-12-13T15:24:40.991Z",
+      "endTime": "2026-12-13T15:24:41.025Z",
+      "status": "ok",
+      "attributes": {},
+      "model": null,
+      "provider": null,
+      "usage": {
+        "inputTokens": null,
+        "outputTokens": null,
+        "costUsd": null
+      },
+      "input": {
+        "query": "deadlock Coffman"
+      },
+      "output": [
+        {
+          "file": "os-deadlock.md",
+          "lines": [
+            "# OS: Deadlock",
+            "A deadlock is a set of processes in which each one waits for a resource",
+            "## The four Coffman conditions",
+            "A deadlock can happen only when all four hold at once:",
+            "Break any one condition and deadlock becomes impossible."
+          ]
+        }
+      ]
+    },
+    {
+      "spanId": "6d9c5a65135c01ca",
+      "parentSpanId": "30f39ca36642dac1",
+      "name": "chat llama3.1",
+      "kind": "llm",
+      "sequence": 3,
+      "startTime": "2026-12-13T15:24:41.033Z",
+      "endTime": "2026-12-13T15:24:41.034Z",
+      "status": "ok",
+      "attributes": {
+        "agenttrace.ai_sdk.usage": {
+          "inputTokens": {
+            "total": 120,
+            "noCache": 120,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "outputTokens": {
+            "total": 30,
+            "text": 30,
+            "reasoning": 0
+          }
+        },
+        "agenttrace.ai_sdk.finish_reason": {
+          "unified": "tool-calls",
+          "raw": "tool_calls"
+        },
+        "gen_ai.response.finish_reasons": [
+          "tool-calls"
+        ],
+        "gen_ai.response.id": "resp-call-2",
+        "agenttrace.ai_sdk.response": {
+          "id": "resp-call-2",
+          "modelId": "llama3.1",
+          "timestamp": "2026-05-01T09:00:00.000Z"
+        }
+      },
+      "model": "llama3.1",
+      "provider": "ollama",
+      "usage": {
+        "inputTokens": 120,
+        "outputTokens": 30,
+        "costUsd": null
+      },
+      "input": {
+        "prompt": [
+          {
+            "role": "system",
+            "content": "You are a study coach. The student's notes are your only source.\n1. Call search_notes to find the notes about the topic.\n2. Call read_note to read the most relevant note in full.\n3. Write 3 short quiz questions with answers, from that note only.\n4. Call save_flashcards once with them.\n5. Reply with the questions only, numbered, so the student can try them."
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "Quiz me on deadlocks from my notes."
+              }
+            ]
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool-call",
+                "toolCallId": "call-1",
+                "toolName": "search_notes",
+                "input": {
+                  "query": "deadlock Coffman"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": [
+              {
+                "type": "tool-result",
+                "toolCallId": "call-1",
+                "toolName": "search_notes",
+                "output": {
+                  "type": "json",
+                  "value": [
+                    {
+                      "file": "os-deadlock.md",
+                      "lines": [
+                        "# OS: Deadlock",
+                        "A deadlock is a set of processes in which each one waits for a resource",
+                        "## The four Coffman conditions",
+                        "A deadlock can happen only when all four hold at once:",
+                        "Break any one condition and deadlock becomes impossible."
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "name": "search_notes",
+            "description": "Search the study notes. Returns, for each note that matches, the lines that contain the query's words.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string",
+                  "description": "Words to look for"
+                }
+              },
+              "required": [
+                "query"
+              ]
+            }
+          },
+          {
+            "name": "read_note",
+            "description": "Read one study note in full, by the file name search_notes returned.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "description": "The note's file name, such as os-deadlock.md"
+                }
+              },
+              "required": [
+                "file"
+              ]
+            }
+          },
+          {
+            "name": "save_flashcards",
+            "description": "Save quiz questions and their answers as a flashcards file. This writes a file.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "topic": {
+                  "type": "string"
+                },
+                "cards": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "question": {
+                        "type": "string"
+                      },
+                      "answer": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "question",
+                      "answer"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "topic",
+                "cards"
+              ]
+            }
+          }
+        ],
+        "toolChoice": {
+          "type": "auto"
+        }
+      },
+      "output": [
+        {
+          "type": "tool-call",
+          "toolCallId": "call-2",
+          "toolName": "read_note",
+          "input": "{\"file\":\"os-deadlock.md\"}"
+        }
+      ]
+    },
+    {
+      "spanId": "d10845e34fbb7414",
+      "parentSpanId": "30f39ca36642dac1",
+      "name": "read_note",
+      "kind": "tool",
+      "sequence": 4,
+      "startTime": "2026-12-13T15:24:41.036Z",
+      "endTime": "2026-12-13T15:24:41.037Z",
+      "status": "ok",
+      "attributes": {},
+      "model": null,
+      "provider": null,
+      "usage": {
+        "inputTokens": null,
+        "outputTokens": null,
+        "costUsd": null
+      },
+      "input": {
+        "file": "os-deadlock.md"
+      },
+      "output": "# OS: Deadlock\n\nA deadlock is a set of processes in which each one waits for a resource\nheld by another in the set, so none of them can ever continue.\n\n## The four Coffman conditions\n\nA deadlock can happen only when all four hold at once:\n\n1. **Mutual exclusion**: at least one resource can be held by only one\n   process at a time (a printer, a write lock).\n2. **Hold and wait**: a process holds one resource while it waits for\n   another.\n3. **No preemption**: a resource is released only by the process holding\n   it; the OS cannot take it away.\n4. **Circular wait**: there is a cycle P1 -> P2 -> ... -> Pn -> P1 in which\n   each process waits for a resource the next one holds.\n\nBreak any one condition and deadlock becomes impossible.\n\n## Handling deadlock\n\n- **Prevention**: design so one condition can never hold. Example: number\n  every resource and always acquire in increasing order, which rules out\n  circular wait.\n- **Avoidance**: grant a request only if the system stays in a safe state\n  (the Banker's algorithm checks this using each process's maximum need).\n- **Detection and recovery**: let deadlocks happen, find cycles in the\n  wait-for graph, then kill a process or roll one back.\n- **Ignore it** (the \"ostrich algorithm\"): what most desktop OSes do for\n  rare cases, leaving it to the user to restart.\n\n## Exam traps\n\n- Deadlock is not starvation: a starving process could run, but is always\n  passed over; deadlocked processes cannot run at all.\n- A cycle in a resource-allocation graph means deadlock only when every\n  resource has a single instance.\n"
+    },
+    {
+      "spanId": "64bdc1ceda6214bd",
+      "parentSpanId": "30f39ca36642dac1",
+      "name": "chat llama3.1",
+      "kind": "llm",
+      "sequence": 5,
+      "startTime": "2026-12-13T15:24:41.040Z",
+      "endTime": "2026-12-13T15:24:41.041Z",
+      "status": "ok",
+      "attributes": {
+        "agenttrace.ai_sdk.usage": {
+          "inputTokens": {
+            "total": 120,
+            "noCache": 120,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "outputTokens": {
+            "total": 30,
+            "text": 30,
+            "reasoning": 0
+          }
+        },
+        "agenttrace.ai_sdk.finish_reason": {
+          "unified": "tool-calls",
+          "raw": "tool_calls"
+        },
+        "gen_ai.response.finish_reasons": [
+          "tool-calls"
+        ],
+        "gen_ai.response.id": "resp-call-3",
+        "agenttrace.ai_sdk.response": {
+          "id": "resp-call-3",
+          "modelId": "llama3.1",
+          "timestamp": "2026-05-01T09:00:00.000Z"
+        }
+      },
+      "model": "llama3.1",
+      "provider": "ollama",
+      "usage": {
+        "inputTokens": 120,
+        "outputTokens": 30,
+        "costUsd": null
+      },
+      "input": {
+        "prompt": [
+          {
+            "role": "system",
+            "content": "You are a study coach. The student's notes are your only source.\n1. Call search_notes to find the notes about the topic.\n2. Call read_note to read the most relevant note in full.\n3. Write 3 short quiz questions with answers, from that note only.\n4. Call save_flashcards once with them.\n5. Reply with the questions only, numbered, so the student can try them."
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "Quiz me on deadlocks from my notes."
+              }
+            ]
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool-call",
+                "toolCallId": "call-1",
+                "toolName": "search_notes",
+                "input": {
+                  "query": "deadlock Coffman"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": [
+              {
+                "type": "tool-result",
+                "toolCallId": "call-1",
+                "toolName": "search_notes",
+                "output": {
+                  "type": "json",
+                  "value": [
+                    {
+                      "file": "os-deadlock.md",
+                      "lines": [
+                        "# OS: Deadlock",
+                        "A deadlock is a set of processes in which each one waits for a resource",
+                        "## The four Coffman conditions",
+                        "A deadlock can happen only when all four hold at once:",
+                        "Break any one condition and deadlock becomes impossible."
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool-call",
+                "toolCallId": "call-2",
+                "toolName": "read_note",
+                "input": {
+                  "file": "os-deadlock.md"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": [
+              {
+                "type": "tool-result",
+                "toolCallId": "call-2",
+                "toolName": "read_note",
+                "output": {
+                  "type": "text",
+                  "value": "# OS: Deadlock\n\nA deadlock is a set of processes in which each one waits for a resource\nheld by another in the set, so none of them can ever continue.\n\n## The four Coffman conditions\n\nA deadlock can happen only when all four hold at once:\n\n1. **Mutual exclusion**: at least one resource can be held by only one\n   process at a time (a printer, a write lock).\n2. **Hold and wait**: a process holds one resource while it waits for\n   another.\n3. **No preemption**: a resource is released only by the process holding\n   it; the OS cannot take it away.\n4. **Circular wait**: there is a cycle P1 -> P2 -> ... -> Pn -> P1 in which\n   each process waits for a resource the next one holds.\n\nBreak any one condition and deadlock becomes impossible.\n\n## Handling deadlock\n\n- **Prevention**: design so one condition can never hold. Example: number\n  every resource and always acquire in increasing order, which rules out\n  circular wait.\n- **Avoidance**: grant a request only if the system stays in a safe state\n  (the Banker's algorithm checks this using each process's maximum need).\n- **Detection and recovery**: let deadlocks happen, find cycles in the\n  wait-for graph, then kill a process or roll one back.\n- **Ignore it** (the \"ostrich algorithm\"): what most desktop OSes do for\n  rare cases, leaving it to the user to restart.\n\n## Exam traps\n\n- Deadlock is not starvation: a starving process could run, but is always\n  passed over; deadlocked processes cannot run at all.\n- A cycle in a resource-allocation graph means deadlock only when every\n  resource has a single instance.\n"
+                }
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "name": "search_notes",
+            "description": "Search the study notes. Returns, for each note that matches, the lines that contain the query's words.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string",
+                  "description": "Words to look for"
+                }
+              },
+              "required": [
+                "query"
+              ]
+            }
+          },
+          {
+            "name": "read_note",
+            "description": "Read one study note in full, by the file name search_notes returned.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "description": "The note's file name, such as os-deadlock.md"
+                }
+              },
+              "required": [
+                "file"
+              ]
+            }
+          },
+          {
+            "name": "save_flashcards",
+            "description": "Save quiz questions and their answers as a flashcards file. This writes a file.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "topic": {
+                  "type": "string"
+                },
+                "cards": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "question": {
+                        "type": "string"
+                      },
+                      "answer": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "question",
+                      "answer"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "topic",
+                "cards"
+              ]
+            }
+          }
+        ],
+        "toolChoice": {
+          "type": "auto"
+        }
+      },
+      "output": [
+        {
+          "type": "tool-call",
+          "toolCallId": "call-3",
+          "toolName": "save_flashcards",
+          "input": "{\"topic\":\"deadlocks\",\"cards\":[{\"question\":\"Name the four Coffman conditions.\",\"answer\":\"Mutual exclusion, hold and wait, no preemption, circular wait.\"},{\"question\":\"How does ordering resources prevent deadlock?\",\"answer\":\"Acquiring in increasing order rules out circular wait.\"},{\"question\":\"How is deadlock different from starvation?\",\"answer\":\"A starving process could run but is passed over; a deadlocked one cannot run.\"}]}"
+        }
+      ]
+    },
+    {
+      "spanId": "cf95c6b4f57af45b",
+      "parentSpanId": "30f39ca36642dac1",
+      "name": "save_flashcards",
+      "kind": "tool",
+      "sequence": 6,
+      "startTime": "2026-12-13T15:24:41.043Z",
+      "endTime": "2026-12-13T15:24:41.047Z",
+      "status": "ok",
+      "attributes": {},
+      "model": null,
+      "provider": null,
+      "usage": {
+        "inputTokens": null,
+        "outputTokens": null,
+        "costUsd": null
+      },
+      "input": {
+        "topic": "deadlocks",
+        "cards": [
+          {
+            "question": "Name the four Coffman conditions.",
+            "answer": "Mutual exclusion, hold and wait, no preemption, circular wait."
+          },
+          {
+            "question": "How does ordering resources prevent deadlock?",
+            "answer": "Acquiring in increasing order rules out circular wait."
+          },
+          {
+            "question": "How is deadlock different from starvation?",
+            "answer": "A starving process could run but is passed over; a deadlocked one cannot run."
+          }
+        ]
+      },
+      "output": {
+        "file": "out/flashcards-deadlocks.md",
+        "cards": 3
+      }
+    },
+    {
+      "spanId": "427f1fc52241d654",
+      "parentSpanId": "30f39ca36642dac1",
+      "name": "chat llama3.1",
+      "kind": "llm",
+      "sequence": 7,
+      "startTime": "2026-12-13T15:24:41.050Z",
+      "endTime": "2026-12-13T15:24:41.051Z",
+      "status": "ok",
+      "attributes": {
+        "agenttrace.ai_sdk.usage": {
+          "inputTokens": {
+            "total": 120,
+            "noCache": 120,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "outputTokens": {
+            "total": 30,
+            "text": 30,
+            "reasoning": 0
+          }
+        },
+        "agenttrace.ai_sdk.finish_reason": {
+          "unified": "stop",
+          "raw": "stop"
+        },
+        "gen_ai.response.finish_reasons": [
+          "stop"
+        ],
+        "gen_ai.response.id": "resp-quiz",
+        "agenttrace.ai_sdk.response": {
+          "id": "resp-quiz",
+          "modelId": "llama3.1",
+          "timestamp": "2026-05-01T09:00:01.000Z"
+        }
+      },
+      "model": "llama3.1",
+      "provider": "ollama",
+      "usage": {
+        "inputTokens": 120,
+        "outputTokens": 30,
+        "costUsd": null
+      },
+      "input": {
+        "prompt": [
+          {
+            "role": "system",
+            "content": "You are a study coach. The student's notes are your only source.\n1. Call search_notes to find the notes about the topic.\n2. Call read_note to read the most relevant note in full.\n3. Write 3 short quiz questions with answers, from that note only.\n4. Call save_flashcards once with them.\n5. Reply with the questions only, numbered, so the student can try them."
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "Quiz me on deadlocks from my notes."
+              }
+            ]
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool-call",
+                "toolCallId": "call-1",
+                "toolName": "search_notes",
+                "input": {
+                  "query": "deadlock Coffman"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": [
+              {
+                "type": "tool-result",
+                "toolCallId": "call-1",
+                "toolName": "search_notes",
+                "output": {
+                  "type": "json",
+                  "value": [
+                    {
+                      "file": "os-deadlock.md",
+                      "lines": [
+                        "# OS: Deadlock",
+                        "A deadlock is a set of processes in which each one waits for a resource",
+                        "## The four Coffman conditions",
+                        "A deadlock can happen only when all four hold at once:",
+                        "Break any one condition and deadlock becomes impossible."
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool-call",
+                "toolCallId": "call-2",
+                "toolName": "read_note",
+                "input": {
+                  "file": "os-deadlock.md"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": [
+              {
+                "type": "tool-result",
+                "toolCallId": "call-2",
+                "toolName": "read_note",
+                "output": {
+                  "type": "text",
+                  "value": "# OS: Deadlock\n\nA deadlock is a set of processes in which each one waits for a resource\nheld by another in the set, so none of them can ever continue.\n\n## The four Coffman conditions\n\nA deadlock can happen only when all four hold at once:\n\n1. **Mutual exclusion**: at least one resource can be held by only one\n   process at a time (a printer, a write lock).\n2. **Hold and wait**: a process holds one resource while it waits for\n   another.\n3. **No preemption**: a resource is released only by the process holding\n   it; the OS cannot take it away.\n4. **Circular wait**: there is a cycle P1 -> P2 -> ... -> Pn -> P1 in which\n   each process waits for a resource the next one holds.\n\nBreak any one condition and deadlock becomes impossible.\n\n## Handling deadlock\n\n- **Prevention**: design so one condition can never hold. Example: number\n  every resource and always acquire in increasing order, which rules out\n  circular wait.\n- **Avoidance**: grant a request only if the system stays in a safe state\n  (the Banker's algorithm checks this using each process's maximum need).\n- **Detection and recovery**: let deadlocks happen, find cycles in the\n  wait-for graph, then kill a process or roll one back.\n- **Ignore it** (the \"ostrich algorithm\"): what most desktop OSes do for\n  rare cases, leaving it to the user to restart.\n\n## Exam traps\n\n- Deadlock is not starvation: a starving process could run, but is always\n  passed over; deadlocked processes cannot run at all.\n- A cycle in a resource-allocation graph means deadlock only when every\n  resource has a single instance.\n"
+                }
+              }
+            ]
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool-call",
+                "toolCallId": "call-3",
+                "toolName": "save_flashcards",
+                "input": {
+                  "topic": "deadlocks",
+                  "cards": [
+                    {
+                      "question": "Name the four Coffman conditions.",
+                      "answer": "Mutual exclusion, hold and wait, no preemption, circular wait."
+                    },
+                    {
+                      "question": "How does ordering resources prevent deadlock?",
+                      "answer": "Acquiring in increasing order rules out circular wait."
+                    },
+                    {
+                      "question": "How is deadlock different from starvation?",
+                      "answer": "A starving process could run but is passed over; a deadlocked one cannot run."
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": [
+              {
+                "type": "tool-result",
+                "toolCallId": "call-3",
+                "toolName": "save_flashcards",
+                "output": {
+                  "type": "json",
+                  "value": {
+                    "file": "out/flashcards-deadlocks.md",
+                    "cards": 3
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "name": "search_notes",
+            "description": "Search the study notes. Returns, for each note that matches, the lines that contain the query's words.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string",
+                  "description": "Words to look for"
+                }
+              },
+              "required": [
+                "query"
+              ]
+            }
+          },
+          {
+            "name": "read_note",
+            "description": "Read one study note in full, by the file name search_notes returned.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "description": "The note's file name, such as os-deadlock.md"
+                }
+              },
+              "required": [
+                "file"
+              ]
+            }
+          },
+          {
+            "name": "save_flashcards",
+            "description": "Save quiz questions and their answers as a flashcards file. This writes a file.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "topic": {
+                  "type": "string"
+                },
+                "cards": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "question": {
+                        "type": "string"
+                      },
+                      "answer": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "question",
+                      "answer"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "topic",
+                "cards"
+              ]
+            }
+          }
+        ],
+        "toolChoice": {
+          "type": "auto"
+        }
+      },
+      "output": [
+        {
+          "type": "text",
+          "text": "1. Name the four Coffman conditions.\n2. How does ordering resources prevent deadlock?\n3. How is deadlock different from starvation?"
+        }
+      ]
+    }
+  ]
+}

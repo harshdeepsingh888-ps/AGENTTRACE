@@ -42,8 +42,13 @@ export interface ReplayOptions {
   sourceTraceId?: string;
   /** The recorded trace itself, for replay without a server. Give this or `sourceTraceId`. */
   cassette?: Cassette;
-  /** The span to replay from: it and everything after it run live. */
-  fromSpanId: string;
+  /**
+   * The span to replay from: it and everything after it run live. Left
+   * out, the whole run is replayed: every matched llm, tool and retrieval
+   * call is served from the recording, agent and function spans run
+   * again, and every divergence has region "before".
+   */
+  fromSpanId?: string;
   /**
    * Tools allowed to run live after the replay point when their input
    * changed: "all", or tool span names. Default: none, so such a call
@@ -72,8 +77,22 @@ export type ReplayDivergenceKind =
   /** The replay ended without reaching the span it was to replay from. */
   | "replay_point_not_reached";
 
+/**
+ * Where a divergence happened, against the replay point:
+ *
+ * - "before": before the replay point started. The run no longer does
+ *   what the recording did, so the recording cannot stand in for it.
+ * - "point": at the replay point itself: its input changed, or the replay
+ *   never reached it.
+ * - "after": once the replay point started. Expected: that part of the run
+ *   is live, and may well go another way (a retry the recording needed is
+ *   no longer made, and is reported as missing_call).
+ */
+export type ReplayDivergenceRegion = "before" | "point" | "after";
+
 export interface ReplayDivergence {
   kind: ReplayDivergenceKind;
+  region: ReplayDivergenceRegion;
   /** The span's name: the call that diverged, or the recorded one that is missing. */
   name: string;
   spanKind: SpanKind;
@@ -102,15 +121,26 @@ export interface ReplayStep {
   durationMs: number | null;
 }
 
+/** What at.record returns. */
+export interface RecordResult<T> {
+  /** The recorded trace, as GET /v1/traces/:traceId/cassette would return it. */
+  cassette: Cassette;
+  /** The recorded trace: the first root span fn started. */
+  traceId: string;
+  /** What fn returned or threw. at.record itself only rejects for setup errors. */
+  outcome: { ok: true; value: T } | { ok: false; error: unknown };
+}
+
 export interface ReplayResult<T> {
   /** The replay trace: the first root span fn started. All zeros if it started none. */
   traceId: string;
   sourceTraceId: string;
-  fromSpanId: string;
+  /** The replay point; null for a full replay (no fromSpanId). */
+  fromSpanId: string | null;
   /** What fn returned or threw. at.replay itself only rejects for setup errors. */
   outcome: { ok: true; value: T } | { ok: false; error: unknown };
-  /** Whether the replay point started (ran live). */
-  reachedReplayPoint: boolean;
+  /** Whether the replay point started (ran live); null for a full replay. */
+  reachedReplayPoint: boolean | null;
   /**
    * False when some call was matched by kind and name alone, its input not
    * compared: content capture is off, or the recorded input was too large

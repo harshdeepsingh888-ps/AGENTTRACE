@@ -22,6 +22,18 @@ export type {
   Usage,
   WrapOptions,
 } from "./types";
+export {
+  agentTraceMiddleware,
+  traceTools,
+  type AgentTraceMiddleware,
+  type AiSdkCallOptionsLike,
+  type AiSdkGenerateResultLike,
+  type AiSdkModelLike,
+  type AiSdkOptions,
+  type AiSdkStreamResultLike,
+  type AiSdkToolLike,
+  type AiSdkWrapOptions,
+} from "./ai-sdk";
 export { wrapAnthropic, type AnthropicClientLike } from "./llm/anthropic";
 export type { LlmWrapperOptions } from "./llm/common";
 export { wrapOpenAI, type OpenAIClientLike } from "./llm/openai";
@@ -31,7 +43,9 @@ export type {
   CassetteSpan,
   ReplayDivergence,
   ReplayDivergenceKind,
+  ReplayDivergenceRegion,
   ReplayMode,
+  RecordResult,
   ReplayOptions,
   ReplayResult,
   ReplaySetupErrorCode,

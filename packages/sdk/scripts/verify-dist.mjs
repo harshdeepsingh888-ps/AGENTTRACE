@@ -1,7 +1,7 @@
 // Checks the tsup build: both module formats load, export the same API,
 // and ship their type declarations. Run by `npm run build`.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { builtinModules, createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +20,16 @@ for (const exports of [fromRequire, fromImport]) {
 }
 assert.deepEqual(Object.keys(fromRequire).sort(), Object.keys(fromImport).sort());
 
-for (const file of ["index.d.ts", "index.d.mts"]) {
+// @agenttrace/sdk/testing, in both formats.
+const testingRequire = require(path.join(root, "dist", "testing.js"));
+const testingImport = await import(new URL("../dist/testing.mjs", import.meta.url).href);
+for (const exports of [testingRequire, testingImport]) {
+  for (const name of ["cassetteTest", "loadCassette", "saveCassette", "CassetteTestError"]) {
+    assert.equal(typeof exports[name], "function", `testing ${name}`);
+  }
+}
+
+for (const file of ["index.d.ts", "index.d.mts", "testing.d.ts", "testing.d.mts"]) {
   assert.ok(existsSync(path.join(root, "dist", file)), `dist/${file} is missing`);
 }
 
@@ -29,7 +38,8 @@ const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
 for (const field of ["dependencies", "peerDependencies", "optionalDependencies"]) {
   assert.equal(pkg[field], undefined, `package.json has ${field}`);
 }
-for (const file of ["index.js", "index.mjs"]) {
+// Every built file, chunks included.
+for (const file of readdirSync(path.join(root, "dist")).filter((name) => /\.m?js$/.test(name))) {
   const code = readFileSync(path.join(root, "dist", file), "utf8");
   const specifiers = [...code.matchAll(/(?:require\(|from\s*|import\()\s*["']([^"']+)["']/g)].map((m) => m[1]);
   const external = specifiers.filter(
@@ -41,5 +51,17 @@ for (const file of ["index.js", "index.mjs"]) {
 // The built SDK runs: disabled (no key), it still runs the function.
 const at = fromRequire.createAgentTrace({ logger: () => {} });
 assert.equal(await at.trace("smoke", () => 42), 42);
+
+// testing sees the AgentTrace the main entry made (one shared tracer chunk),
+// in both formats: a record and a replay of one trace, no file written.
+for (const [main, testing] of [[fromRequire, testingRequire], [fromImport, testingImport]]) {
+  const keyless = main.createAgentTrace({ logger: () => {} });
+  const recorded = await keyless.record(() => keyless.trace("smoke", () => 42));
+  assert.equal(recorded.cassette.spans.length, 1);
+  await assert.rejects(
+    testing.cassetteTest({ agentTrace: keyless, cassette: path.join(root, "dist", "no.cassette.json"), run: () => 1, record: "none" }),
+    (error) => error instanceof testing.CassetteTestError && /no cassette/.test(error.message),
+  );
+}
 
 console.log(`dist OK: ${Object.keys(fromImport).sort().join(", ")}`);

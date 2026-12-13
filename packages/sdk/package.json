@@ -1,6 +1,6 @@
 {
   "name": "@agenttrace/sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "TypeScript SDK that records agent steps, LLM calls and tool calls as AgentTrace spans",
   "keywords": [
     "agents",
@@ -8,6 +8,16 @@
     "tracing",
     "observability"
   ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/harshdeepsingh888-ps/AGENTTRACE.git",
+    "directory": "packages/sdk"
+  },
+  "homepage": "https://github.com/harshdeepsingh888-ps/AGENTTRACE/tree/master/packages/sdk#readme",
+  "bugs": {
+    "url": "https://github.com/harshdeepsingh888-ps/AGENTTRACE/issues"
+  },
   "sideEffects": false,
   "exports": {
     ".": {
@@ -20,13 +30,25 @@
         "default": "./dist/index.js"
       }
     },
+    "./testing": {
+      "import": {
+        "types": "./dist/testing.d.mts",
+        "default": "./dist/testing.mjs"
+      },
+      "require": {
+        "types": "./dist/testing.d.ts",
+        "default": "./dist/testing.js"
+      }
+    },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=20"
@@ -34,14 +56,20 @@
   "scripts": {
     "build": "tsup && node scripts/verify-dist.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test test/version.test.ts test/ids.test.ts test/serialize.test.ts test/options.test.ts test/tracer.test.ts test/exporter.test.ts test/openai.test.ts test/anthropic.test.ts test/compat.test.ts test/replay.test.ts test/replay-llm.test.ts"
+    "test": "tsx --test test/version.test.ts test/ids.test.ts test/serialize.test.ts test/options.test.ts test/tracer.test.ts test/exporter.test.ts test/openai.test.ts test/anthropic.test.ts test/compat.test.ts test/replay.test.ts test/replay-llm.test.ts test/ai-sdk.test.ts test/testing.test.ts"
   },
   "devDependencies": {
+    "@ai-sdk/openai-compatible": "^3.0.105",
+    "@ai-sdk/provider": "^4.0.40",
     "@anthropic-ai/sdk": "^1.20.0",
     "@types/node": "^22.13.14",
+    "ai": "^7.1.5",
     "openai": "^7.74.0",
     "tsup": "^8.5.1",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

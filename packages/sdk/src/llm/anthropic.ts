@@ -1,4 +1,5 @@
-import { safeGet } from "../serialize";
+import { canonicalJson } from "../canonical";
+import { safeGet, toJsonValue } from "../serialize";
 import type { RecordingSpan } from "../tracer";
 import {
   asArray,
@@ -27,6 +28,16 @@ export interface AnthropicClientLike {
   /** The beta Messages API, traced too when the client has it. */
   beta?: { messages?: { create: (...args: never[]) => unknown } };
 }
+/**
+ * Reserved key on a recorded tool_use (server_tool_use, mcp_tool_use)
+ * block of a streamed message: the input JSON text exactly as the model
+ * streamed it, its input_json_delta pieces joined. `input` holds the
+ * parsed value, which has lost the text's spacing, number forms (1.0)
+ * and key order. A replayed stream sends this text again, so code that
+ * keeps the streamed text gets the same bytes. Never handed to user code.
+ */
+export const TOOL_INPUT_JSON_KEY = "agenttrace.input_json";
+
 const CACHE_READ_TOKENS = "gen_ai.usage.cache_read.input_tokens";
 const CACHE_CREATION_TOKENS = "gen_ai.usage.cache_creation.input_tokens";
 
@@ -66,7 +77,7 @@ function recordStopReason(span: RecordingSpan, stopReason: string | undefined): 
 
 interface BlockState {
   block: Record<string, unknown>;
-  /** input_json_delta pieces of a tool_use block, parsed at the end. */
+  /** input_json_delta pieces of a tool_use block: kept as text, and parsed at the end. */
   partialJson: string;
 }
 
@@ -158,6 +169,7 @@ function createAccumulator(): StreamAccumulator {
               // Cut off mid-stream: keep the raw text rather than nothing.
               state.block.input = state.partialJson;
             }
+            state.block[TOOL_INPUT_JSON_KEY] = state.partialJson;
           }
           return state.block;
         });
@@ -183,6 +195,46 @@ function replayUsage(call: RecordedLlmCall): Record<string, number> {
   return usage;
 }
 
+/** A recorded content block as the API sent it: without the SDK's reserved key. */
+function apiBlock(block: unknown): unknown {
+  if (!isRecord(block) || !Object.prototype.hasOwnProperty.call(block, TOOL_INPUT_JSON_KEY)) {
+    return block;
+  }
+  const copy = { ...block };
+  delete copy[TOOL_INPUT_JSON_KEY];
+  return copy;
+}
+
+/**
+ * The input JSON text a recorded tool block streamed, if it has one that
+ * says what its recorded input says. A recording from before the text was
+ * kept, or one whose text and input disagree, has none: the replay then
+ * writes the input out with JSON.stringify.
+ */
+function streamedInputJson(recordedBlock: unknown, input: unknown): string | undefined {
+  if (!isRecord(recordedBlock)) {
+    return undefined;
+  }
+  const text = safeGet(recordedBlock, TOOL_INPUT_JSON_KEY);
+  if (typeof text !== "string") {
+    return undefined;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    // Cut off mid-stream: the recorded input is that same text.
+    return text === input ? text : undefined;
+  }
+  // Compared as the recording stored them (NUL and lone surrogates replaced).
+  const fromText = toJsonValue(parsed);
+  const recorded = toJsonValue(input);
+  if (fromText === undefined || recorded === undefined) {
+    return undefined;
+  }
+  return canonicalJson(fromText) === canonicalJson(recorded) ? text : undefined;
+}
+
 /** A recording of a whole message (one without content) is served as it is. */
 function isWholeMessage(output: unknown): boolean {
   return isRecord(output) && readString(output, "type") === "message";
@@ -198,7 +250,7 @@ function replayMessage(call: RecordedLlmCall, params: Record<string, unknown> | 
     id: recordedId(call, "msg_replay_"),
     type: "message",
     role: readString(recorded, "role") ?? "assistant",
-    content: asArray(safeGet(recorded, "content")),
+    content: asArray(safeGet(recorded, "content")).map(apiBlock),
     model: recordedModel(call, params),
     stop_reason: recordedFinishReasons(call)[0] ?? null,
     stop_sequence: null,
@@ -213,9 +265,12 @@ const TOOL_INPUT_BLOCKS = new Set(["tool_use", "server_tool_use", "mcp_tool_use"
  * The events of a recorded streamed message: message_start, then per
  * content block its start, one delta per field (text, input JSON,
  * thinking, signature) and stop, then message_delta and message_stop.
+ * A tool block's input JSON is the text the model streamed, when the
+ * recording kept it.
  */
 function replayEvents(call: RecordedLlmCall, params: Record<string, unknown> | undefined): unknown[] {
   const message = replayMessage(call, params);
+  const recordedBlocks = isRecord(call.output) ? asArray(safeGet(call.output, "content")) : [];
   const usage = safeGet(message, "usage");
   const events: unknown[] = [
     {
@@ -250,8 +305,12 @@ function replayEvents(call: RecordedLlmCall, params: Record<string, unknown> | u
         delta({ type: "signature_delta", signature });
       }
     } else if (TOOL_INPUT_BLOCKS.has(type) && Object.prototype.hasOwnProperty.call(block, "input")) {
+      const input = safeGet(block, "input");
       events.push({ type: "content_block_start", index, content_block: { ...block, input: {} } });
-      delta({ type: "input_json_delta", partial_json: JSON.stringify(safeGet(block, "input")) ?? "" });
+      delta({
+        type: "input_json_delta",
+        partial_json: streamedInputJson(recordedBlocks[index], input) ?? JSON.stringify(input) ?? "",
+      });
     } else {
       events.push({ type: "content_block_start", index, content_block: block });
     }

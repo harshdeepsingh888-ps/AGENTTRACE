@@ -160,7 +160,7 @@ describe("Replay from here", () => {
       "1 step (200 tokens, $0.000039) will be served from the recording.",
     );
     const code = within(dialog).getByText(/at\.replay\(/);
-    expect(code.textContent).toContain(`{ sourceTraceId: "${TRACE_ID}", fromSpanId: "a000000000000003" }`);
+    expect(code.textContent).toContain(`  {\n    sourceTraceId: "${TRACE_ID}",\n    fromSpanId: "a000000000000003",\n  },`);
     expect(code.textContent).toContain("console.log(result.traceId, result.divergences);");
 
     await user.click(within(dialog).getByRole("button", { name: "Copy replay code" }));
@@ -185,7 +185,8 @@ describe("Replay from here", () => {
 
     await user.click(await screen.findByRole("button", { name: "Replay from here" }));
     expect(screen.getByTestId("replay-served")).toHaveTextContent(
-      "3 steps (200 tokens, $0.000039) will be served from the recording.",
+      // The two get_weather calls recorded no cost: the total is unknown.
+      "3 steps (200 tokens) will be served from the recording.",
     );
     await user.click(screen.getByRole("dialog").parentElement as HTMLElement);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

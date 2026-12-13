@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "esModuleInterop": true,
+    "isolatedModules": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    // Inside this repository the example runs on the SDK's source; tsx
+    // reads these paths too. An app of your own imports the installed package.
+    "paths": {
+      "@agenttrace/sdk": ["../../packages/sdk/src/index.ts"],
+      "@agenttrace/sdk/testing": ["../../packages/sdk/src/testing.ts"]
+    }
+  },
+  "include": ["src", "test"]
+}

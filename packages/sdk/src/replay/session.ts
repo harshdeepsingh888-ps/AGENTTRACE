@@ -17,6 +17,7 @@ import type {
   CassetteSpan,
   ReplayDivergence,
   ReplayDivergenceKind,
+  ReplayDivergenceRegion,
   ReplayMode,
   ReplayResult,
   ReplayStep,
@@ -149,7 +150,8 @@ export interface SessionSettings {
  */
 export class ReplaySession {
   readonly cassette: Cassette;
-  readonly point: SourceNode;
+  /** The replay point; undefined in a full replay, where every call is "before". */
+  readonly point: SourceNode | undefined;
   private readonly root: SourceNode;
   private readonly nodes: SourceNode[] = [];
   private readonly pointAncestors = new Set<SourceNode>();
@@ -166,7 +168,7 @@ export class ReplaySession {
 
   constructor(
     cassette: Cassette,
-    fromSpanId: string,
+    fromSpanId: string | undefined,
     readonly settings: SessionSettings,
   ) {
     this.cassette = cassette;
@@ -222,6 +224,11 @@ export class ReplaySession {
     this.root = build(firstRoot, undefined);
     this.nodes.sort((a, b) => a.span.sequence - b.span.sequence);
 
+    if (fromSpanId === undefined) {
+      this.point = undefined;
+      this.checkNeededRecordings();
+      return;
+    }
     if (!isSpanId(fromSpanId) || !byId.has(fromSpanId)) {
       throw new ReplaySetupError(
         "span_not_found",
@@ -312,7 +319,7 @@ export class ReplaySession {
     if (this.pointAncestors.has(node)) {
       return "ancestor";
     }
-    return node.span.sequence < this.point.span.sequence ? "before" : "after";
+    return this.point === undefined || node.span.sequence < this.point.span.sequence ? "before" : "after";
   }
 
   /** The recorded input's hash; null when it cannot be compared. */
@@ -408,6 +415,7 @@ export class ReplaySession {
     }
     this.addDivergence({
       kind: "unexpected_trace",
+      region: this.pointStarted ? "after" : "before",
       name,
       spanKind: "agent",
       message: `A second trace, ${JSON.stringify(name)}, started inside the replayed function; it is recorded as a normal trace`,
@@ -481,6 +489,10 @@ export class ReplaySession {
     if (source !== undefined) {
       source.consumed = true;
     }
+    // When it happened, not where the matched span was recorded: decided
+    // before a replay point that starts now marks the run as past it.
+    const divergenceRegion: ReplayDivergenceRegion =
+      source !== undefined && source === this.point ? "point" : this.pointStarted ? "after" : "before";
     const region = source === undefined ? undefined : this.region(source);
     if (region === "point") {
       this.pointStarted = true;
@@ -509,6 +521,7 @@ export class ReplaySession {
     if (divergence !== undefined) {
       const recorded: ReplayDivergence = {
         kind: divergence.kind,
+        region: divergenceRegion,
         name: call.name,
         spanKind: call.kind,
         spanId,
@@ -533,7 +546,9 @@ export class ReplaySession {
     }
     if (parent === undefined) {
       sink.setSdkAttribute(REPLAY_SOURCE_TRACE_ATTRIBUTE, this.cassette.trace.traceId);
-      sink.setSdkAttribute(REPLAY_FROM_SPAN_ATTRIBUTE, this.point.span.spanId);
+      if (this.point !== undefined) {
+        sink.setSdkAttribute(REPLAY_FROM_SPAN_ATTRIBUTE, this.point.span.spanId);
+      }
     }
 
     return { session: this, source, action: decided.action, mode: decided.mode, error, step };
@@ -617,6 +632,9 @@ export class ReplaySession {
         if (expected) {
           this.divergences.push({
             kind: "missing_call",
+            // Never made, so placed where it was recorded: a call recorded
+            // after the replay point no longer being made is expected.
+            region: this.region(node) === "after" ? "after" : "before",
             name: node.span.name,
             spanKind: node.span.kind,
             sourceSpanId: node.span.spanId,
@@ -624,13 +642,15 @@ export class ReplaySession {
           });
         }
       }
-      if (!this.pointStarted) {
+      const point = this.point;
+      if (point !== undefined && !this.pointStarted) {
         this.divergences.push({
           kind: "replay_point_not_reached",
-          name: this.point.span.name,
-          spanKind: this.point.span.kind,
-          sourceSpanId: this.point.span.spanId,
-          message: `The replay never reached ${this.point.span.kind} ${JSON.stringify(this.point.span.name)} (${this.point.span.spanId})`,
+          region: "point",
+          name: point.span.name,
+          spanKind: point.span.kind,
+          sourceSpanId: point.span.spanId,
+          message: `The replay never reached ${point.span.kind} ${JSON.stringify(point.span.name)} (${point.span.spanId})`,
         });
       }
       this.finished = true;
@@ -643,9 +663,9 @@ export class ReplaySession {
     return {
       traceId: this.replayTraceId ?? zeroTraceId,
       sourceTraceId: this.cassette.trace.traceId,
-      fromSpanId: this.point.span.spanId,
+      fromSpanId: this.point?.span.spanId ?? null,
       outcome,
-      reachedReplayPoint: this.pointStarted,
+      reachedReplayPoint: this.point === undefined ? null : this.pointStarted,
       inputsVerified: this.inputsVerified,
       divergences: [...this.divergences],
       calls,

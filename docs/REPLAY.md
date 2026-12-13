@@ -41,26 +41,29 @@ npm run replay -w examples/basic-agent -- <traceId>
 ```
 
 ```text
-Replaying trace ed557996c584499e0cb5ee691c4aec5b from span 02ac7f017f57558b, with the weather API fixed.
+Replaying trace e38b03f481a90be7afca1039d1a27b8a from span 98c0f8d81ebc5d34, with the weather API fixed.
 
-  agent weather-agent     ran live (70 ms)
+  agent weather-agent     ran live (95 ms)
     llm chat gpt-4o-mini  served from recording (0 ms, $0)
-    tool get_weather      ran live (27 ms)
-    llm chat gpt-4o-mini  ran live (33 ms)
+    tool get_weather      ran live (25 ms)
+    llm chat gpt-4o-mini  ran live (37 ms)
 
 Answer: It's 14°C with light rain in Oslo, so yes, take an umbrella.
 
-Divergences (1):
-  missing_call: The recorded tool "get_weather" (ad8f059854b78d97) was not called in the replay
+No divergences: up to the replay point, every call matched the recording.
 
-Replay trace ID: 3d77586044a22b5dbcc147c36edfaac6 (4 spans sent, 0 dropped)
+Changed after the replay point (1):
+  missing_call: The recorded tool "get_weather" (f0acff8f87a6b1cc) was not called in the replay
+
+Replay trace ID: ba1c8f92a7eecd60517810488c3f3aaa (4 spans sent, 0 dropped)
 Compare it with the recording in the web UI:
-  http://localhost:4000/diff?base=ed557996c584499e0cb5ee691c4aec5b&head=3d77586044a22b5dbcc147c36edfaac6
+  http://localhost:4000/diff?base=e38b03f481a90be7afca1039d1a27b8a&head=ba1c8f92a7eecd60517810488c3f3aaa
 ```
 
 The first LLM call came from the recording. `get_weather` ran live and
 succeeded, so the agent did not retry, and the retry the recording has is
-reported as `missing_call`. The diff page shows the same: the first LLM call
+reported as a `missing_call` changed after the replay point: expected, so it
+is listed apart from the divergences that would fail a test. The diff page shows the same: the first LLM call
 served, `get_weather` changed from error to ok (the first divergence), the
 retry only in the recording.
 
@@ -110,11 +113,19 @@ carries the hash of its whole value, so it is still compared, up to 8 times
 | `missing_call` | A recorded call the replay never made (only the topmost: not its children, and never the point itself) |
 | `replay_point_not_reached` | The replayed function finished without reaching the point |
 
-Before the point, a divergence means the recording can no longer stand in
-for the run: with `onDivergence: "error"` (the default) the call throws
-`ReplayDivergenceError`; with `"live"` it runs live and the replay goes on.
-After the point, divergences are expected (that is why you replay) and are
-only reported.
+Every divergence has a `region`, which says whether it matters:
+
+| Region | When | Meaning |
+| --- | --- | --- |
+| `before` | Before the replay point started | The run no longer does what the recording did, so the recording cannot stand in for it. With `onDivergence: "error"` (the default) the call throws `ReplayDivergenceError`; with `"live"` it runs live and the replay goes on |
+| `point` | At the replay point | Its input changed (it still runs live), or the replay never reached it (`replay_point_not_reached`) |
+| `after` | Once the replay point started | Expected: that part runs live, and replaying is how you find out it goes another way. Only reported, never thrown. A retry the recording needed and the replay no longer makes is a `missing_call` here |
+
+The region is decided by when the divergence happened, not by where the
+matched span was recorded. A `missing_call` has no live call, so it takes
+the region of the recorded span: `after` when it was recorded after the
+point, `before` otherwise. A test that replays a recording should fail on
+`before` and `point` divergences only.
 
 **The side-effect gate.** After the point, a `tool` call with an input the
 recording does not have would do something new: send another email, charge
@@ -234,7 +245,13 @@ responses rebuilt from the recording:
   as events.
 - Anthropic Messages: a `Message` with the recorded content blocks, stop
   reason and usage; streams are rebuilt as `message_start`, content block
-  and `message_stop` events.
+  and `message_stop` events. A tool call's `input_json_delta` carries the
+  input JSON text exactly as the model streamed it (spacing, `1.0`, key
+  order), in one piece, so code that keeps the streamed text gets the same
+  bytes. The SDK records that text next to the parsed `input`, under the
+  reserved key `agenttrace.input_json`, and never hands that key to your
+  code. A call recorded without streaming, or by an SDK from before this
+  key, has no such text: its input is written out with `JSON.stringify`.
 - The recorded model is kept, even if the request now names another.
 - The promise has `withResponse()`, with `response: null`. `asResponse()`
   rejects, and a served stream has no `tee()` or `toReadableStream()`: read
@@ -259,13 +276,24 @@ span of the caller. `at.replay` rejects only with `ReplaySetupError`, before
 Spans are sent as for any run; call `at.flush()` (or `at.shutdown()` before
 exiting) before opening the replay in the viewer.
 
+### Full replay
+
+Without `fromSpanId`, the whole run is replayed:
+- every matched `llm`, `tool` and `retrieval` call is served from the recording;
+- `agent` and `function` spans run again;
+- the result's `fromSpanId` and `reachedReplayPoint` are `null`.
+
+There is no replay point, so every divergence has region `before`. With
+the default `onDivergence: "error"`, a divergence throws at the call that
+diverged. This is the replay that [traces as tests](TESTING.md) use.
+
 ### ReplayOptions
 
 | Option | Type | Meaning |
 | --- | --- | --- |
 | `sourceTraceId` | string | The recorded trace, downloaded from the server. Give this or `cassette` |
 | `cassette` | `Cassette` | The recording itself (`GET /v1/traces/:traceId/cassette`), to replay without a server. Works with the SDK disabled |
-| `fromSpanId` | string | The span to replay from (required) |
+| `fromSpanId` | string | The span to replay from. Leave it out for a full replay (below) |
 | `liveTools` | `"all"` or `string[]` | Tools allowed to run live after the point with a new input. Default: none |
 | `onDivergence` | `"error"` or `"live"` | What a divergence before the point does. Default `"error"` |
 
@@ -274,11 +302,11 @@ exiting) before opening the replay in the viewer.
 | Field | Meaning |
 | --- | --- |
 | `traceId` | The replay trace: the first root span `fn` started. All zeros if it started none |
-| `sourceTraceId`, `fromSpanId` | As given |
+| `sourceTraceId`, `fromSpanId` | As given; `fromSpanId` is `null` for a full replay |
 | `outcome` | `{ ok: true, value }` or `{ ok: false, error }`: what `fn` returned or threw |
-| `reachedReplayPoint` | Whether the point ran |
+| `reachedReplayPoint` | Whether the point ran; `null` for a full replay |
 | `inputsVerified` | False when some call was matched by kind and name alone |
-| `divergences` | `ReplayDivergence[]`: `kind`, `name`, `spanKind`, `spanId?` (in the replay), `sourceSpanId?` (in the recording), `message` |
+| `divergences` | `ReplayDivergence[]`: `kind`, `region` (`"before"`, `"point"` or `"after"`), `name`, `spanKind`, `spanId?` (in the replay), `sourceSpanId?` (in the recording), `message` |
 | `calls` | `{ cached, live, blocked }`: spans of the replay trace by mode |
 | `steps` | `ReplayStep[]`, in the order they started: `spanId`, `parentSpanId`, `sourceSpanId`, `name`, `kind`, `mode`, `status`, `durationMs` |
 

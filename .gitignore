@@ -4,3 +4,5 @@ dist/
 *.log
 test-results/
 playwright-report/
+examples/study-agent/out/
+.agenttrace/reports/
