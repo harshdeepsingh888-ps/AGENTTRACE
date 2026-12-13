@@ -434,3 +434,14 @@ test("a value too large to hash quickly is truncated without a sha256", () => {
   assert.equal(marker[TRUNCATED_KEY], true);
   assert.equal(TRUNCATED_SHA256_KEY in marker, false);
 });
+
+test("the cross-language contract fixture is up to date", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { contractFixtureText } = await import("./helpers/contract-fixture");
+  const committed = readFileSync(new URL("../../../fixtures/contract/canonical.json", import.meta.url), "utf8");
+  assert.equal(
+    committed.replace(/\r\n/g, "\n"),
+    contractFixtureText(),
+    "fixtures/contract/canonical.json is stale: run npm run contract:fixture -w @agenttrace/sdk",
+  );
+});
