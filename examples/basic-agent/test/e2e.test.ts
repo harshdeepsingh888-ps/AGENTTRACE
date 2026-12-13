@@ -1,84 +1,30 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
-import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { after, before, describe, test } from "node:test";
 
 import { createAgentTrace } from "@agenttrace/sdk";
-import { Pool } from "pg";
 
-import { createApp } from "../../../packages/server/src/app";
-import { DEFAULT_INGEST_MAX_BODY_BYTES } from "../../../packages/server/src/config/limits";
-import { runMigrations } from "../../../packages/server/src/config/migrate";
-import { generateApiKey } from "../../../packages/server/src/modules/auth/api-keys";
-import { createApiKeysRepository } from "../../../packages/server/src/modules/auth/api-keys.repo";
-import { findProjectIdByApiKey } from "../../../packages/server/src/modules/auth/api-keys.service";
-import { createTracingRepository } from "../../../packages/server/src/modules/tracing/tracing.repo";
-import {
-  getCassette,
-  getDiff,
-  getSpan,
-  getTraceDetail,
-  getTraceOutline,
-  ingestSpans,
-  listTraces,
-} from "../../../packages/server/src/modules/tracing/tracing.service";
 import type { SpanNode, TraceDetail } from "../../../packages/server/src/modules/tracing/types";
 import { MODEL, runAgent } from "../src/agent";
 import { createFakeOpenAI, FAKE_MODEL_VERSION, FAKE_USAGE } from "../src/fake-openai";
+import { SKIP_REASON, startTestServer, TEST_DATABASE_URL, type TestServer } from "./harness";
 
 /**
  * The whole path: the example agent, the SDK sending over real HTTP, the
  * server app in this process, and PostgreSQL. Runs only when
- * TEST_DATABASE_URL is set; every repository is built on a pool for that
- * database, so nothing reaches DATABASE_URL.
+ * TEST_DATABASE_URL is set (see harness.ts).
  */
-const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL?.trim() || undefined;
-const SKIP_REASON =
-  "TEST_DATABASE_URL is not set: skipping the end-to-end test " +
-  "(set it to a disposable database to run it)";
-
 describe("the example agent, end to end", { skip: TEST_DATABASE_URL === undefined ? SKIP_REASON : false }, () => {
-  let pool: Pool;
-  let server: Server;
+  let server: TestServer;
   let baseUrl: string;
   let apiKey: string;
 
   before(async () => {
-    await runMigrations(TEST_DATABASE_URL);
-    pool = new Pool({ connectionString: TEST_DATABASE_URL });
-    const tracing = { repository: createTracingRepository(pool) };
-    const apiKeys = { repository: createApiKeysRepository(pool) };
-
-    const generated = generateApiKey();
-    await apiKeys.repository.createApiKey(`e2e-${randomUUID()}`, {
-      keyHash: generated.keyHash,
-      keyPrefix: generated.keyPrefix,
-    });
-    apiKey = generated.key;
-
-    const app = createApp({
-      v1: {
-        findProjectIdByApiKey: (key) => findProjectIdByApiKey(key, apiKeys),
-        ingestSpans: (projectId, spans) => ingestSpans(projectId, spans, tracing),
-        listTraces: (projectId, query) => listTraces(projectId, query, tracing),
-        getTraceDetail: (projectId, traceId) => getTraceDetail(projectId, traceId, tracing),
-        getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId, tracing),
-        getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, tracing),
-        getCassette: (projectId, traceId) => getCassette(projectId, traceId, tracing),
-        getDiff: (projectId, base, head) => getDiff(projectId, base, head, tracing),
-        ingestMaxBodyBytes: DEFAULT_INGEST_MAX_BODY_BYTES,
-      },
-    });
-    server = await new Promise<Server>((resolve) => {
-      const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
-    });
-    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    server = await startTestServer(TEST_DATABASE_URL ?? "");
+    ({ baseUrl, apiKey } = server);
   });
 
   after(async () => {
-    await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
-    await pool?.end();
+    await server?.close();
   });
 
   test("the trace reads back with its tree, statuses, token totals and order", async () => {
