@@ -156,9 +156,10 @@ def test_anthropic_stream_keeps_the_tool_input_json_text() -> None:
     (span,) = llm_spans(at, transport)
     assert span["output"] == {"role": "assistant", "content": [
         {"type": "text", "text": "Checking weather."},
-        {"type": "tool_use", "id": "toolu_1", "name": "get_weather", "input": {"city": "Paris"}},
+        {"type": "tool_use", "id": "toolu_1", "name": "get_weather", "input": {"city": "Paris"},
+         "agenttrace.input_json": '{"city": "Paris"}'},
     ]}
-    assert span["attributes"]["agenttrace.anthropic.tool_input_json"] == [{"index": 1, "json": '{"city": "Paris"}'}]
+    assert not any(key.startswith("agenttrace.anthropic") for key in span["attributes"])
     assert span["inputTokens"] == 15 and span["outputTokens"] == 30
     assert span["attributes"]["gen_ai.response.finish_reasons"] == ["tool_use"]
 

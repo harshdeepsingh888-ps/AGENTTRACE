@@ -22,12 +22,11 @@ from ._recorded import RecordedLlmCall, recorded_finish_reasons, recorded_id, re
 
 CACHE_READ_TOKENS = "gen_ai.usage.cache_read.input_tokens"
 CACHE_CREATION_TOKENS = "gen_ai.usage.cache_creation.input_tokens"
-#: The tool-input JSON text a recorded stream carried, [{index, json}], so a
-#: replayed stream sends the same text rather than a re-serialization.
-TOOL_INPUT_JSON_ATTRIBUTE = "agenttrace.anthropic.tool_input_json"
-
-#: Where the TypeScript SDK keeps the same text: on the recorded content block itself.
-BLOCK_INPUT_JSON_KEY = "agenttrace.input_json"
+#: Reserved key on a recorded tool_use (server_tool_use, mcp_tool_use) block of a streamed
+#: message: the input JSON text exactly as the model streamed it. `input` holds the parsed value,
+#: which has lost the text's spacing, number forms (1.0) and key order; a replayed stream sends
+#: this text again. Never handed to user code. Same key as the TypeScript SDK.
+TOOL_INPUT_JSON_KEY = "agenttrace.input_json"
 
 _TOOL_INPUT_BLOCKS = {"tool_use", "server_tool_use", "mcp_tool_use"}
 
@@ -119,19 +118,16 @@ class _Accumulator:
         if self.message is None and not self.blocks:
             return None
         content = []
-        tool_input_json = []
         for index in sorted(self.blocks):
             state = self.blocks[index]
             block = state["block"]
             if state["partial_json"]:
-                tool_input_json.append({"index": index, "json": state["partial_json"]})
                 try:
                     block["input"] = json.loads(state["partial_json"])
                 except ValueError:
-                    block["input"] = state["partial_json"]
+                    block["input"] = state["partial_json"]  # Cut off mid-stream: keep the raw text.
+                block[TOOL_INPUT_JSON_KEY] = state["partial_json"]
             content.append(block)
-        if tool_input_json:
-            span.set_raw_sdk_attribute(TOOL_INPUT_JSON_ATTRIBUTE, tool_input_json)
         role = read_string(self.message, "role") if self.message is not None else None
         span.set_output({"role": role or "assistant", "content": content})
         return None
@@ -151,21 +147,10 @@ def _replay_usage(call: RecordedLlmCall) -> dict[str, Any]:
     return usage
 
 
-def _recorded_tool_json(call: RecordedLlmCall) -> dict[int, str]:
-    entries = call.attributes.get(TOOL_INPUT_JSON_ATTRIBUTE)
-    found: dict[int, str] = {}
-    for entry in entries if isinstance(entries, list) else []:
-        if isinstance(entry, dict) and isinstance(entry.get("json"), str):
-            index = entry.get("index")
-            if isinstance(index, int) and not isinstance(index, bool):
-                found[index] = entry["json"]
-    return found
-
-
 def _api_block(block: Any) -> Any:
     """A recorded content block as the API sent it, without the SDK's reserved key."""
-    if isinstance(block, dict) and BLOCK_INPUT_JSON_KEY in block:
-        return {key: value for key, value in block.items() if key != BLOCK_INPUT_JSON_KEY}
+    if isinstance(block, dict) and TOOL_INPUT_JSON_KEY in block:
+        return {key: value for key, value in block.items() if key != TOOL_INPUT_JSON_KEY}
     return block
 
 
@@ -211,7 +196,7 @@ class AnthropicAdapter:
 
     def replay_response(self, call: RecordedLlmCall, params: dict[str, Any] | None) -> dict[str, Any]:
         if isinstance(call.output, dict) and read_string(call.output, "type") == "message":
-            return call.output
+            return {**call.output, "content": [_api_block(block) for block in as_list(call.output.get("content"))]}
         recorded = call.output if isinstance(call.output, dict) else {}
         reasons = recorded_finish_reasons(call)
         return {
@@ -229,7 +214,6 @@ class AnthropicAdapter:
         recorded_blocks = as_list(call.output.get("content")) if isinstance(call.output, dict) else []
         message = self.replay_response(call, params)
         usage = message.get("usage") if isinstance(message.get("usage"), dict) else {}
-        tool_json = _recorded_tool_json(call)
         events: list[dict[str, Any]] = [{
             "type": "message_start",
             "message": {**message, "content": [], "stop_reason": None, "stop_sequence": None,
@@ -260,9 +244,11 @@ class AnthropicAdapter:
                 events.append({"type": "content_block_start", "index": index,
                                "content_block": {**block, "input": {}}})
                 recorded_block = recorded_blocks[index] if index < len(recorded_blocks) else None
-                text = _streamed_input_json(tool_json.get(index), block["input"])
-                if text is None and isinstance(recorded_block, dict):
-                    text = _streamed_input_json(recorded_block.get(BLOCK_INPUT_JSON_KEY), block["input"])
+                text = (
+                    _streamed_input_json(recorded_block.get(TOOL_INPUT_JSON_KEY), block["input"])
+                    if isinstance(recorded_block, dict)
+                    else None
+                )
                 delta({"type": "input_json_delta",
                        "partial_json": text if text is not None else dumps(block["input"])})
             else:
