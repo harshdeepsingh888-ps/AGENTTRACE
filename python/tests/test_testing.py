@@ -84,6 +84,7 @@ async def test_async_cassette_test(tmp_path) -> None:
 
 def test_the_pytest_fixture(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTTRACE_RECORD", raising=False)
+    pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function\n")
     pytester.makepyfile(
         """
         from agenttrace import AgentTrace
