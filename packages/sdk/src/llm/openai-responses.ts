@@ -1,6 +1,7 @@
 import { safeGet } from "../serialize";
 import type { RecordingSpan } from "../tracer";
 import {
+  asArray,
   FINISH_REASONS_ATTRIBUTE,
   isRecord,
   readNumber,
@@ -10,6 +11,13 @@ import {
   type ReportedFailure,
   type StreamAccumulator,
 } from "./common";
+import {
+  createdSeconds,
+  recordedFinishReasons,
+  recordedId,
+  recordedModel,
+  type RecordedLlmCall,
+} from "./replay";
 
 /** Stream events that carry the finished response. */
 const FINAL_EVENTS = new Set(["response.completed", "response.incomplete", "response.failed"]);
@@ -111,6 +119,116 @@ function createAccumulator(): StreamAccumulator {
   };
 }
 
+/** The text of a response's output_text parts, as the client's output_text is. */
+function outputText(items: readonly unknown[]): string {
+  const texts: string[] = [];
+  for (const item of items) {
+    if (!isRecord(item) || readString(item, "type") !== "message") {
+      continue;
+    }
+    for (const part of asArray(safeGet(item, "content"))) {
+      if (isRecord(part) && readString(part, "type") === "output_text") {
+        texts.push(readString(part, "text") ?? "");
+      }
+    }
+  }
+  return texts.join("");
+}
+
+/** A recording of a whole response (one without output) is served as it is. */
+function isWholeResponse(output: unknown): output is Record<string, unknown> {
+  return isRecord(output) && readString(output, "object") === "response";
+}
+
+/** The response as the API sends it, rebuilt from a recorded call: no output_text. */
+function wireResponse(call: RecordedLlmCall, params: Record<string, unknown> | undefined): Record<string, unknown> {
+  if (isWholeResponse(call.output)) {
+    return call.output;
+  }
+  // The finish reason recorded is the incomplete reason, else the status.
+  const reason = recordedFinishReasons(call)[0];
+  const incomplete = reason !== undefined && reason !== "completed";
+  const input = call.usage.inputTokens ?? 0;
+  const output = call.usage.outputTokens ?? 0;
+  return {
+    id: recordedId(call, "resp_replay_"),
+    object: "response",
+    created_at: createdSeconds(call),
+    status: incomplete ? "incomplete" : "completed",
+    model: recordedModel(call, params),
+    output: Array.isArray(call.output) ? call.output : [],
+    usage: { input_tokens: input, output_tokens: output, total_tokens: input + output },
+    error: null,
+    incomplete_details: incomplete ? { reason } : null,
+  };
+}
+
+function replayResponse(call: RecordedLlmCall, params: Record<string, unknown> | undefined): unknown {
+  const response = wireResponse(call, params);
+  return { ...response, output_text: outputText(asArray(safeGet(response, "output"))) };
+}
+
+/**
+ * The events of a recorded streamed response, in the order the API sends
+ * them, so the client's responses.stream() helper accepts them:
+ * response.created, then per output item its added, part and delta, done
+ * events, then response.completed (or .incomplete) with the whole response.
+ */
+function replayEvents(call: RecordedLlmCall, params: Record<string, unknown> | undefined): unknown[] {
+  const response = wireResponse(call, params);
+  const events: unknown[] = [];
+  const emit = (type: string, fields: Record<string, unknown>) =>
+    events.push({ type, sequence_number: events.length, ...fields });
+
+  emit("response.created", {
+    response: { ...response, status: "in_progress", output: [], usage: null, incomplete_details: null },
+  });
+  asArray(safeGet(response, "output")).forEach((item, outputIndex) => {
+    if (!isRecord(item)) {
+      return;
+    }
+    const type = readString(item, "type");
+    const itemId = readString(item, "id");
+    if (type === "message") {
+      emit("response.output_item.added", {
+        output_index: outputIndex,
+        item: { ...item, status: "in_progress", content: [] },
+      });
+      asArray(safeGet(item, "content")).forEach((part, contentIndex) => {
+        const where = { item_id: itemId, output_index: outputIndex, content_index: contentIndex };
+        const partType = isRecord(part) ? readString(part, "type") : undefined;
+        if (isRecord(part) && partType === "output_text") {
+          const text = readString(part, "text") ?? "";
+          emit("response.content_part.added", { ...where, part: { ...part, text: "", annotations: [] } });
+          emit("response.output_text.delta", { ...where, delta: text, logprobs: [] });
+          emit("response.output_text.done", { ...where, text, logprobs: [] });
+        } else if (isRecord(part) && partType === "refusal") {
+          const refusal = readString(part, "refusal") ?? "";
+          emit("response.content_part.added", { ...where, part: { ...part, refusal: "" } });
+          emit("response.refusal.delta", { ...where, delta: refusal });
+          emit("response.refusal.done", { ...where, refusal });
+        } else {
+          emit("response.content_part.added", { ...where, part });
+        }
+        emit("response.content_part.done", { ...where, part });
+      });
+    } else if (type === "function_call") {
+      const args = readString(item, "arguments") ?? "";
+      emit("response.output_item.added", {
+        output_index: outputIndex,
+        item: { ...item, status: "in_progress", arguments: "" },
+      });
+      emit("response.function_call_arguments.delta", { item_id: itemId, output_index: outputIndex, delta: args });
+      emit("response.function_call_arguments.done", { item_id: itemId, output_index: outputIndex, arguments: args });
+    } else {
+      emit("response.output_item.added", { output_index: outputIndex, item });
+    }
+    emit("response.output_item.done", { output_index: outputIndex, item });
+  });
+  emit(readString(response, "status") === "incomplete" ? "response.incomplete" : "response.completed", { response });
+  return events;
+}
+
 /** client.responses.create: OpenAI's Responses API. */
 export const openAIResponsesAdapter: LlmAdapter = {
   provider: "openai",
@@ -126,4 +244,6 @@ export const openAIResponsesAdapter: LlmAdapter = {
   },
 
   createStreamAccumulator: createAccumulator,
+  replayResponse,
+  replayEvents,
 };
