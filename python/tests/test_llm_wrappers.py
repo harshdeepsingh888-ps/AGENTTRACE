@@ -183,3 +183,12 @@ def test_untraced_when_the_sdk_is_disabled() -> None:
     mock = MockLlm("openai").json(chat_completion())
     client = wrap_openai(mock.client(), agent_trace=at)
     assert client.chat.completions.create(model="m", messages=[]).id == "chatcmpl-1"
+
+
+def test_llm_calls_are_captured_by_record_without_a_server() -> None:
+    from agenttrace import AgentTrace
+
+    at = AgentTrace(enabled=False, logger=lambda p: None)
+    client = wrap_openai(MockLlm("openai").json(chat_completion()).client(), agent_trace=at)
+    result = at.record(at.trace("agent")(lambda: client.chat.completions.create(model="m", messages=[])))
+    assert [span["kind"] for span in result.cassette["spans"]] == ["agent", "llm"]

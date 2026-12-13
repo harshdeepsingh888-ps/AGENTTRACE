@@ -253,7 +253,7 @@ def trace_llm_call(
     agent_trace: Any,
 ) -> Any:
     tracer = _resolve_tracer(agent_trace)
-    if tracer is None or (not tracer.recording and tracer.active_replays == 0):
+    if tracer is None or not tracer.active:
         return original(*args, **kwargs)
     params = dict(kwargs)
     streamed = params.get("stream") is True
@@ -294,7 +294,7 @@ async def trace_llm_call_async(
     agent_trace: Any,
 ) -> Any:
     tracer = _resolve_tracer(agent_trace)
-    if tracer is None or (not tracer.recording and tracer.active_replays == 0):
+    if tracer is None or not tracer.active:
         return await original(*args, **kwargs)
     params = dict(kwargs)
     streamed = params.get("stream") is True

@@ -450,13 +450,18 @@ class Tracer:
     def capture_content(self) -> bool:
         return self.config.capture_content
 
+    @property
+    def active(self) -> bool:
+        """Whether spans are made at all: recording, or inside a replay or at.record."""
+        return self.recording or self.active_replays > 0 or self.active_captures > 0
+
     def active_span(self) -> RecordingSpan | None:
         context = self.storage.get()
         return context.span if context else None
 
     def start_span(self, request: StartSpanRequest) -> RecordingSpan | None:
         """A new span, or None if nothing is recorded. Never raises."""
-        if not self.recording and self.active_replays == 0 and self.active_captures == 0:
+        if not self.active:
             return None
         try:
             parent = None if request.new_trace else self.storage.get()
