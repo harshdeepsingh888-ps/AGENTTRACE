@@ -8,7 +8,7 @@ import {
   TRUNCATED_FIELDS_ATTRIBUTE,
 } from "../attributes";
 import { canonicalSha256 } from "../canonical";
-import { TRUNCATED_KEY, TRUNCATED_SHA256_KEY, toJsonValue } from "../serialize";
+import { legacyBinaryValue, TRUNCATED_KEY, TRUNCATED_SHA256_KEY, toJsonValue } from "../serialize";
 import type { JsonValue, SpanKind, SpanStatus } from "../types";
 import { isSpanId } from "./cassette";
 import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "./errors";
@@ -116,11 +116,25 @@ function firstUnconsumed(list: { nodes: SourceNode[]; next: number }): SourceNod
  * the size limit carries the same hash of its whole value in its marker.
  */
 export function liveInputHash(input: { value: unknown } | undefined): string {
+  return liveInputHashes(input).hash;
+}
+
+/**
+ * liveInputHash, and `legacy`: the hash of the input as a recording from
+ * before binary hashes holds it ("[Binary N bytes]"), when the input has
+ * binary data. A recorded input equal to either is the same input, so an
+ * old recording still matches, its binaries compared by length only.
+ */
+export function liveInputHashes(input: { value: unknown } | undefined): { hash: string; legacy: string | undefined } {
   if (input === undefined) {
-    return ABSENT;
+    return { hash: ABSENT, legacy: undefined };
   }
   const value = toJsonValue(input.value);
-  return value === undefined ? ABSENT : canonicalSha256(value);
+  if (value === undefined) {
+    return { hash: ABSENT, legacy: undefined };
+  }
+  const legacy = legacyBinaryValue(value);
+  return { hash: canonicalSha256(value), legacy: legacy === undefined ? undefined : canonicalSha256(legacy) };
 }
 
 /**
@@ -366,16 +380,19 @@ export class ReplaySession {
     parent: SourceNode,
     call: ReplayCall,
     liveHash: string | undefined,
+    legacyHash: string | undefined,
   ): { node: SourceNode; outcome: "equal" | "unverified" | "mismatch" } | undefined {
     const group = parent.groups.get(groupKey(call.kind, call.name));
     if (group === undefined) {
       return undefined;
     }
-    if (liveHash !== undefined) {
-      const bucket = this.byHash(group).get(liveHash);
-      const equal = bucket === undefined ? undefined : firstUnconsumed(bucket);
-      if (equal !== undefined) {
-        return { node: equal, outcome: "equal" };
+    for (const hash of [liveHash, legacyHash]) {
+      if (hash !== undefined) {
+        const bucket = this.byHash(group).get(hash);
+        const equal = bucket === undefined ? undefined : firstUnconsumed(bucket);
+        if (equal !== undefined) {
+          return { node: equal, outcome: "equal" };
+        }
       }
     }
     const node = firstUnconsumed(group);
@@ -441,7 +458,9 @@ export class ReplaySession {
     parent: SpanReplay | undefined,
     sink: ReplayAttributeSink,
   ): SpanReplay {
-    const liveHash = this.settings.captureContent ? liveInputHash(call.input) : undefined;
+    const hashes = this.settings.captureContent ? liveInputHashes(call.input) : undefined;
+    const liveHash = hashes?.hash;
+    const legacyHash = hashes?.legacy;
     let source: SourceNode | undefined;
     let divergence: { kind: ReplayDivergenceKind; message: string } | undefined;
     let comparison: "equal" | "unverified" | "mismatch" | undefined;
@@ -459,10 +478,11 @@ export class ReplaySession {
         comparison = "unverified";
       } else {
         const hash = this.sourceHash(this.root);
-        comparison = hash === null ? "unverified" : hash === liveHash ? "equal" : "mismatch";
+        comparison =
+          hash === null ? "unverified" : hash === liveHash || hash === legacyHash ? "equal" : "mismatch";
       }
     } else if (parent.source !== undefined && parent.action === "run") {
-      const found = this.match(parent.source, call, liveHash);
+      const found = this.match(parent.source, call, liveHash, legacyHash);
       if (found !== undefined) {
         source = found.node;
         comparison = found.outcome;

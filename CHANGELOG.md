@@ -34,6 +34,12 @@ The server and the web UI are not published; they ship from this repository.
 - When the span queue is full, the oldest queued span is dropped to make room for the new one (it was the new one).
 - At exit, with the server unreachable, the process no longer waits for every batch's retries: the `beforeExit` flush tries once, then drops and counts the queued spans, with one warning. A process with 2,000 spans queued took 27 s to exit; it now exits within a few seconds.
 - A span exports at most 224 of its own attributes, the first ones set. It records how many it left out in `agenttrace.dropped_attributes`, since the server takes 256 keys per span.
+- Binary data is recorded as `"[Binary N bytes sha256:<64 hex>]"`, with the SHA-256 of its bytes, in both the
+  TypeScript and the Python SDK. Before, two different binaries of the same length were recorded alike
+  (`"[Binary N bytes]"`), so their inputs hashed equal and a replay could serve the wrong call.
+  - Recordings with the old marker still replay without `input_mismatch`: their binaries are compared by length
+    only. See [docs/REPLAY.md](docs/REPLAY.md).
+  - Inputs with binary data now hash differently, so a span's input hash differs from one recorded before.
 
 ### Fixed
 

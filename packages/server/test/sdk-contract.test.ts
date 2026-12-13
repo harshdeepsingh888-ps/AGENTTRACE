@@ -135,3 +135,16 @@ test("a span with more attributes than the server takes is cut by the SDK, and t
   assert.equal(attributes["user.224"], undefined);
   assert.equal(attributes["agenttrace.dropped_attributes"], 77);
 });
+
+test("spans the Python SDK sends pass the server's validation", async () => {
+  // Written by python/tests/test_python_spans_fixture.py from hostile values.
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const body: unknown = JSON.parse(
+    readFileSync(join(__dirname, "..", "..", "..", "fixtures", "contract", "python-spans.json"), "utf8"),
+  );
+  const result = validateSpanBatch(body);
+  assert.ok(result.ok, JSON.stringify(result.ok ? [] : result.issues.slice(0, 5)));
+  assert.equal(result.spans.length, 5);
+  assert.ok(Buffer.byteLength(JSON.stringify(body)) <= DEFAULT_INGEST_MAX_BODY_BYTES);
+});

@@ -1,0 +1,108 @@
+{
+  "format": "agenttrace.cassette",
+  "version": 1,
+  "exportedAt": "2026-12-13T12:00:01.000Z",
+  "trace": {
+    "traceId": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "name": "agent",
+    "status": "ok",
+    "startedAt": "2026-12-13T12:00:00.000Z",
+    "endedAt": "2026-12-13T12:00:00.900Z",
+    "durationMs": 900,
+    "spanCount": 2
+  },
+  "spans": [
+    {
+      "spanId": "b1b1b1b1b1b1b1b1",
+      "parentSpanId": null,
+      "name": "agent",
+      "kind": "agent",
+      "sequence": 0,
+      "startTime": "2026-12-13T12:00:00.000Z",
+      "endTime": "2026-12-13T12:00:00.900Z",
+      "status": "ok",
+      "attributes": {},
+      "model": null,
+      "provider": null,
+      "usage": {
+        "inputTokens": null,
+        "outputTokens": null,
+        "costUsd": null
+      }
+    },
+    {
+      "spanId": "c1c1c1c1c1c1c1c1",
+      "parentSpanId": "b1b1b1b1b1b1b1b1",
+      "name": "chat claude-sonnet-4-5",
+      "kind": "llm",
+      "sequence": 1,
+      "startTime": "2026-12-13T12:00:00.100Z",
+      "endTime": "2026-12-13T12:00:00.800Z",
+      "status": "ok",
+      "input": {
+        "model": "claude-sonnet-4-5",
+        "max_tokens": 256,
+        "messages": [
+          {
+            "role": "user",
+            "content": "Weather in Paris tomorrow?"
+          }
+        ],
+        "tools": [
+          {
+            "name": "get_weather",
+            "description": "Weather forecast",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "days": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        ],
+        "stream": true
+      },
+      "output": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Let me check the forecast."
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_01",
+            "name": "get_weather",
+            "input": {
+              "unit": "celsius",
+              "city": "Paris",
+              "days": 1
+            },
+            "agenttrace.input_json": "{ \"unit\" : \"celsius\",  \"city\":\"Paris\" , \"days\": 1.0 }"
+          }
+        ]
+      },
+      "attributes": {
+        "gen_ai.response.id": "msg_01",
+        "gen_ai.response.finish_reasons": [
+          "tool_use"
+        ]
+      },
+      "model": "claude-sonnet-4-5-20250929",
+      "provider": "anthropic",
+      "usage": {
+        "inputTokens": 420,
+        "outputTokens": 38,
+        "costUsd": null
+      }
+    }
+  ]
+}

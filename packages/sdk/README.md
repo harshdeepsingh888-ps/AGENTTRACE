@@ -410,7 +410,7 @@ without throwing:
 | `Set` | An array |
 | `Date` | An ISO string |
 | `Error` | `{ name, message }` |
-| Binary data | `"[Binary N bytes]"` |
+| Binary data | `"[Binary N bytes sha256:<hex>]"`: its length and the SHA-256 of its bytes |
 | Function, symbol, `undefined` | Omitted |
 | A property whose getter throws | Omitted |
 | An object whose `toJSON` throws | `"[Unserializable]"` |

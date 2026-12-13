@@ -6,3 +6,12 @@ test-results/
 playwright-report/
 examples/study-agent/out/
 .agenttrace/reports/
+
+# Python SDK virtual environments
+python/.venv/
+python/.venv314/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+python/dist/

@@ -10,6 +10,7 @@ import {
   clampText,
   clampTokenCount,
   describeError,
+  legacyBinaryValue,
   MAX_COST_USD,
   MAX_INT4,
   prefixWithinJsonBytes,
@@ -99,12 +100,33 @@ test('circular references become "[Circular]"; an object shared without a cycle 
   });
 });
 
-test('Buffers, typed arrays and ArrayBuffers become "[Binary N bytes]"', () => {
-  assert.equal(json(Buffer.from("hello")), "[Binary 5 bytes]");
-  assert.equal(json(new Uint16Array(4)), "[Binary 8 bytes]");
-  assert.equal(json(new ArrayBuffer(3)), "[Binary 3 bytes]");
-  assert.equal(json(new DataView(new ArrayBuffer(10), 2, 4)), "[Binary 4 bytes]");
-  assert.deepEqual(json({ image: Buffer.alloc(1024) }), { image: "[Binary 1024 bytes]" });
+test('Buffers, typed arrays and ArrayBuffers become "[Binary N bytes sha256:...]"', () => {
+  const zeros = (n: number) => `[Binary ${n} bytes sha256:${createHash("sha256").update(Buffer.alloc(n)).digest("hex")}]`;
+  assert.equal(
+    json(Buffer.from("hello")),
+    "[Binary 5 bytes sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824]",
+  );
+  assert.equal(json(new Uint16Array(4)), zeros(8));
+  assert.equal(json(new ArrayBuffer(3)), zeros(3));
+  assert.equal(json(new DataView(new ArrayBuffer(10), 2, 4)), zeros(4));
+  assert.deepEqual(json({ image: Buffer.alloc(1024) }), { image: zeros(1024) });
+  // A view hashes its own bytes, not the whole buffer under it.
+  const whole = Buffer.from("xxhelloxx");
+  assert.equal(json(whole.subarray(2, 7)), json(Buffer.from("hello")));
+});
+
+test("two binaries of the same length are recorded differently", () => {
+  assert.notEqual(json(Buffer.from("abcd")), json(Buffer.from("abce")));
+});
+
+test("legacyBinaryValue cuts binary markers back to the form recorded before hashes", () => {
+  const value = toJsonValue({ image: Buffer.from("hello"), note: "[Binary 5 bytes]", list: [new Uint8Array(2)] });
+  assert.deepEqual(legacyBinaryValue(value as JsonValue), {
+    image: "[Binary 5 bytes]",
+    note: "[Binary 5 bytes]",
+    list: ["[Binary 2 bytes]"],
+  });
+  assert.equal(legacyBinaryValue({ text: "no binary here" }), undefined);
 });
 
 test("NUL characters and lone surrogates become U+FFFD, in values and in keys", () => {
@@ -433,4 +455,15 @@ test("a value too large to hash quickly is truncated without a sha256", () => {
   const marker = payload.value as JsonObject;
   assert.equal(marker[TRUNCATED_KEY], true);
   assert.equal(TRUNCATED_SHA256_KEY in marker, false);
+});
+
+test("the cross-language contract fixture is up to date", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { contractFixtureText } = await import("./helpers/contract-fixture");
+  const committed = readFileSync(new URL("../../../fixtures/contract/canonical.json", import.meta.url), "utf8");
+  assert.equal(
+    committed.replace(/\r\n/g, "\n"),
+    contractFixtureText(),
+    "fixtures/contract/canonical.json is stale: run npm run contract:fixture -w @agenttrace/sdk",
+  );
 });
