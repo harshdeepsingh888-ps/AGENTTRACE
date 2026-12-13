@@ -1,0 +1,217 @@
+{
+  "format": "agenttrace.cassette",
+  "version": 1,
+  "exportedAt": "2026-12-13T15:17:12.409Z",
+  "trace": {
+    "traceId": "1e3c341848819168e79f56a80a1be697",
+    "name": "weather-agent",
+    "status": "ok",
+    "startedAt": "2026-12-13T15:17:12.303Z",
+    "endedAt": "2026-12-13T15:17:12.406Z",
+    "durationMs": 103,
+    "spanCount": 4
+  },
+  "spans": [
+    {
+      "spanId": "ea1b4969e04d82b6",
+      "parentSpanId": null,
+      "name": "weather-agent",
+      "kind": "agent",
+      "sequence": 0,
+      "startTime": "2026-12-13T15:17:12.303Z",
+      "endTime": "2026-12-13T15:17:12.406Z",
+      "status": "ok",
+      "attributes": {
+        "agenttrace.output.source": "set_output"
+      },
+      "model": null,
+      "provider": null,
+      "usage": {
+        "inputTokens": null,
+        "outputTokens": null,
+        "costUsd": null
+      },
+      "input": {
+        "question": "Do I need an umbrella in Oslo today?"
+      },
+      "output": {
+        "answer": "It's 14°C with light rain in Oslo, so yes, take an umbrella."
+      }
+    },
+    {
+      "spanId": "ff04e73373a72785",
+      "parentSpanId": "ea1b4969e04d82b6",
+      "name": "chat gpt-4o-mini",
+      "kind": "llm",
+      "sequence": 1,
+      "startTime": "2026-12-13T15:17:12.304Z",
+      "endTime": "2026-12-13T15:17:12.341Z",
+      "status": "ok",
+      "attributes": {
+        "gen_ai.response.id": "chatcmpl-fake-1",
+        "gen_ai.response.finish_reasons": [
+          "tool_calls"
+        ]
+      },
+      "model": "gpt-4o-mini-2024-07-18",
+      "provider": "openai",
+      "usage": {
+        "inputTokens": 62,
+        "outputTokens": 18,
+        "costUsd": null
+      },
+      "input": {
+        "model": "gpt-4o-mini",
+        "messages": [
+          {
+            "role": "system",
+            "content": "Answer weather questions. Use get_weather for current conditions."
+          },
+          {
+            "role": "user",
+            "content": "Do I need an umbrella in Oslo today?"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "Current weather for a city",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "output": {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_1",
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "arguments": "{\"city\":\"Oslo\"}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "spanId": "9fa7c7d07587c5ec",
+      "parentSpanId": "ea1b4969e04d82b6",
+      "name": "get_weather",
+      "kind": "tool",
+      "sequence": 2,
+      "startTime": "2026-12-13T15:17:12.348Z",
+      "endTime": "2026-12-13T15:17:12.369Z",
+      "status": "ok",
+      "attributes": {},
+      "model": null,
+      "provider": null,
+      "usage": {
+        "inputTokens": null,
+        "outputTokens": null,
+        "costUsd": null
+      },
+      "input": [
+        "Oslo"
+      ],
+      "output": {
+        "city": "Oslo",
+        "temperatureC": 14,
+        "conditions": "light rain"
+      }
+    },
+    {
+      "spanId": "cfefae53013ff05e",
+      "parentSpanId": "ea1b4969e04d82b6",
+      "name": "chat gpt-4o-mini",
+      "kind": "llm",
+      "sequence": 3,
+      "startTime": "2026-12-13T15:17:12.369Z",
+      "endTime": "2026-12-13T15:17:12.405Z",
+      "status": "ok",
+      "attributes": {
+        "gen_ai.response.id": "chatcmpl-fake-2",
+        "gen_ai.response.finish_reasons": [
+          "stop"
+        ]
+      },
+      "model": "gpt-4o-mini-2024-07-18",
+      "provider": "openai",
+      "usage": {
+        "inputTokens": 104,
+        "outputTokens": 21,
+        "costUsd": null
+      },
+      "input": {
+        "model": "gpt-4o-mini",
+        "messages": [
+          {
+            "role": "system",
+            "content": "Answer weather questions. Use get_weather for current conditions."
+          },
+          {
+            "role": "user",
+            "content": "Do I need an umbrella in Oslo today?"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_1",
+                "type": "function",
+                "function": {
+                  "name": "get_weather",
+                  "arguments": "{\"city\":\"Oslo\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call_1",
+            "content": "{\"city\":\"Oslo\",\"temperatureC\":14,\"conditions\":\"light rain\"}"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "Current weather for a city",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "output": {
+        "role": "assistant",
+        "content": "It's 14°C with light rain in Oslo, so yes, take an umbrella."
+      }
+    }
+  ]
+}

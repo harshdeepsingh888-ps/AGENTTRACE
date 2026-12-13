@@ -15,7 +15,8 @@
     // needs no build first; tsx reads these paths too. An app of your own
     // imports the installed package with the same import statement.
     "paths": {
-      "@agenttrace/sdk": ["../../packages/sdk/src/index.ts"]
+      "@agenttrace/sdk": ["../../packages/sdk/src/index.ts"],
+      "@agenttrace/sdk/testing": ["../../packages/sdk/src/testing.ts"]
     }
   },
   "include": ["src/**/*.ts", "test/**/*.ts"]
