@@ -17,6 +17,7 @@ import {
   ingestSpans,
   listTraces,
 } from "./modules/tracing/tracing.service";
+import { findUiDir } from "./web/web-ui";
 
 const DEFAULT_PORT = 4000;
 
@@ -39,6 +40,12 @@ function getPort(): number {
 function startServer(): void {
   const port = getPort();
   const ingestMaxBodyBytes = parseIngestMaxBodyBytes(process.env.INGEST_MAX_BODY_BYTES);
+  const ui = findUiDir();
+  if (!ui.built) {
+    console.log(
+      `The web UI is not built (no index.html in ${ui.dir}), so only the API is served. Run npm run build to add it.`,
+    );
+  }
 
   // The service functions are called without their `deps` argument, so
   // they use their defaults: the real PostgreSQL repositories.
@@ -59,10 +66,15 @@ function startServer(): void {
       getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId),
       ingestMaxBodyBytes,
     },
+    ui: ui.built ? { dir: ui.dir } : undefined,
   });
 
   app.listen(port, () => {
-    console.log(`AgentTrace API listening on port ${port}`);
+    console.log(
+      ui.built
+        ? `AgentTrace listening on http://localhost:${port} (UI and API)`
+        : `AgentTrace API listening on port ${port}`,
+    );
   });
 }
 

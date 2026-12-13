@@ -5,6 +5,7 @@ import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
 import { createApiKeyAuth, type ApiKeyAuthDeps } from "./modules/auth/auth.middleware";
 import { createRunsRouter, type RunsRouterDeps } from "./modules/runs/runs.routes";
 import { createTracingRouter, type TracingRouterDeps } from "./modules/tracing/tracing.routes";
+import { createUiRouter, securityHeaders } from "./web/web-ui";
 
 /** Everything under /v1: API-key authentication plus the trace routes. */
 export type V1Deps = ApiKeyAuthDeps & TracingRouterDeps;
@@ -17,6 +18,8 @@ export type V1Deps = ApiKeyAuthDeps & TracingRouterDeps;
 export interface AppDeps {
   runs?: RunsRouterDeps;
   v1?: V1Deps;
+  /** The built web UI (packages/web/dist), served at /. */
+  ui?: { dir: string };
 }
 
 /**
@@ -27,6 +30,8 @@ export interface AppDeps {
 export function createApp(deps: AppDeps): Express {
   const app = express();
 
+  app.disable("x-powered-by");
+  app.use(securityHeaders);
   app.use(cors());
 
   app.get("/health", (_request, response) => {
@@ -43,6 +48,11 @@ export function createApp(deps: AppDeps): Express {
   if (deps.runs !== undefined) {
     // Legacy API, unauthenticated; removed in roadmap Phase 4.
     app.use("/runs", express.json(), createRunsRouter(deps.runs));
+  }
+
+  if (deps.ui !== undefined) {
+    // After the API, so an API path never reaches it.
+    app.use(createUiRouter(deps.ui.dir));
   }
 
   app.use(notFoundHandler);

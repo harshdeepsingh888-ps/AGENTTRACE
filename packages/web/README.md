@@ -21,6 +21,17 @@ npm test -w @agenttrace/web        # Vitest + Testing Library
 npm run build -w @agenttrace/web   # production build in packages/web/dist
 ```
 
+`npm start` from the root serves that build at http://localhost:4000. The
+Playwright smoke test is in `e2e/`; the root README says how to run it.
+
+| Path | Contents |
+| --- | --- |
+| `src/api/` | The API client (errors by kind: unauthorized, not found, network) and TanStack Query hooks |
+| `src/connection/` | The key's storage and the Connect state; a 401 anywhere disconnects |
+| `src/pages/` | Connect, the trace list and the trace detail |
+| `src/components/` | The span tree and waterfall, span panel, transcript view and JSON tree |
+| `src/lib/` | Pure logic: formatting, waterfall maths, tree flattening, transcript parsing |
+
 ## The API key lives in browser storage
 
 The Connect screen checks the key with `GET /v1/traces?limit=1` and then

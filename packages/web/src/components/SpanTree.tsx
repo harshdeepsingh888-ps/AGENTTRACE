@@ -159,7 +159,7 @@ export function SpanTree({
           {ticks.map((tick, index) => (
             <span
               key={index}
-              className="absolute -translate-x-1/2 first:translate-x-0 last:-translate-x-full"
+              className="absolute -translate-x-1/2 whitespace-nowrap first:translate-x-0 last:-translate-x-full"
               style={{ left: `${ticks.length === 1 ? 0 : (index / (ticks.length - 1)) * 100}%` }}
             >
               {formatDuration(tick)}

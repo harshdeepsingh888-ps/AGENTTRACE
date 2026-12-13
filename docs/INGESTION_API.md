@@ -24,6 +24,10 @@ written here is not part of the contract.
 - Timestamps in responses are UTC ISO-8601 with milliseconds, for example
   `2026-01-15T09:30:00.120Z`.
 - Field names are camelCase.
+- Every response, API and web UI alike, carries
+  `Content-Security-Policy` (same origin only, `frame-ancestors 'none'`),
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and
+  `X-Frame-Options: DENY`.
 
 ## Authentication
 
