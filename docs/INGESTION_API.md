@@ -175,10 +175,14 @@ These two fields keep apart "not recorded" and "recorded as null":
   too.
 - **`null`:** the step really received or returned `null`. Responses return
   `null`.
-- **Any other JSON value** is stored as sent.
+- **Any other JSON value** is stored as sent, as text: objects come back
+  with their keys in the order they were sent.
 
-Replay relies on this difference. SDKs must check for the key, not test
-whether the value is truthy.
+Replay relies on both. It serves a recorded output back to the program, so
+"returned null" must not become "returned nothing", and an object must
+come back as the program made it: code that builds text from it (a prompt
+with `JSON.stringify(result)` in it) must build the same text. SDKs must
+check for the key, not test whether the value is truthy.
 
 #### Text that cannot be stored
 
@@ -193,6 +197,32 @@ fields:
 - `attributes`
 
 The error's `field` gives the path, for example `input.messages[1].content`.
+
+#### Reserved attributes
+
+Attribute keys starting with `agenttrace.` belong to AgentTrace. The SDK
+sets them, over an application attribute of the same name. Other clients
+should not send them unless they mean what is listed here.
+
+| Key | On | Value |
+| --- | --- | --- |
+| `agenttrace.output.source` | Any span | `"set_output"` when the span's output was chosen with `span.setOutput()` rather than being the function's return value. Replay cannot serve such a span |
+| `agenttrace.truncated_fields` | Any span | The payload fields (`"input"`, `"output"`) replaced by a truncation marker because they were over the SDK's `maxPayloadBytes` |
+| `agenttrace.stream.incomplete` | LLM spans | `true` when the program stopped reading a streamed response before its end |
+| `agenttrace.replay.source_trace_id` | A replay's root span | The trace it replays (32 hex characters) |
+| `agenttrace.replay.from_span_id` | A replay's root span | The span it replays from (16 hex characters) |
+| `agenttrace.replay.mode` | Every span of a replay | `"cached"` (served from the recording), `"live"` or `"blocked"` (a tool call the replay refused to run) |
+| `agenttrace.replay.source_span_id` | Spans of a replay | The recorded span it was matched to |
+| `agenttrace.replay.divergence` | Spans of a replay | Why it differs from the recording: `"input_mismatch"`, `"unexpected_call"`, `"name_mismatch"` |
+
+The server reads two of them: a trace whose root span has both
+`agenttrace.replay.source_trace_id` and `agenttrace.replay.from_span_id`,
+each a well-formed ID, is a replay of that trace from that span
+([`replayOf`](#trace-summary)). A malformed value is kept in the span's
+attributes and otherwise ignored; it never rejects the span. The diff pairs
+a replay's spans with recorded ones through `agenttrace.replay.source_span_id`
+and marks served ones by `agenttrace.replay.mode`. See
+[REPLAY.md](REPLAY.md).
 
 ### Responses
 
@@ -254,6 +284,7 @@ given status or name.
 | `limit` | Integer from 1 to 100. Default 20. Anything else, including a repeated parameter, is `400 VALIDATION_ERROR` |
 | `cursor` | The `nextCursor` of the previous page, passed back unchanged. Omitted or empty means the first page. A cursor that does not decode is `400 VALIDATION_ERROR`; the server does not silently start over |
 | `status` | `ok` or `error`: only traces with that [status](#trace-summary). Omitted or empty means any status. Anything else, including a repeated parameter, is `400 VALIDATION_ERROR` |
+| `replayOf` | A trace ID: only the replays of that trace (see [`replayOf`](#trace-summary)). Omitted or empty means no filter. Anything else is `400 VALIDATION_ERROR` |
 | `q` | Only traces whose `name` contains this text, ignoring case. Surrounding whitespace is ignored; omitted or blank means no filter. `%`, `_` and `\` are matched literally, not as wildcards. At most 200 characters. A repeated `q` or one containing U+0000 is `400 VALIDATION_ERROR` |
 
 **Filters:**
@@ -264,7 +295,7 @@ given status or name.
 - A trace whose root span has not arrived has no name yet, so `q` never
   matches it.
 - A cursor belongs to the filters of the request that returned it. Send it
-  with the same `status` and `q` (an equivalent `q`, differing only in
+  with the same `status`, `q` and `replayOf` (an equivalent `q`, differing only in
   surrounding whitespace, is the same); with any other filter it is
   `400 VALIDATION_ERROR`, because its position would skip or repeat
   traces in that list. Change filters by starting again without a cursor.
@@ -309,6 +340,7 @@ new span arrives, so they do not depend on arrival order.
 | `inputTokens` | number or null | Sum over the spans. `null` if no span recorded it |
 | `outputTokens` | number or null | Sum over the spans. `null` if no span recorded it |
 | `costUsd` | number or null | Sum over the spans. `null` if no span recorded it |
+| `replayOf` | object or null | For a replay recorded by `at.replay`: `{ "traceId", "spanId" }`, the trace it replays and the span it replays from, from its root span's [reserved attributes](#reserved-attributes). `null` otherwise, and until the root arrives |
 | `updatedAt` | string | When a new span last arrived. Retries do not change it |
 
 ## GET /v1/traces/{traceId}
@@ -459,6 +491,90 @@ started. 404 in the same cases as [the trace](#get-v1tracestraceid).
 | --- | --- |
 | `trace_incomplete` | The root span has not arrived yet. Try again later |
 | `not_replayable` | Some span has no `sequence` (sent by another client, or stored before sequences existed). `details` lists up to 20 of them as `{ "spanId": ... }` |
+
+## GET /v1/diff
+
+Compares two traces of the project span by span: `?base=<traceId>&head=<traceId>`,
+both required. Usually the base is a recording and the head its replay, but
+any two traces can be compared. Payloads are not returned; fetch the spans
+of a row with [`GET /v1/traces/{traceId}/spans/{spanId}`](#get-v1tracestraceidspansspanid).
+
+- **400** when `base` or `head` is missing or not a trace ID.
+- **404 NOT_FOUND** when either trace is not in the key's project; the
+  message names the first one missing.
+- Both traces are read in one snapshot.
+
+### Response
+
+**200 OK.**
+
+```json
+{
+  "relation": "replay",
+  "base": <trace summary>,
+  "head": <trace summary>,
+  "summary": {
+    "counts": { "same": 2, "changed": 1, "added": 0, "removed": 1, "cached": 1, "skipped": 0 },
+    "totals": {
+      "base":  { "durationMs": 141, "inputTokens": 166, "outputTokens": 39, "costUsd": null },
+      "head":  { "durationMs": 89, "inputTokens": 104, "outputTokens": 21, "costUsd": null },
+      "delta": { "durationMs": -52, "inputTokens": -62, "outputTokens": -18, "costUsd": null }
+    },
+    "saved": { "durationMs": 34, "inputTokens": 62, "outputTokens": 18, "costUsd": null },
+    "firstDivergence": "e3fd5599e86b8596:4233595bd6bbeef6"
+  },
+  "rows": [ <row>, ... ]
+}
+```
+
+**`relation`** is `"replay"` when the head's [`replayOf`](#trace-summary)
+names the base, and `"unrelated"` otherwise. It decides how spans are
+paired:
+
+- **replay:** each head span with the recorded span it replayed
+  (`agenttrace.replay.source_span_id`), the first claim winning;
+- **unrelated:** by place in the tree: kind, name, and how many siblings of
+  that kind and name came before it.
+
+**`rows`** are in tree order (depth first, siblings by start). A head-only
+row sits under its head parent; base-only rows sit among their siblings in
+base order. Each row:
+
+| Field | Meaning |
+| --- | --- |
+| `key` | `"<base span id>:<head span id>"`, with `-` for a missing side. Unique in the diff |
+| `depth` | 0 for a root |
+| `base`, `head` | The span on each side, or `null`: IDs, name, kind, status, times, `durationMs`, sequence, `error` (`{ type, message }` or null), model, provider, tokens, cost, `hasInput`, `hasOutput` and `replayMode` (`agenttrace.replay.mode`, or null) |
+| `state` | See below |
+| `changes` | For `changed`: which of `name`, `status`, `error`, `input`, `output`, `model` differ |
+| `deltas` | head − base of `durationMs`, `inputTokens`, `outputTokens` and `costUsd`; `null` where a side is missing or did not record it |
+
+| `state` | Meaning |
+| --- | --- |
+| `same` | Both sides, nothing in `changes` |
+| `changed` | Both sides, something in `changes` |
+| `cached` | The head span was served from the recording (`replayMode` `"cached"`). Not compared: it holds the recorded output |
+| `added` | Only in the head |
+| `removed` | Only in the base |
+| `skipped` | Only in the base, under a `cached` row: never reached, because its parent was served |
+
+Input and output are compared by their JSON value (key order does not
+count), and only when both sides recorded them; a model only when both
+sides have one.
+
+**`summary`:**
+
+- `counts`: rows per state.
+- `totals`: the two traces' durations and usage, and head − base.
+- `saved`: for a replay, what serving steps saved: the recorded duration of
+  `cached` rows, and the recorded tokens and cost of `cached` and
+  `skipped` rows, each `null` when none of them recorded it (a model with
+  no price has tokens but no cost). `null` for unrelated traces. A served
+  span records no usage itself, so the head's totals are what the replay
+  spent.
+- `firstDivergence`: the key of the first row in tree order that is
+  `changed`, `added` or `removed` with no such row below it, where the two
+  runs first went apart; `null` when none is.
 
 ## Example
 
