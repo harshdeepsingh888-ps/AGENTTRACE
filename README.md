@@ -112,6 +112,26 @@ call failed, but the retry succeeded and the agent answered. Its 4 steps
 come back as children of `weather-agent`, in the order they ran, with the
 token counts of both LLM calls.
 
+### Vercel AI SDK
+
+An [AI SDK](https://ai-sdk.dev) agent is traced by a middleware on its
+model and a wrapper around its tools:
+
+```ts
+import { agentTraceMiddleware, traceTools } from "@agenttrace/sdk";
+import { generateText, wrapLanguageModel } from "ai";
+
+const model = wrapLanguageModel({ model: yourModel, middleware: agentTraceMiddleware() });
+const result = await at.trace("agent", () =>
+  generateText({ model, tools: traceTools({ weather }), prompt: "Umbrella in Oslo?" }),
+);
+```
+
+Every model call is an `llm` span and every tool execution a `tool`
+span, with `generateText` and `streamText` alike. Both replay from any
+step. Details, and what is not supported, are in
+[docs/AI_SDK.md](docs/AI_SDK.md).
+
 ## Open the trace viewer
 
 Build once, then start the server. It serves the viewer and the API on

@@ -59,7 +59,7 @@ interface TraceState {
   readonly replay?: ReplaySession;
 }
 
-interface SpanContext {
+export interface SpanContext {
   readonly trace: TraceState;
   readonly span: RecordingSpan;
 }
