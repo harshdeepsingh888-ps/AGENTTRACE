@@ -28,7 +28,7 @@ where a run failed, why, and what it cost.
 
 ## Quickstart
 
-You need Node.js 20 or later and Docker.
+You need Node.js 20.19 or later (or 22.12 or later) and Docker.
 
 1. Start PostgreSQL 16:
 
