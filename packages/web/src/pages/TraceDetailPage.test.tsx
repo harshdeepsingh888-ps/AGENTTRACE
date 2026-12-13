@@ -117,6 +117,23 @@ describe("the trace detail page", () => {
     expect(screen.getByRole("tree")).toHaveAttribute("aria-activedescendant", "span-row-a000000000000003");
   });
 
+  test("Jump to first error moves focus to the tree, so the arrow keys go on from the failed span", async () => {
+    const user = userEvent.setup();
+    renderApp(`/traces/${TRACE_ID}`, {
+      fetchImpl: traceServer(exampleOutline()),
+      storage: connectedStorage(),
+    });
+
+    const jump = await screen.findByRole("button", { name: "Jump to first error" });
+    await user.click(jump);
+
+    const tree = screen.getByRole("tree", { name: "Spans" });
+    expect(document.activeElement).toBe(tree);
+    expect(tree).toHaveAttribute("aria-activedescendant", "span-row-a000000000000003");
+    await user.keyboard("{ArrowDown}");
+    expect(tree).toHaveAttribute("aria-activedescendant", "span-row-a000000000000004");
+  });
+
   test("the keyboard moves through rows, collapses, expands and selects", async () => {
     const user = userEvent.setup();
     const { router } = renderApp(`/traces/${TRACE_ID}`, {

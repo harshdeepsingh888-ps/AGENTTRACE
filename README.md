@@ -274,15 +274,34 @@ A Playwright test drives the real viewer. It builds the UI, migrates the
 test database, creates a project and key, starts the server on port 4100,
 runs the example agent three times, then connects in Chromium, opens a
 trace, checks its 5 spans, selects the failed `get_weather` span and finds
-its `WeatherTimeoutError`. It fails on any console error or CSP violation,
-and saves the screenshots in `docs/screenshots/`.
+its `WeatherTimeoutError`, then checks that **Jump to first error** moves
+keyboard focus to the tree. It fails on any console error or CSP violation.
+Its screenshots go to `packages/web/test-results/`, so a run leaves the
+working tree unchanged.
 
 ```bash
 npx playwright install chromium    # once
-E2E=1 TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/agenttrace_test npm run test:e2e
+TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/agenttrace_test npm run test:e2e
 ```
 
-It is skipped unless both `E2E=1` and `TEST_DATABASE_URL` are set.
+In PowerShell, set the variable first:
+
+```powershell
+$env:TEST_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:5432/agenttrace_test"
+npm run test:e2e
+```
+
+It is skipped unless `TEST_DATABASE_URL` is set. (`npm run test:e2e` sets
+`E2E=1` itself, through a small node launcher; a bare `npx playwright test`
+skips the test unless `E2E=1` is set too.)
+
+To refresh the README's screenshots in `docs/screenshots/`, run the same
+test with `UPDATE_SCREENSHOTS=1`, which this script sets for you on any
+shell:
+
+```bash
+npm run screenshots -w packages/web
+```
 
 ## Layout
 

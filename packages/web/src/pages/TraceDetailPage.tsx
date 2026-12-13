@@ -99,7 +99,10 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
     );
   }
 
-  /** Selects a span anywhere in the tree: opens its ancestors and scrolls to it. */
+  /**
+   * Selects a span anywhere in the tree: opens its ancestors, scrolls to it
+   * and moves keyboard focus to the tree with the span as its active row.
+   */
   function reveal(spanId: string) {
     const ancestors = ancestorIds(index, spanId);
     if (ancestors.some((id) => collapsed.has(id))) {
@@ -113,7 +116,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
     }
     select(spanId);
     setActiveId(spanId);
-    setScrollTarget((current) => ({ spanId, request: (current?.request ?? 0) + 1 }));
+    setScrollTarget((current) => ({ spanId, request: (current?.request ?? 0) + 1, focus: true }));
   }
 
   function toggle(spanId: string, expanded: boolean) {
