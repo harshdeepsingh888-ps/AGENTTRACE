@@ -291,6 +291,24 @@ In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) do
 
 The full workflow is in [docs/TESTING.md](docs/TESTING.md).
 
+## Self-hosting
+
+One container serves the API and the UI, beside PostgreSQL 16:
+
+```bash
+docker compose -f docker-compose.full.yml up -d --build
+docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project my-app
+```
+
+The server applies its migrations on start. `GET /healthz` checks the database.
+
+[docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) covers:
+- the environment variables;
+- backups with `pg_dump`;
+- upgrading;
+- running behind a reverse proxy;
+- notes for Render, Railway and Fly.io.
+
 ## Send and fetch a trace with HTTP
 
 [`examples/trace.json`](examples/trace.json) holds a 3-span trace:

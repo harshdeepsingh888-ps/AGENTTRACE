@@ -96,6 +96,19 @@ jobs:
           path: packages/web/test-results
           if-no-files-found: ignore
 
+  self-host:
+    name: self-host (Docker Compose)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Builds the image, starts docker-compose.full.yml, checks /healthz,
+      # creates a key in the container, ingests examples/trace.json and
+      # reads it back. Needs only Node and Docker, no npm install.
+      - run: npm run self-host:smoke
+
   replay-tests:
     name: replay tests (${{ matrix.example }})
     strategy:

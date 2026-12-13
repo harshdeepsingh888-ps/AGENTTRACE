@@ -22,6 +22,7 @@
     "test": "npm run test --workspaces --if-present && npm run test:actions",
     "test:actions": "node --test actions/replay-tests/summary.test.mjs",
     "test:pack": "node scripts/pack-test.mjs",
+    "self-host:smoke": "node scripts/self-host-smoke.mjs",
     "test:e2e": "npm run test:e2e -w @agenttrace/web",
     "example": "npm run start -w @agenttrace/example-basic-agent"
   },

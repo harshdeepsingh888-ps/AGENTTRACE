@@ -1,0 +1,179 @@
+# Self-hosting
+
+AgentTrace runs as one container, holding both the API and the web UI, next to a PostgreSQL database.
+
+| | Image or file |
+| --- | --- |
+| Server image | Built from the [`Dockerfile`](../Dockerfile) |
+| Base | `node:22-slim` |
+| User | `node` (non-root) |
+| Port | 4000 |
+| Health check | Built in: `/healthz` |
+| Database | PostgreSQL 16, which [`docker-compose.full.yml`](../docker-compose.full.yml) runs beside the server |
+
+## Quick start
+
+You need Docker with Compose v2. Run these from a checkout of this repository.
+
+1. Choose a database password before the first start. The database keeps it.
+
+   ```bash
+   # bash
+   export POSTGRES_PASSWORD='choose-a-long-random-password'
+   ```
+
+   ```powershell
+   # PowerShell
+   $env:POSTGRES_PASSWORD = "choose-a-long-random-password"
+   ```
+
+2. Build and start the stack:
+
+   ```bash
+   docker compose -f docker-compose.full.yml up -d --build
+   ```
+
+3. Create an API key for a project:
+
+   ```bash
+   docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project my-app
+   ```
+
+Open http://localhost:4000 and paste the key into the viewer. Point the SDK at the server with `AGENTTRACE_BASE_URL=http://localhost:4000` and `AGENTTRACE_API_KEY`.
+
+What happens on start:
+- The server applies any pending migrations (`MIGRATE_ON_START=1`) before it listens.
+- If they fail, it exits without starting, and Compose restarts it.
+
+`npm run self-host:smoke` runs the whole path, the same as CI does:
+1. builds and starts the stack;
+2. checks `/healthz`;
+3. creates a key;
+4. ingests `examples/trace.json`;
+5. reads the trace back;
+6. removes the stack and its volume.
+
+## Environment variables
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DATABASE_URL` | none (required) | PostgreSQL connection string. Percent-encode special characters in the password, such as `@ : / ?` |
+| `PORT` | `4000` | The port the server listens on inside the container |
+| `MIGRATE_ON_START` | unset | `1` applies pending migrations before listening, and refuses to start if they fail. Migrations hold an advisory lock, so several replicas starting at once are safe |
+| `INGEST_MAX_BODY_BYTES` | `5242880` (5 MiB) | The largest `POST /v1/spans` body |
+| `AGENTTRACE_UI_DIR` | the built UI in the image | Serve the web UI from another folder |
+
+`docker-compose.full.yml` reads two more variables:
+- `POSTGRES_PASSWORD`, default `agenttrace`. Change it.
+- `AGENTTRACE_PORT`, the host port, default `4000`.
+
+The image never reads an `.env` file; `.dockerignore` keeps `.env` out of the build.
+
+Without `MIGRATE_ON_START`, run the migrations yourself before you start a new version:
+
+```bash
+docker compose -f docker-compose.full.yml run --rm server npm run db:migrate
+```
+
+## Health checks
+
+| Path | Authentication | Answers |
+| --- | --- | --- |
+| `GET /health` | none | Liveness: `200 {"status":"ok"}` while the process runs. It does not touch the database |
+| `GET /healthz` | none | Readiness: `200 {"status":"ok"}` when the database answers within 2 seconds, else `503 {"status":"unavailable"}` |
+
+Neither returns versions, error messages or configuration. The image's `HEALTHCHECK` uses `/healthz`.
+
+## Backups
+
+Everything AgentTrace stores is in PostgreSQL: projects, API key hashes, traces and spans.
+
+Back up with `pg_dump` inside the database container, then copy the file out. This works the same in bash and PowerShell. PowerShell's `>` would re-encode the binary dump.
+
+```bash
+docker compose -f docker-compose.full.yml exec postgres pg_dump -U postgres -d agenttrace -Fc -f /tmp/agenttrace.dump
+docker compose -f docker-compose.full.yml cp postgres:/tmp/agenttrace.dump ./agenttrace.dump
+```
+
+`-Fc` is the custom format, compressed. To restore, copy the file in and use `pg_restore`:
+
+```bash
+docker compose -f docker-compose.full.yml cp ./agenttrace.dump postgres:/tmp/agenttrace.dump
+docker compose -f docker-compose.full.yml exec postgres pg_restore -U postgres -d agenttrace --clean --if-exists /tmp/agenttrace.dump
+```
+
+API keys are stored as hashes, so a backup holds no usable key. It does hold every recorded prompt, input and output: protect it like the database itself.
+
+## Upgrading
+
+1. **Back up first** (see Backups above).
+2. **Pull the new version and rebuild:**
+
+   ```bash
+   git pull
+   docker compose -f docker-compose.full.yml up -d --build
+   ```
+
+3. **Check the server's log.** With `MIGRATE_ON_START=1`, the new server applies its migrations before it listens. They run in transactions, so a failed migration leaves the database as it was, and the server does not start. To read the log:
+
+   ```bash
+   docker compose -f docker-compose.full.yml logs server
+   ```
+
+To go back to an older version:
+- Restore the backup taken before the upgrade.
+- Then run the older image.
+
+Migrations are not reversible.
+
+## Behind a reverse proxy
+
+The compose file publishes the server on `127.0.0.1` only. To serve other machines, put a reverse proxy with TLS in front. API keys travel in the `Authorization` header, so never expose the server over plain HTTP.
+
+Caddy, which gets certificates on its own:
+
+```text
+agenttrace.example.com {
+    reverse_proxy 127.0.0.1:4000
+}
+```
+
+nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name agenttrace.example.com;
+    # ssl_certificate and ssl_certificate_key here
+
+    client_max_body_size 6m;   # above INGEST_MAX_BODY_BYTES
+
+    location / {
+        proxy_pass http://127.0.0.1:4000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+The server serves the UI and the API from the same origin, so no CORS setup is needed.
+
+## Platforms
+
+These notes describe how the pieces map onto each platform. They have not been tested here.
+
+- **Render**
+  - Create a Web Service from this repository with the Docker runtime, so it builds the `Dockerfile`.
+  - Add a Render PostgreSQL database and set `DATABASE_URL` to its internal connection string.
+  - Set `MIGRATE_ON_START=1`.
+  - Use `/healthz` as the health check path. Render sets `PORT`, and the server reads it.
+- **Railway**
+  - Deploy the repository; Railway builds the `Dockerfile`.
+  - Add the PostgreSQL plugin and reference its `DATABASE_URL` in the service's variables.
+  - Set `MIGRATE_ON_START=1`, and `/healthz` as the health check path.
+- **Fly.io**
+  - `fly launch` detects the `Dockerfile`. Set `internal_port = 4000` and a check on `/healthz` in `fly.toml`.
+  - Create a Postgres database, attach it (`fly postgres attach`), which sets `DATABASE_URL`, and set `MIGRATE_ON_START=1` as a secret or env value.
+
+On each platform, create keys with `npm run keys:create -- --project <name>` in a shell on the running service, from the folder `/app/packages/server`.
