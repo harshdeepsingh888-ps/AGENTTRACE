@@ -334,7 +334,7 @@ changes. It works under `node:test`, vitest and jest. See
 | `enabled` | | `true` | `false` makes the SDK a no-op. Your code still runs |
 | `captureContent` | | `true` | `false` records no inputs or outputs. See [captureContent](#capturecontent) |
 | `maxPayloadBytes` | | `1048576` (1 MiB) | Largest input, output or attributes of one span, as UTF-8 JSON. At least 1024 |
-| `maxQueueSize` | | `10000` | Spans waiting to be sent. Beyond this, new spans are dropped and counted |
+| `maxQueueSize` | | `10000` | Spans waiting to be sent. Beyond this, the oldest queued span is dropped for each new one, and counted |
 | `maxBatchSize` | | `200` | Spans per request, from 1 to 1000 (the server's limit) |
 | `maxBatchBytes` | | `4194304` (4 MiB) | Uncompressed request body. Larger batches are split. At least 1024 |
 | `flushIntervalMs` | | `1000` | How long a span may wait before it is sent |
@@ -376,9 +376,11 @@ that simply runs out of work. `beforeExit` does not fire on
 
 In a long-running server, call `at.shutdown()` from your SIGTERM handler.
 
-The flush timer never keeps a process alive on its own. A retry does: while
-a failed request waits for its next attempt (at most 30 seconds), the
-process stays up until that attempt finishes.
+Neither the flush timer nor a retry's wait keeps a process alive on its own.
+When the process runs out of work, the `beforeExit` flush tries each batch
+once: if the server cannot be reached, the spans still queued are dropped,
+counted in `stats().droppedSpans`, with one warning, and the process exits.
+`await at.shutdown()` keeps retrying (each wait at most 30 seconds) instead.
 
 ## How spans are sent
 
@@ -438,7 +440,7 @@ Problems go to `logger`, never to your code. Each has one of these types:
 | `disabled` | No API key, `enabled: false`, a bad `baseUrl`, or no `fetch` |
 | `invalid_option` | An option was out of range and was replaced |
 | `span_already_ended` | A span handle was used after its span ended |
-| `queue_full` | Spans were dropped because `maxQueueSize` was reached |
+| `queue_full` | The oldest queued spans were dropped because `maxQueueSize` was reached |
 | `unauthorized` | The server rejected the API key (`401`) |
 | `span_too_large` | A span was too large for the server, even alone |
 | `export_rejected` | The server rejected a batch (`4xx`) |
