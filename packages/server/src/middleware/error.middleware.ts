@@ -1,11 +1,6 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
 
-import {
-  NotFoundError,
-  RerunPreconditionError,
-  UnauthorizedError,
-  ValidationError,
-} from "../shared/errors";
+import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "../shared/errors";
 import type { JsonObject } from "../shared/json";
 
 interface ErrorDescription {
@@ -53,8 +48,8 @@ function describeClientError(error: unknown): ErrorDescription | null {
     return { status: 404, code: "NOT_FOUND", message: error.message };
   }
 
-  if (error instanceof RerunPreconditionError) {
-    return { status: 409, code: "RERUN_PRECONDITION_FAILED", message: error.message };
+  if (error instanceof ConflictError) {
+    return { status: 409, code: error.code, message: error.message, details: error.details };
   }
 
   if (hasBodyParserType(error, "entity.parse.failed")) {

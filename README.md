@@ -215,7 +215,6 @@ curl.exe -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H 
 | `GET /v1/traces/:traceId/spans/:spanId` | API key | One span with its input, output, error and attributes |
 | `GET /health` | none | Liveness check |
 | `GET /`, `/connect`, `/traces/...` | none (the page asks for a key) | The trace viewer, when `packages/web/dist` is built |
-| `/runs` | none | Legacy DAG-runs API. Phase 4 (replay) replaces it |
 
 Every field, limit and status code is in
 [docs/INGESTION_API.md](docs/INGESTION_API.md).
@@ -327,7 +326,6 @@ The server source is under `packages/server/src/`.
 | `config/` | Database pool, migration runner, limits, and loading the root `.env` |
 | `web/` | Serving the built viewer, and the security headers |
 | `scripts/` | `create-key.ts`, behind `npm run keys:create` |
-| `modules/runs/`, `execution/`, `nodes/`, `graph/` | Legacy DAG executor. Roadmap Phase 4 replaces it |
 
 Migrations live in `packages/server/migrations/`. `002_create_tracing_tables.sql` maps
 every span column to its OpenTelemetry GenAI attribute.

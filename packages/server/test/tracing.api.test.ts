@@ -7,8 +7,6 @@ import { createApp, type V1Deps } from "../src/app";
 import { DEFAULT_INGEST_MAX_BODY_BYTES } from "../src/config/limits";
 import { generateApiKey } from "../src/modules/auth/api-keys";
 import { findProjectIdByApiKey } from "../src/modules/auth/api-keys.service";
-import type { RunsRouterDeps } from "../src/modules/runs/runs.routes";
-import { createDefaultNodeTypeRegistry } from "../src/modules/nodes/builtins";
 import { encodeCursor } from "../src/modules/tracing/cursor";
 import {
   getSpan,
@@ -48,15 +46,6 @@ interface TestApi {
   postSpans(body: unknown, key?: string | null): Promise<ApiResponse>;
 }
 
-/** /runs stubs: these tests only check that /runs is reachable without a key. */
-const runsStub: RunsRouterDeps = {
-  executeAndPersistRun: () => Promise.reject(new Error("not used")),
-  rerunFromNode: () => Promise.reject(new Error("not used")),
-  getRun: () => Promise.resolve(null),
-  listRuns: () => Promise.resolve([]),
-  nodeTypes: createDefaultNodeTypeRegistry(),
-};
-
 async function startApi(t: TestContext, overrides: Partial<V1Deps> = {}): Promise<TestApi> {
   const repository = createInMemoryTracingRepository();
   const keyLookups: string[] = [];
@@ -87,7 +76,7 @@ async function startApi(t: TestContext, overrides: Partial<V1Deps> = {}): Promis
     ...overrides,
   };
 
-  const server = createApp({ runs: runsStub, v1 }).listen(0, "127.0.0.1");
+  const server = createApp({ v1 }).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => {
     server.closeAllConnections();
@@ -226,7 +215,7 @@ test("every /v1 path requires a key, including unknown ones", async (t) => {
   assert.equal(errorCode(authed), "NOT_FOUND");
 });
 
-test("/health and /runs stay unauthenticated", async (t) => {
+test("/health stays unauthenticated, and the removed /runs API is a JSON 404", async (t) => {
   const api = await startApi(t);
 
   const health = await api.send("/health", { key: null });
@@ -234,8 +223,8 @@ test("/health and /runs stay unauthenticated", async (t) => {
 
   assert.equal(health.status, 200);
   assert.deepEqual(health.body, { status: "ok" });
-  assert.equal(runs.status, 200);
-  assert.deepEqual(runs.body, { runs: [] });
+  assert.equal(runs.status, 404);
+  assert.equal(errorCode(runs), "NOT_FOUND");
 });
 
 // ---------------------------------------------------------------------
@@ -406,21 +395,6 @@ test("a gzipped batch under the limit is accepted", async (t) => {
 
   assert.equal(response.status, 200);
   assert.deepEqual(response.body, { accepted: 3, duplicates: 0 });
-});
-
-test("the ingest limit applies to /v1/spans only; /runs keeps its own parser", async (t) => {
-  const api = await startApi(t, { ingestMaxBodyBytes: 16 });
-
-  // 400 from runs validation (not 413) shows the /runs parser read the body.
-  const response = await api.send("/runs", {
-    key: null,
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ graph: { nodes: "not an array" }, padding: "x".repeat(100) }),
-  });
-
-  assert.equal(response.status, 400);
-  assert.equal(errorCode(response), "VALIDATION_ERROR");
 });
 
 test("an unsupported Content-Encoding or charset is a 415, not a 500", async (t) => {

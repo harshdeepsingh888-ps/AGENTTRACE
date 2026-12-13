@@ -87,6 +87,13 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     await pool?.end();
   });
 
+  test("the legacy run tables are gone after migrating", async () => {
+    const result = await pool.query<{ runs: string | null; node_results: string | null }>(
+      "SELECT to_regclass('public.runs')::text AS runs, to_regclass('public.node_results')::text AS node_results",
+    );
+    assert.deepEqual(result.rows[0], { runs: null, node_results: null });
+  });
+
   async function newProject(): Promise<ProjectId> {
     const { keyHash, keyPrefix } = generateApiKey();
     const created = await apiKeys.createApiKey(`integration-${randomUUID()}`, {

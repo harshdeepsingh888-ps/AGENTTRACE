@@ -5,26 +5,12 @@ import { ValidationError } from "./errors";
  * arrives as `unknown`; these narrow it without casts.
  */
 
-export type ParseResult<T> = { ok: true; value: T } | { ok: false; problem: string };
-
 export const DEFAULT_LIST_LIMIT = 20;
 export const MAX_LIST_LIMIT = 100;
-
-// Canonical 8-4-4-4-12 form only. Postgres would also accept other
-// spellings, but anything else is not an id this API ever hands out.
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export function isUuid(value: string): boolean {
-  return UUID_PATTERN.test(value);
-}
 
 /** A plain JSON object: not null and not an array. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0;
 }
 
 /**

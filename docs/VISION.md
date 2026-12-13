@@ -48,9 +48,10 @@ These are deliberately out of scope until replay works end to end:
    query API.
 2. **TypeScript SDK.** The repo is split into npm workspaces.
 3. **Trace viewer UI.**
-4. **Replay and diff.** This replaces the current DAG executor and node types
-   (`runs/`, `execution/`, `nodes/` and the `/runs` API, which are legacy until
-   then).
+4. **Replay and diff.** Replay a recorded trace from any step, and compare the
+   two runs. It retired the earlier DAG executor and node types (`runs/`,
+   `execution/`, `nodes/` and the `/runs` API), whose tables migration 004
+   drops.
 5. **Traces-as-tests.** A CLI and a GitHub Action.
 6. **Later.**
    - Python SDK

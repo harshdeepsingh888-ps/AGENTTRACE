@@ -3,13 +3,6 @@ import "./config/env";
 import { createApp } from "./app";
 import { parseIngestMaxBodyBytes } from "./config/limits";
 import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
-import { createDefaultNodeTypeRegistry } from "./modules/nodes/builtins";
-import {
-  executeAndPersistRun,
-  getRun,
-  listRuns,
-  rerunFromNode,
-} from "./modules/runs/runs.service";
 import {
   getSpan,
   getTraceDetail,
@@ -50,13 +43,6 @@ function startServer(): void {
   // The service functions are called without their `deps` argument, so
   // they use their defaults: the real PostgreSQL repositories.
   const app = createApp({
-    runs: {
-      executeAndPersistRun,
-      rerunFromNode,
-      getRun,
-      listRuns,
-      nodeTypes: createDefaultNodeTypeRegistry(),
-    },
     v1: {
       findProjectIdByApiKey: (key) => findProjectIdByApiKey(key),
       ingestSpans: (projectId, spans) => ingestSpans(projectId, spans),

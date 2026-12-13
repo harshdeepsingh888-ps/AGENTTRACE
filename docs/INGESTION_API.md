@@ -49,7 +49,8 @@ Authorization: Bearer at_<43 characters>
   - Unknown and revoked keys get the same message.
   - Authentication runs first, before the body is read and before route
     matching, so an unknown `/v1/...` path without a key is a 401, not a 404.
-- **No key needed:** `/health` and the legacy `/runs` API.
+- **No key needed:** `/health`. The legacy `/runs` API was removed in
+  Phase 4; its paths get a JSON `404 NOT_FOUND`.
 
 ## Errors
 
