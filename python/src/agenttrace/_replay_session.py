@@ -22,7 +22,7 @@ from ._attributes import (
     TRUNCATED_FIELDS_ATTRIBUTE,
 )
 from ._json import canonical_sha256
-from ._serialize import TRUNCATED_KEY, TRUNCATED_SHA256_KEY, UNDEFINED, to_json_value
+from ._serialize import TRUNCATED_KEY, TRUNCATED_SHA256_KEY, UNDEFINED, legacy_binary_value, to_json_value
 
 CACHED_KINDS = frozenset({"llm", "tool", "retrieval"})
 MAX_LISTED_SPANS = 20
@@ -224,10 +224,22 @@ def _is_marker(value: Any) -> bool:
 
 def live_input_hash(input: tuple[Any] | None) -> str:
     """The hash of a live call's input, computed exactly as the recorder serializes it."""
+    return live_input_hashes(input)[0]
+
+
+def live_input_hashes(input: tuple[Any] | None) -> tuple[str, str | None]:
+    """live_input_hash, and the hash of the input as a recording from before binary hashes holds it.
+
+    The second is None when the input has no binary data. A recorded input equal to either is the
+    same input, so an old recording still matches, its binaries compared by length only.
+    """
     if input is None:
-        return ABSENT
+        return ABSENT, None
     value = to_json_value(input[0])
-    return ABSENT if value is UNDEFINED else canonical_sha256(value)
+    if value is UNDEFINED:
+        return ABSENT, None
+    legacy = legacy_binary_value(value)
+    return canonical_sha256(value), None if legacy is UNDEFINED else canonical_sha256(legacy)
 
 
 class ReplaySession:
@@ -393,15 +405,18 @@ class ReplaySession:
             group[2] = index
         return group[2]
 
-    def _match(self, parent: SourceNode, kind: str, name: str, live_hash: str | None) -> tuple[SourceNode, str] | None:
+    def _match(
+        self, parent: SourceNode, kind: str, name: str, live_hash: str | None, legacy_hash: str | None = None
+    ) -> tuple[SourceNode, str] | None:
         group = parent.groups.get((kind, name))
         if group is None:
             return None
-        if live_hash is not None:
-            bucket = self._by_hash(group).get(live_hash)
-            equal = _first_unconsumed(bucket) if bucket is not None else None
-            if equal is not None:
-                return equal, "equal"
+        for hash_ in (live_hash, legacy_hash):
+            if hash_ is not None:
+                bucket = self._by_hash(group).get(hash_)
+                equal = _first_unconsumed(bucket) if bucket is not None else None
+                if equal is not None:
+                    return equal, "equal"
         node = _first_unconsumed(group)
         if node is None:
             return None
@@ -441,7 +456,7 @@ class ReplaySession:
         name = span_name_text(request.name)
         kind = request.kind
         parent_replay = parent.replay if parent is not None else None
-        live_hash = live_input_hash(request.input) if self.capture_content else None
+        live_hash, legacy_hash = live_input_hashes(request.input) if self.capture_content else (None, None)
         source: SourceNode | None = None
         divergence: tuple[str, str] | None = None
         comparison: str | None = None
@@ -460,9 +475,13 @@ class ReplaySession:
                 comparison = "unverified"
             else:
                 recorded = self._source_hash(self.root)
-                comparison = "unverified" if recorded is None else "equal" if recorded == live_hash else "mismatch"
+                comparison = (
+                    "unverified" if recorded is None
+                    else "equal" if recorded in (live_hash, legacy_hash)
+                    else "mismatch"
+                )
         elif parent_replay is not None and parent_replay.source is not None and parent_replay.action == "run":
-            found = self._match(parent_replay.source, kind, name, live_hash)
+            found = self._match(parent_replay.source, kind, name, live_hash, legacy_hash)
             if found is not None:
                 source, comparison = found
             elif not self.point_started:

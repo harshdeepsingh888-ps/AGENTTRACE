@@ -1054,3 +1054,51 @@ test("at.record rejects when fn starts no trace, and inside a replay", async () 
   );
   assert.equal(result.outcome.ok, true);
 });
+
+test("binary inputs: matched by their sha256, and by length in a recording from before the hash", async () => {
+  const build = (at: AgentTrace, image: Buffer, spy: { count: number }) => {
+    const describe = at.wrap(
+      async (_image: Buffer) => {
+        spy.count += 1;
+        return "a cat";
+      },
+      { name: "describe", kind: "tool" },
+    );
+    return () => at.trace("agent", { input: { image } }, async () => describe(image));
+  };
+  const recorder = createTestTrace();
+  await build(recorder.at, Buffer.from("cat!"), { count: 0 })();
+  const cassette = toCassette(await recorder.sent());
+  // The same recording as the SDK wrote it before binary hashes: "[Binary N bytes]".
+  const legacy = JSON.parse(
+    JSON.stringify(cassette).replace(/\[Binary (\d+) bytes sha256:[0-9a-f]{64}\]/g, "[Binary $1 bytes]"),
+  ) as Cassette;
+  assert.notDeepEqual(legacy, cassette);
+
+  const replay = async (recording: Cassette, image: Buffer) => {
+    const { at } = createTestTrace();
+    const spy = { count: 0 };
+    const result = await at.replay({ cassette: recording, onDivergence: "live" }, build(at, image, spy));
+    return { result, live: spy.count };
+  };
+
+  const same = await replay(cassette, Buffer.from("cat!"));
+  assert.deepEqual(same.result.divergences, []);
+  assert.equal(same.live, 0);
+  assert.equal(same.result.inputsVerified, true);
+
+  // Same length, other bytes: no longer taken for the recorded call.
+  const other = await replay(cassette, Buffer.from("dog!"));
+  assert.deepEqual(
+    other.result.divergences.map((d) => d.kind),
+    ["input_mismatch", "input_mismatch"],
+  );
+
+  // An old recording still replays without input_mismatch, by length.
+  const old = await replay(legacy, Buffer.from("dog!"));
+  assert.deepEqual(old.result.divergences, []);
+  assert.equal(old.live, 0);
+  assert.equal(old.result.inputsVerified, true);
+  const otherLength = await replay(legacy, Buffer.from("horse"));
+  assert.ok(otherLength.result.divergences.some((d) => d.kind === "input_mismatch"));
+});

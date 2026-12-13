@@ -333,3 +333,44 @@ def test_a_root_name_mismatch_in_a_partial_replay_is_before_the_point() -> None:
                              on_divergence="live")
     first = result.divergences[0]
     assert (first.kind, first.region) == ("name_mismatch", "before")
+
+
+def test_binary_inputs_match_by_sha256_and_by_length_in_a_recording_from_before_the_hash() -> None:
+    import re
+
+    def build(at: AgentTrace, image: bytes, spy: list[int]):
+        @at.span(kind="tool")
+        def describe(image: bytes) -> str:
+            spy.append(1)
+            return "a cat"
+
+        @at.trace("agent")
+        def agent(image: bytes) -> str:
+            return describe(image)
+
+        return lambda: agent(image)
+
+    recorder, _ = make_trace()
+    record = recorder.record(build(recorder, b"cat!", []))
+    cassette = record.cassette
+    # The same recording as the SDK wrote it before binary hashes: "[Binary N bytes]".
+    old_marker = re.compile(r"\[Binary (\d+) bytes sha256:[0-9a-f]{64}\]")
+    legacy = json.loads(old_marker.sub(r"[Binary \1 bytes]", json.dumps(cassette)))
+    assert legacy != cassette
+
+    def replay(recording: dict, image: bytes):
+        at, _ = make_trace()
+        spy: list[int] = []
+        result = at.replay(build(at, image, spy), cassette=recording, on_divergence="live")
+        return result, len(spy)
+
+    same, live = replay(cassette, b"cat!")
+    assert same.divergences == [] and live == 0 and same.inputs_verified
+
+    other, _ = replay(cassette, b"dog!")  # same length, other bytes: no longer taken for the recorded call
+    assert [d.kind for d in other.divergences] == ["input_mismatch", "input_mismatch"]
+
+    old, live = replay(legacy, b"dog!")  # an old recording still replays without input_mismatch, by length
+    assert old.divergences == [] and live == 0 and old.inputs_verified
+    other_length, _ = replay(legacy, b"horse")
+    assert any(d.kind == "input_mismatch" for d in other_length.divergences)
