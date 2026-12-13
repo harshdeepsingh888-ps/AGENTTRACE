@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { TRACE_PAGE_SIZE, useTraceList, useTraceListHead, type TraceListFilter } from "../api/queries";
 import type { SpanStatus, TraceSummary } from "../api/types";
+import { ReplayBadge } from "../components/DiffBadges";
 import { describeError, ErrorState } from "../components/ErrorState";
 import { GettingStarted } from "../components/GettingStarted";
 import { StatusBadge } from "../components/StatusBadge";
@@ -276,6 +277,11 @@ function TraceTable({ traces, dimmed }: { traces: TraceSummary[]; dimmed: boolea
                   <StatusBadge status={trace.status} />
                 </td>
                 <td className={`${cell} max-w-0 truncate`}>
+                  {trace.replayOf !== null && (
+                    <span className="mr-2 align-middle">
+                      <ReplayBadge title={`Replay of trace ${trace.replayOf.traceId}`} />
+                    </span>
+                  )}
                   <Link to={href} className="font-medium hover:underline">
                     {trace.name ?? (
                       <span className="italic text-gray-500">unnamed (root span not received yet)</span>

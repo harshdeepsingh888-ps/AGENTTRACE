@@ -91,6 +91,7 @@ export function traceSummary(overrides: Partial<TraceSummary> = {}): TraceSummar
     outputTokens: 38,
     costUsd: 0.001806,
     updatedAt: "2026-01-15T09:30:08.000Z",
+    replayOf: null,
     ...overrides,
   };
 }

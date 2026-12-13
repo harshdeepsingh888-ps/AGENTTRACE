@@ -24,6 +24,12 @@ export interface SpanError {
   stack?: string;
 }
 
+/** Where a replay came from: the trace it replays and the span it replayed from. */
+export interface ReplayOf {
+  traceId: string;
+  spanId: string;
+}
+
 export interface TraceSummary {
   traceId: string;
   name: string | null;
@@ -38,6 +44,8 @@ export interface TraceSummary {
   outputTokens: number | null;
   costUsd: number | null;
   updatedAt: string;
+  /** Set when the trace is a replay recorded by the SDK's at.replay. */
+  replayOf: ReplayOf | null;
 }
 
 export interface TracePage {
@@ -94,4 +102,64 @@ export interface ListTracesParams {
   cursor?: string | null;
   status?: SpanStatus | null;
   q?: string | null;
+  /** Only replays of this trace. */
+  replayOf?: string | null;
+}
+
+// GET /v1/diff?base=&head=
+
+export type DiffRelation = "replay" | "unrelated";
+export type DiffState = "same" | "changed" | "added" | "removed" | "cached" | "skipped";
+export type DiffChange = "name" | "status" | "error" | "input" | "output" | "model";
+
+/** One side of a diff row: a span without payloads. */
+export interface SpanBrief {
+  spanId: string;
+  parentSpanId: string | null;
+  name: string;
+  kind: SpanKind;
+  status: SpanStatus;
+  startTime: string;
+  endTime: string;
+  durationMs: number;
+  sequence: number | null;
+  error: { type: string | null; message: string | null } | null;
+  model: string | null;
+  provider: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+  hasInput: boolean;
+  hasOutput: boolean;
+  replayMode: string | null;
+}
+
+export interface DiffNumbers {
+  durationMs: number | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+}
+
+export interface DiffRow {
+  key: string;
+  depth: number;
+  base: SpanBrief | null;
+  head: SpanBrief | null;
+  state: DiffState;
+  changes: DiffChange[];
+  deltas: DiffNumbers;
+}
+
+export interface TraceDiff {
+  relation: DiffRelation;
+  base: TraceSummary;
+  head: TraceSummary;
+  summary: {
+    counts: Record<DiffState, number>;
+    totals: { base: DiffNumbers; head: DiffNumbers; delta: DiffNumbers };
+    saved: DiffNumbers | null;
+    firstDivergence: string | null;
+  };
+  rows: DiffRow[];
 }

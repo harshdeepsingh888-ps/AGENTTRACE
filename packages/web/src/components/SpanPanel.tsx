@@ -3,12 +3,14 @@ import { useId, useState, type ReactNode } from "react";
 import { useSpanDetail } from "../api/queries";
 import type { JsonValue, SpanDetail, SpanOutlineNode } from "../api/types";
 import { formatBytes, formatCost, formatDuration, formatTimestamp, formatTokens } from "../lib/format";
+import type { ReplayPlan } from "../lib/replay";
 import { FORMAT_LABELS, parseTranscript } from "../lib/transcript";
 import { CopyButton } from "./CopyButton";
 import { describeError } from "./ErrorState";
 import { JsonTree } from "./JsonTree";
 import { KindIcon } from "./KindIcon";
 import { LongText } from "./LongText";
+import { ReplayDialog } from "./ReplayDialog";
 import { StatusBadge } from "./StatusBadge";
 import { TranscriptView } from "./TranscriptView";
 
@@ -207,6 +209,34 @@ function TruncationNotice({ attributes }: { attributes: SpanDetail["attributes"]
 interface SpanPanelProps {
   traceId: string;
   span: SpanOutlineNode;
+  /** What a replay from this span would do; omitted where replay is not offered. */
+  replay?: ReplayPlan;
+}
+
+function ReplayFromHere({ traceId, span, plan }: { traceId: string; span: SpanOutlineNode; plan: ReplayPlan }) {
+  const [open, setOpen] = useState(false);
+  const reasonId = useId();
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        disabled={!plan.available}
+        aria-describedby={plan.available ? undefined : reasonId}
+        onClick={() => setOpen(true)}
+        className="rounded-md border border-gray-300 px-2.5 py-1 text-sm font-medium hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:hover:bg-gray-800"
+      >
+        Replay from here
+      </button>
+      {!plan.available && (
+        <p id={reasonId} className="text-xs text-gray-600 dark:text-gray-400">
+          {plan.reason}
+        </p>
+      )}
+      {open && plan.available && (
+        <ReplayDialog traceId={traceId} span={span} plan={plan} onClose={() => setOpen(false)} />
+      )}
+    </div>
+  );
 }
 
 /**
@@ -214,7 +244,7 @@ interface SpanPanelProps {
  * shows at once; input, output and attributes are fetched for this span
  * only.
  */
-export function SpanPanel({ traceId, span }: SpanPanelProps) {
+export function SpanPanel({ traceId, span, replay }: SpanPanelProps) {
   const detail = useSpanDetail(traceId, span.spanId);
 
   return (
@@ -227,6 +257,7 @@ export function SpanPanel({ traceId, span }: SpanPanelProps) {
             <StatusBadge status={span.status} />
           </span>
         </h2>
+        {replay !== undefined && <ReplayFromHere traceId={traceId} span={span} plan={replay} />}
       </div>
 
       <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
