@@ -43,10 +43,35 @@ async function waitForHealth(timeoutMs: number, output: () => string): Promise<v
   throw new Error(`The server did not start on port ${E2E_PORT}:\n${output()}`);
 }
 
+function createKey(env: NodeJS.ProcessEnv, project: string): string {
+  const created = check("Creating an API key", runTs(SERVER_DIR, "src/scripts/create-key.ts", ["--project", project], env));
+  // The key is alone on its line; an earlier line shows only its prefix.
+  const apiKey = /^\s*(at_[A-Za-z0-9_-]{20,})\s*$/m.exec(created)?.[1];
+  if (apiKey === undefined) {
+    throw new Error("keys:create printed no key.");
+  }
+  return apiKey;
+}
+
+/** Runs the example agent once with this key: its trace ID. */
+function runExample(env: NodeJS.ProcessEnv, serverOutput: () => string): string {
+  const example = runTs(EXAMPLE_DIR, "src/main.ts", [], env);
+  const result = check("Running the example agent", example);
+  const match = /Trace ID: ([0-9a-f]{32}) \(5 spans sent, 0 dropped\)/.exec(result);
+  if (match?.[1] === undefined) {
+    throw new Error(
+      `The example agent did not report 5 spans sent:\n${result}\n${example.stderr}\nServer:\n${serverOutput()}`,
+    );
+  }
+  return match[1];
+}
+
 /**
  * Builds the UI, migrates the test database, creates a project and key,
- * starts the server on it, and runs the example agent against it. The
- * key and trace ID reach the tests through process.env. Returns the
+ * starts the server on it, and runs the example agent against it. Then,
+ * in a project of its own (so the smoke test's list is unchanged), records
+ * the example once more and replays it with npm run replay's script. The
+ * keys and trace IDs reach the tests through process.env. Returns the
  * teardown that stops the server.
  */
 export default async function globalSetup(): Promise<(() => Promise<void>) | undefined> {
@@ -67,15 +92,8 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | und
   );
   check("Migrating the test database", runTs(SERVER_DIR, "src/config/migrate.ts", [], env));
 
-  const created = check(
-    "Creating an API key",
-    runTs(SERVER_DIR, "src/scripts/create-key.ts", ["--project", `e2e-${Date.now()}`], env),
-  );
-  // The key is alone on its line; an earlier line shows only its prefix.
-  const apiKey = /^\s*(at_[A-Za-z0-9_-]{20,})\s*$/m.exec(created)?.[1];
-  if (apiKey === undefined) {
-    throw new Error("keys:create printed no key.");
-  }
+  const apiKey = createKey(env, `e2e-${Date.now()}`);
+  const replayApiKey = createKey(env, `e2e-replay-${Date.now()}`);
 
   let output = "";
   const server = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
@@ -94,25 +112,25 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | und
   try {
     await waitForHealth(30_000, () => output);
 
+    const exampleEnv = { ...env, AGENTTRACE_API_KEY: apiKey, AGENTTRACE_BASE_URL: E2E_BASE_URL };
     let traceId = "";
     for (let run = 0; run < EXAMPLE_RUNS; run += 1) {
-      const example = runTs(EXAMPLE_DIR, "src/main.ts", [], {
-        ...env,
-        AGENTTRACE_API_KEY: apiKey,
-        AGENTTRACE_BASE_URL: E2E_BASE_URL,
-      });
-      const result = check("Running the example agent", example);
-      const match = /Trace ID: ([0-9a-f]{32}) \(5 spans sent, 0 dropped\)/.exec(result);
-      if (match?.[1] === undefined) {
-        throw new Error(
-          `The example agent did not report 5 spans sent:\n${result}\n${example.stderr}\nServer:\n${output}`,
-        );
-      }
-      traceId = match[1];
+      traceId = runExample(exampleEnv, () => output);
+    }
+
+    const replayEnv = { ...env, AGENTTRACE_API_KEY: replayApiKey, AGENTTRACE_BASE_URL: E2E_BASE_URL };
+    const sourceTraceId = runExample(replayEnv, () => output);
+    const replay = check("Replaying the example agent", runTs(EXAMPLE_DIR, "src/replay.ts", [sourceTraceId], replayEnv));
+    const replayTraceId = /Replay trace ID: ([0-9a-f]{32}) \(4 spans sent, 0 dropped\)/.exec(replay)?.[1];
+    if (replayTraceId === undefined || !replay.includes("served from recording (0 ms, $0)")) {
+      throw new Error(`The replay script did not report a replay of 4 spans, one served:\n${replay}\nServer:\n${output}`);
     }
 
     process.env.E2E_API_KEY = apiKey;
     process.env.E2E_TRACE_ID = traceId;
+    process.env.E2E_REPLAY_API_KEY = replayApiKey;
+    process.env.E2E_REPLAY_SOURCE_ID = sourceTraceId;
+    process.env.E2E_REPLAY_TRACE_ID = replayTraceId;
   } catch (error) {
     await stop();
     throw error;
