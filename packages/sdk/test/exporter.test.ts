@@ -336,6 +336,11 @@ test("at exit, an unreachable server is tried once, and the rest of the queue is
   }
 
   beforeExit.listener?.();
+  // The batch is gzipped on the thread pool before it is sent, so wait (in
+  // real time) for the outcome rather than for a fixed number of ticks.
+  for (let tries = 0; tries < 500 && exporter.stats().droppedSpans < 2500; tries += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
   await settle();
 
   // No retry and no backoff: the clock was never advanced.
