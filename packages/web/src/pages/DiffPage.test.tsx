@@ -194,6 +194,18 @@ describe("the diff page", () => {
     expect(cards.map((link) => link.getAttribute("href"))).toEqual([`/traces/${BASE}`, `/traces/${HEAD}`]);
   });
 
+  test("savings leave out what the recording does not know, such as the cost of an unpriced model", async () => {
+    const summary = diffFixture().summary;
+    renderApp(PATH, {
+      fetchImpl: diffServer(diffFixture({ summary: { ...summary, saved: { ...NO_DELTAS, inputTokens: 62, outputTokens: 18, durationMs: 34 } } })),
+      storage: connectedStorage(),
+    });
+
+    expect(await screen.findByTestId("diff-saved")).toHaveTextContent(
+      "Served 1 step from the recording, saving 80 tokens and 34 ms.",
+    );
+  });
+
   test("an unrelated comparison says how spans were matched, and shows no savings", async () => {
     renderApp(PATH, {
       fetchImpl: diffServer(diffFixture({ relation: "unrelated", summary: { ...diffFixture().summary, saved: null } })),

@@ -132,11 +132,22 @@ function Saved({ diff }: { diff: TraceDiff }) {
     return null;
   }
   const served = counts.cached;
+  // What the recording spent on those steps; unknown amounts (no price for
+  // the model, say) are left out rather than shown as zero.
+  const tokens =
+    saved.inputTokens === null && saved.outputTokens === null
+      ? null
+      : (saved.inputTokens ?? 0) + (saved.outputTokens ?? 0);
+  const parts = [
+    tokens === null ? null : `${formatTokens(tokens)} tokens`,
+    saved.costUsd === null ? null : formatCost(saved.costUsd),
+    saved.durationMs === null ? null : formatDuration(saved.durationMs),
+  ].filter((part) => part !== null);
+  const amounts =
+    parts.length === 0 ? "" : `, saving ${parts.slice(0, -1).join(", ")}${parts.length > 1 ? " and " : ""}${parts.at(-1)}`;
   return (
     <p className="text-sm text-sky-900 dark:text-sky-200" data-testid="diff-saved">
-      Served {served.toLocaleString("en-US")} {served === 1 ? "step" : "steps"} from the recording, saving{" "}
-      {formatTokens((saved.inputTokens ?? 0) + (saved.outputTokens ?? 0))} tokens,{" "}
-      {formatCost(saved.costUsd ?? 0)} and {formatDuration(saved.durationMs ?? 0)}.
+      Served {served.toLocaleString("en-US")} {served === 1 ? "step" : "steps"} from the recording{amounts}.
     </p>
   );
 }
