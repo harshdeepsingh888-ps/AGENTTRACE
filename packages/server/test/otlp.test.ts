@@ -1,0 +1,320 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import path from "node:path";
+import { after, before, describe, test, type TestContext } from "node:test";
+
+import { Pool } from "pg";
+
+import { createApp, type V1Deps } from "../src/app";
+import { runMigrations } from "../src/config/migrate";
+import { generateApiKey } from "../src/modules/auth/api-keys";
+import { createApiKeysRepository } from "../src/modules/auth/api-keys.repo";
+import { findProjectIdByApiKey } from "../src/modules/auth/api-keys.service";
+import { anyValue, nanosToTimestamp } from "../src/modules/otlp/otlp-convert";
+import { createTracingRepository } from "../src/modules/tracing/tracing.repo";
+import { getCassette, getTraceDetail, ingestSpans } from "../src/modules/tracing/tracing.service";
+import type { IngestSpan } from "../src/modules/tracing/types";
+
+const KEY = "at_test_otlp_key";
+const PROJECT = "7b0c2f3e-0000-4000-8000-000000000001";
+
+function fixture(name: string): Record<string, unknown> {
+  return JSON.parse(readFileSync(path.join(__dirname, "fixtures", "otlp", name), "utf8")) as Record<string, unknown>;
+}
+
+const notUsed = () => Promise.reject(new Error("not used"));
+
+/** The app with fake auth and storage: every ingested batch is kept. */
+async function startApp(t: TestContext, ingestMaxBodyBytes = 5 * 1024 * 1024) {
+  const batches: IngestSpan[][] = [];
+  const v1: V1Deps = {
+    findProjectIdByApiKey: async (key) => (key === KEY ? PROJECT : null),
+    ingestSpans: async (_projectId, spans) => {
+      batches.push([...spans]);
+      return { accepted: spans.length, duplicates: 0 };
+    },
+    listTraces: notUsed,
+    getTraceDetail: notUsed,
+    getTraceOutline: notUsed,
+    getSpan: notUsed,
+    getCassette: notUsed,
+    getDiff: notUsed,
+    ingestMaxBodyBytes,
+  };
+  const server = createApp({ v1 }).listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  async function post(body: string, headers: Record<string, string> = {}) {
+    const response = await fetch(`${baseUrl}/otlp/v1/traces`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${KEY}`, "content-type": "application/json", ...headers },
+      body,
+    });
+    return { status: response.status, headers: response.headers, body: (await response.json()) as Record<string, unknown> };
+  }
+  return { batches, post };
+}
+
+test("GenAI semantic conventions map to span columns, as migration 002 documents", async (t) => {
+  const { batches, post } = await startApp(t);
+  const response = await post(JSON.stringify(fixture("genai-semconv.json")));
+  assert.deepEqual(response, { ...response, status: 200, body: {} });
+  assert.equal(batches.length, 1);
+  const [agent, chat, tool, plain] = batches[0] ?? [];
+
+  assert.deepEqual(agent, {
+    traceId: "5b8efff798038103d269b633813fc60c",
+    spanId: "eee19b7ec3c1b174",
+    parentSpanId: null,
+    name: "invoke_agent support",
+    kind: "agent",
+    status: "ok",
+    startTime: "2026-05-01T09:00:00.000Z",
+    endTime: "2026-05-01T09:00:02.500Z",
+    sequence: null,
+    error: null,
+    model: null,
+    provider: null,
+    inputTokens: null,
+    outputTokens: null,
+    costUsd: null,
+    attributes: { "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "support", "service.name": "support-bot" },
+  });
+  assert.equal(chat?.kind, "llm");
+  assert.equal(chat?.parentSpanId, "eee19b7ec3c1b174");
+  assert.equal(chat?.startTime, "2026-05-01T09:00:00.010Z", "milliseconds, as /v1/spans stores them");
+  assert.equal(chat?.model, "gpt-4o-mini", "the request model wins");
+  assert.equal(chat?.provider, "openai");
+  assert.deepEqual([chat?.inputTokens, chat?.outputTokens], [120, 30]);
+  assert.deepEqual(chat?.input, [{ role: "user", parts: [{ type: "text", content: "Where is order 42?" }] }]);
+  assert.deepEqual(chat?.output, [{ role: "assistant", parts: [{ type: "tool_call", name: "lookup_order", arguments: { id: 42 } }] }]);
+  assert.deepEqual(chat?.attributes, {
+    "gen_ai.operation.name": "chat",
+    "gen_ai.response.model": "gpt-4o-mini-2024-07-18",
+    "gen_ai.request.temperature": 0.2,
+    "service.name": "support-bot",
+  });
+
+  assert.equal(tool?.kind, "tool");
+  assert.equal(tool?.status, "error");
+  assert.deepEqual(tool?.input, { id: 42 });
+  assert.deepEqual(tool?.error, {
+    type: "TimeoutError",
+    message: "orders API timed out after 400 ms",
+    stack: "TimeoutError: orders API timed out\n    at lookup_order (tools.py:12)",
+  });
+
+  assert.equal(plain?.kind, "function");
+  assert.equal(plain?.status, "ok");
+  assert.deepEqual(plain?.attributes, { "reply.length": 58, "reply.tags": ["order", "delay"], cached: false, "service.name": "support-bot" });
+  assert.ok(batches[0]?.every((span) => span.sequence === null), "OTLP spans have no sequence");
+});
+
+test("Vercel AI SDK telemetry: generateText, doGenerate and toolCall spans", async (t) => {
+  const { batches, post } = await startApp(t);
+  const response = await post(JSON.stringify(fixture("vercel-ai-sdk.json")));
+  assert.equal(response.status, 200);
+  const spans = batches[0] ?? [];
+  assert.deepEqual(
+    spans.map((span) => [span.name, span.kind, span.model, span.provider, span.inputTokens, span.outputTokens]),
+    [
+      ["ai.generateText", "agent", "gpt-4o-mini", "openai.chat", 260, 42],
+      ["ai.generateText.doGenerate", "llm", "gpt-4o-mini", "openai.chat", 120, 20],
+      ["ai.toolCall", "tool", null, null, null, null],
+      ["ai.generateText.doGenerate", "llm", "gpt-4o-mini", "openai.chat", 140, 22],
+    ],
+  );
+  const [generate, firstCall, toolCall, secondCall] = spans;
+  assert.deepEqual(generate?.input, { prompt: "Weather in Oslo?" });
+  assert.equal(generate?.output, "Rain in Oslo; take an umbrella.");
+  assert.deepEqual(firstCall?.input, [{ role: "user", content: [{ type: "text", text: "Weather in Oslo?" }] }]);
+  assert.deepEqual(firstCall?.output, [{ toolCallType: "function", toolCallId: "call_1", toolName: "weather", args: '{"city":"Oslo"}' }]);
+  assert.deepEqual(toolCall?.input, { city: "Oslo" });
+  assert.deepEqual(toolCall?.output, { city: "Oslo", forecast: "rain" });
+  assert.equal(toolCall?.attributes["ai.toolCall.name"], "weather");
+  assert.equal(secondCall?.output, "Rain in Oslo; take an umbrella.");
+  // The doGenerate span's provider came from gen_ai.system; ai.model.provider stays an attribute.
+  assert.equal(firstCall?.attributes["ai.model.provider"], "openai.chat");
+});
+
+test("partial success: bad spans are rejected one by one, the rest are stored", async (t) => {
+  const { batches, post } = await startApp(t);
+  const good = (spanId: string, name: string) => ({
+    traceId: "5b8efff798038103d269b633813fc60d",
+    spanId,
+    name,
+    startTimeUnixNano: "1777626000000000000",
+    endTimeUnixNano: "1777626001000000000",
+  });
+  const body = {
+    resourceSpans: [
+      {
+        scopeSpans: [
+          {
+            spans: [
+              good("1111111111111111", "kept"),
+              { ...good("2222222222222222", "bad id"), traceId: "not-hex" },
+              good("1111111111111111", "repeat"),
+              { ...good("3333333333333333", "no end"), endTimeUnixNano: undefined },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const response = await post(JSON.stringify(body));
+  assert.equal(response.status, 200);
+  const partial = response.body.partialSuccess as { rejectedSpans: string; errorMessage: string };
+  assert.equal(partial.rejectedSpans, "3");
+  assert.match(partial.errorMessage, /^3 of 4 spans were rejected: span 1 \(bad id\): traceId /);
+  assert.match(partial.errorMessage, /span 2 \(repeat\): repeats the traceId and spanId of an earlier span/);
+  assert.match(partial.errorMessage, /span 3 \(no end\): endTime /);
+  assert.deepEqual(
+    batches.map((batch) => batch.map((span) => span.name)),
+    [["kept"]],
+  );
+});
+
+test("an empty export is a success; a malformed body is a 400 Status", async (t) => {
+  const { batches, post } = await startApp(t);
+  assert.deepEqual((await post("{}")).body, {});
+  assert.deepEqual((await post(JSON.stringify({ resourceSpans: [] }))).body, {});
+
+  const notOtlp = await post(JSON.stringify({ resourceSpans: 3 }));
+  assert.equal(notOtlp.status, 400);
+  assert.equal(notOtlp.body.code, 3);
+  assert.match(String(notOtlp.body.message), /ExportTraceServiceRequest/);
+
+  const badJson = await post("{ nope");
+  assert.deepEqual(badJson, { ...badJson, status: 400, body: { code: 3, message: "Request body is not valid JSON" } });
+
+  const tooMany = await post(
+    JSON.stringify({ resourceSpans: [{ scopeSpans: [{ spans: Array.from({ length: 1001 }, () => ({})) }] }] }),
+  );
+  assert.equal(tooMany.status, 400);
+  assert.match(String(tooMany.body.message), /at most 1000 spans; got 1001/);
+  assert.equal(batches.length, 0);
+});
+
+test("a wrong or missing key is a 401 Status, before the body is read", async (t) => {
+  const { batches, post } = await startApp(t);
+  const wrong = await post(JSON.stringify(fixture("genai-semconv.json")), { authorization: "Bearer at_wrong" });
+  assert.equal(wrong.status, 401);
+  assert.equal(wrong.body.code, 16);
+  assert.equal(wrong.headers.get("www-authenticate"), 'Bearer realm="agenttrace"');
+  const missing = await post("{}", { authorization: "" });
+  assert.equal(missing.status, 401);
+  assert.equal(batches.length, 0);
+});
+
+test("an oversized body is a 413, the ingest limit of /v1/spans", async (t) => {
+  const { batches, post } = await startApp(t, 2048);
+  const response = await post(JSON.stringify(fixture("genai-semconv.json")));
+  assert.equal(response.status, 413);
+  assert.deepEqual(response.body, { code: 3, message: "Request body exceeds the 2048-byte limit" });
+  assert.equal(batches.length, 0);
+});
+
+test("protobuf is a 415 that says to switch the exporter to http/json", async (t) => {
+  const { batches, post } = await startApp(t);
+  const response = await post("\n\u0002\b\u0001", { "content-type": "application/x-protobuf" });
+  assert.equal(response.status, 415);
+  assert.equal(response.body.code, 3);
+  assert.match(String(response.body.message), /OTEL_EXPORTER_OTLP_PROTOCOL=http\/json/);
+  const text = await post("hello", { "content-type": "text/plain" });
+  assert.equal(text.status, 415);
+  assert.equal(batches.length, 0);
+});
+
+test("anyValue and nanosToTimestamp", () => {
+  assert.equal(anyValue({ intValue: "9007199254740993" }), "9007199254740993", "too big for a number: kept as text");
+  assert.equal(anyValue({ intValue: "-5" }), -5);
+  assert.deepEqual(anyValue({ kvlistValue: { values: [{ key: "a", value: { boolValue: true } }] } }), { a: true });
+  assert.equal(anyValue({ bytesValue: "AQID" }), "AQID");
+  assert.equal(anyValue({}), null);
+  assert.equal(nanosToTimestamp("1777626000123456789"), "2026-05-01T09:00:00.123456Z");
+  assert.equal(nanosToTimestamp("0"), undefined);
+  assert.equal(nanosToTimestamp("soon"), undefined);
+});
+
+const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL?.trim() || undefined;
+
+describe(
+  "OTLP on PostgreSQL",
+  { skip: TEST_DATABASE_URL === undefined ? "TEST_DATABASE_URL is not set: skipping the PostgreSQL OTLP test" : false },
+  () => {
+    let pool: Pool;
+    let baseUrl: string;
+    let key: string;
+    let keyHash: string;
+    let close: () => Promise<void>;
+
+    before(async () => {
+      const url = TEST_DATABASE_URL ?? "";
+      await runMigrations(url);
+      pool = new Pool({ connectionString: url });
+      const tracing = { repository: createTracingRepository(pool) };
+      const apiKeys = { repository: createApiKeysRepository(pool) };
+      const generated = generateApiKey();
+      await apiKeys.repository.createApiKey(`otlp-${randomUUID()}`, { keyHash: generated.keyHash, keyPrefix: generated.keyPrefix });
+      key = generated.key;
+      keyHash = generated.keyHash;
+      const server = createApp({
+        v1: {
+          findProjectIdByApiKey: (candidate) => findProjectIdByApiKey(candidate, apiKeys),
+          ingestSpans: (projectId, spans) => ingestSpans(projectId, spans, tracing),
+          listTraces: notUsed,
+          getTraceDetail: (projectId, traceId) => getTraceDetail(projectId, traceId, tracing),
+          getTraceOutline: notUsed,
+          getSpan: notUsed,
+          getCassette: (projectId, traceId) => getCassette(projectId, traceId, tracing),
+          getDiff: notUsed,
+          ingestMaxBodyBytes: 5 * 1024 * 1024,
+        },
+      }).listen(0, "127.0.0.1");
+      await new Promise<void>((resolve) => server.once("listening", resolve));
+      baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      close = async () => {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await pool.end();
+      };
+    });
+    after(async () => close());
+
+    test("stored once, read back as a trace, and not replayable (no sequence)", async () => {
+      const body = JSON.stringify(fixture("vercel-ai-sdk.json"));
+      const headers = { authorization: `Bearer ${key}`, "content-type": "application/json" };
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        // The second export is a retry: idempotent, still a success.
+        const response = await fetch(`${baseUrl}/otlp/v1/traces`, { method: "POST", headers, body });
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), {});
+      }
+      const traceId = "0af7651916cd43dd8448eb211c80319c";
+      const { rows } = await pool.query<{ count: string }>(
+        // This test's project only: the fixture's trace id repeats across runs.
+        `SELECT count(*) FROM spans s JOIN api_keys k ON k.project_id = s.project_id
+          WHERE k.key_hash = $2 AND s.trace_id = $1 AND s.sequence IS NULL`,
+        [traceId, keyHash],
+      );
+      assert.equal(rows[0]?.count, "4");
+
+      const detail = await fetch(`${baseUrl}/v1/traces/${traceId}`, { headers });
+      assert.equal(detail.status, 200);
+      const trace = (await detail.json()) as { trace: { name: string; spanCount: number; inputTokens: number | null } };
+      assert.equal(trace.trace.name, "ai.generateText");
+      assert.equal(trace.trace.spanCount, 4);
+
+      const cassette = await fetch(`${baseUrl}/v1/traces/${traceId}/cassette`, { headers });
+      assert.equal(cassette.status, 409);
+      assert.equal(((await cassette.json()) as { error: { code: string } }).error.code, "not_replayable");
+    });
+  },
+);

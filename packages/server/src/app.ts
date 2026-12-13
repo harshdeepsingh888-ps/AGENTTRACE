@@ -3,6 +3,7 @@ import express, { type Express } from "express";
 
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
 import { createApiKeyAuth, type ApiKeyAuthDeps } from "./modules/auth/auth.middleware";
+import { createOtlpRouter } from "./modules/otlp/otlp.routes";
 import { createTracingRouter, type TracingRouterDeps } from "./modules/tracing/tracing.routes";
 import { createUiRouter, securityHeaders } from "./web/web-ui";
 
@@ -79,7 +80,10 @@ export function createApp(deps: AppDeps): Express {
     // Authentication runs before any body is parsed, so an anonymous client
     // cannot make the server read a multi-megabyte body. Each /v1 route
     // parses its own body, with its own size limit.
-    app.use("/v1", createApiKeyAuth(deps.v1), createTracingRouter(deps.v1));
+    const auth = createApiKeyAuth(deps.v1);
+    app.use("/v1", auth, createTracingRouter(deps.v1));
+    // OpenTelemetry exporters: the same key, validation, limits and storage.
+    app.use("/otlp", createOtlpRouter(auth, deps.v1));
   }
 
   if (deps.ui !== undefined) {
