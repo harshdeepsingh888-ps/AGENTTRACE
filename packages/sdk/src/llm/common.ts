@@ -289,7 +289,7 @@ export function traceLlmCall(
   options: LlmWrapperOptions | undefined,
 ): unknown {
   const tracer = resolveTracer(options);
-  if (tracer === undefined || (!tracer.recording && tracer.activeReplays === 0)) {
+  if (tracer === undefined || !tracer.active) {
     return Reflect.apply(original, thisArg, args);
   }
 

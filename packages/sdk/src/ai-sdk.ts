@@ -623,7 +623,7 @@ function startModelSpan(
 }
 
 function traced(tracer: Tracer | undefined): tracer is Tracer {
-  return tracer !== undefined && (tracer.recording || tracer.activeReplays > 0);
+  return tracer !== undefined && tracer.active;
 }
 
 /**

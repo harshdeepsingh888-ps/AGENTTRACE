@@ -715,7 +715,8 @@ test("at.replay rejects with ReplaySetupError, before fn runs, for bad options",
     { fromSpanId: source.failed.spanId },
     { cassette: source.cassette, sourceTraceId: source.cassette.trace.traceId, fromSpanId: source.failed.spanId },
     { sourceTraceId: "not-a-trace", fromSpanId: source.failed.spanId },
-    { cassette: source.cassette },
+    // No fromSpanId is a full replay; one that is not a string is a mistake.
+    { cassette: source.cassette, fromSpanId: 42 },
     { cassette: source.cassette, fromSpanId: source.failed.spanId, liveTools: "send_email" },
     { cassette: source.cassette, fromSpanId: source.failed.spanId, liveTools: [1] },
     { cassette: source.cassette, fromSpanId: source.failed.spanId, onDivergence: "ignore" },
@@ -941,4 +942,115 @@ test("setOutput marks the span's output source, only when content is captured", 
   const blind = createTestTrace({ captureContent: false });
   await blind.at.span("chosen", (span) => span.setOutput("secret"));
   assert.equal(only(await blind.sent(), "chosen").attributes, undefined);
+});
+
+// ---------------------------------------------------------------------
+// Full replay, and at.record
+// ---------------------------------------------------------------------
+
+/** An AgentTrace with no API key: nothing is sent. */
+function keyless(): AgentTrace {
+  return createAgentTraceWith({ logger: () => {} }, { env: {}, onBeforeExit: () => () => {} });
+}
+
+test("a full replay (no fromSpanId) serves every recorded call and runs the agent again", async () => {
+  const source = await recordWeather();
+  const at = keyless();
+  const agent = weatherAgent(at, {
+    weather: () => {
+      throw new Error("the tool must not run");
+    },
+  });
+
+  const result = await at.replay({ cassette: source.cassette }, () => agent.run(QUESTION));
+
+  assert.deepEqual(result.outcome, { ok: true, value: source.root.output });
+  assert.equal(result.fromSpanId, null);
+  assert.equal(result.reachedReplayPoint, null);
+  assert.deepEqual(result.divergences, []);
+  assert.deepEqual(agent.calls, { chat: 0, weather: 0, email: 0, notify: 0 });
+  assert.deepEqual(
+    result.steps.map((step) => [step.name, step.mode]),
+    [
+      ["agent", "live"],
+      ["chat", "cached"],
+      ["get_weather", "cached"],
+      ["get_weather", "cached"],
+      ["chat", "cached"],
+      ["send_email", "cached"],
+    ],
+  );
+});
+
+test("in a full replay, every divergence is before", async () => {
+  const source = await recordWeather();
+  const at = keyless();
+  const agent = weatherAgent(at, { weather: () => "sunny", plan: "plan: something else" });
+
+  const result = await at.replay({ cassette: source.cassette, onDivergence: "live" }, () => agent.run(QUESTION));
+
+  assert.equal(result.outcome.ok, true);
+  assert.deepEqual(
+    result.divergences.map((divergence) => [divergence.kind, divergence.region, divergence.name]),
+    [["input_mismatch", "before", "chat"]],
+  );
+});
+
+test("at.record returns the first trace fn started as a cassette, without an API key", async () => {
+  const at = keyless();
+  const recorded = await at.record(() => weatherAgent(at, { weather: timeoutOnFirstCall }).run(QUESTION));
+
+  assert.equal(recorded.outcome.ok, true);
+  assert.equal(recorded.cassette.trace.traceId, recorded.traceId);
+  assert.equal(recorded.cassette.trace.name, "agent");
+  assert.equal(recorded.cassette.trace.status, "ok");
+  assert.equal(recorded.cassette.trace.spanCount, 6);
+  assert.deepEqual(
+    recorded.cassette.spans.map((span) => [span.sequence, span.name, span.status]),
+    [
+      [0, "agent", "ok"],
+      [1, "chat", "ok"],
+      [2, "get_weather", "error"],
+      [3, "get_weather", "ok"],
+      [4, "chat", "ok"],
+      [5, "send_email", "ok"],
+    ],
+  );
+  // Recording changes nothing: the error was the tool's own.
+  assert.equal(recorded.cassette.spans[2]?.error?.type, "TimeoutError");
+
+  // The cassette replays offline.
+  const agent = weatherAgent(at, { weather: () => "never" });
+  const replay = await at.replay({ cassette: recorded.cassette }, () => agent.run(QUESTION));
+  assert.deepEqual(replay.divergences, []);
+  assert.deepEqual(replay.outcome, recorded.outcome);
+  assert.equal(agent.calls.weather, 0);
+});
+
+test("at.record waits for spans that end after fn returned", async () => {
+  const at = keyless();
+  let release = () => {};
+  const recording = at.record(() =>
+    at.trace("agent", () => {
+      void at.span("late", () => new Promise<void>((resolve) => (release = resolve)));
+      return "returned early";
+    }),
+  );
+  setImmediate(() => release());
+  const recorded = await recording;
+  assert.deepEqual(recorded.outcome, { ok: true, value: "returned early" });
+  assert.deepEqual(
+    recorded.cassette.spans.map((span) => span.name),
+    ["agent", "late"],
+  );
+});
+
+test("at.record rejects when fn starts no trace, and inside a replay", async () => {
+  const at = keyless();
+  await rejectsWithSetup(at.record(() => "no trace"), "invalid_cassette");
+  const source = await recordWeather();
+  const result = await at.replay({ cassette: source.cassette, onDivergence: "live" }, () =>
+    at.trace("agent", { input: { question: QUESTION } }, () => rejectsWithSetup(at.record(() => 1), "nested_replay")),
+  );
+  assert.equal(result.outcome.ok, true);
 });

@@ -45,6 +45,7 @@ export type {
   ReplayDivergenceKind,
   ReplayDivergenceRegion,
   ReplayMode,
+  RecordResult,
   ReplayOptions,
   ReplayResult,
   ReplaySetupErrorCode,

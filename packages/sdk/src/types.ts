@@ -1,4 +1,4 @@
-import type { ReplayOptions, ReplayResult } from "./replay/types";
+import type { RecordResult, ReplayOptions, ReplayResult } from "./replay/types";
 
 /** Kinds the AgentTrace server accepts. */
 export type SpanKind = "agent" | "llm" | "tool" | "retrieval" | "function";
@@ -171,11 +171,20 @@ export interface AgentTrace {
    * Runs fn again with the recorded trace standing in for every step before
    * `fromSpanId`: those llm, tool and retrieval calls return their recorded
    * results without running. The span and everything after it run live, and
-   * the run is recorded as a new trace linked to the source. Resolves with
-   * what fn did and how the replay went; rejects only with
-   * ReplaySetupError, before fn runs. See docs/REPLAY.md.
+   * the run is recorded as a new trace linked to the source. Without
+   * `fromSpanId`, the whole run is replayed. Resolves with what fn did and
+   * how the replay went; rejects only with ReplaySetupError, before fn
+   * runs. See docs/REPLAY.md.
    */
   replay<T>(options: ReplayOptions, fn: () => T | Promise<T>): Promise<ReplayResult<Awaited<T>>>;
+  /**
+   * Runs fn live and returns the first trace it started as a cassette,
+   * the one the server would return for it, once every span of that trace
+   * has ended. Needs no API key or server: the trace is also sent when the
+   * AgentTrace has one. Rejects only with ReplaySetupError: inside at.replay
+   * or another at.record, or when fn started no trace. See docs/TESTING.md.
+   */
+  record<T>(fn: () => T | Promise<T>): Promise<RecordResult<Awaited<T>>>;
 }
 
 /** A span in the shape POST /v1/spans takes. */

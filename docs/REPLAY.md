@@ -276,13 +276,24 @@ span of the caller. `at.replay` rejects only with `ReplaySetupError`, before
 Spans are sent as for any run; call `at.flush()` (or `at.shutdown()` before
 exiting) before opening the replay in the viewer.
 
+### Full replay
+
+Without `fromSpanId`, the whole run is replayed:
+- every matched `llm`, `tool` and `retrieval` call is served from the recording;
+- `agent` and `function` spans run again;
+- the result's `fromSpanId` and `reachedReplayPoint` are `null`.
+
+There is no replay point, so every divergence has region `before`. With
+the default `onDivergence: "error"`, a divergence throws at the call that
+diverged. This is the replay that [traces as tests](TESTING.md) use.
+
 ### ReplayOptions
 
 | Option | Type | Meaning |
 | --- | --- | --- |
 | `sourceTraceId` | string | The recorded trace, downloaded from the server. Give this or `cassette` |
 | `cassette` | `Cassette` | The recording itself (`GET /v1/traces/:traceId/cassette`), to replay without a server. Works with the SDK disabled |
-| `fromSpanId` | string | The span to replay from (required) |
+| `fromSpanId` | string | The span to replay from. Leave it out for a full replay (below) |
 | `liveTools` | `"all"` or `string[]` | Tools allowed to run live after the point with a new input. Default: none |
 | `onDivergence` | `"error"` or `"live"` | What a divergence before the point does. Default `"error"` |
 
@@ -291,9 +302,9 @@ exiting) before opening the replay in the viewer.
 | Field | Meaning |
 | --- | --- |
 | `traceId` | The replay trace: the first root span `fn` started. All zeros if it started none |
-| `sourceTraceId`, `fromSpanId` | As given |
+| `sourceTraceId`, `fromSpanId` | As given; `fromSpanId` is `null` for a full replay |
 | `outcome` | `{ ok: true, value }` or `{ ok: false, error }`: what `fn` returned or threw |
-| `reachedReplayPoint` | Whether the point ran |
+| `reachedReplayPoint` | Whether the point ran; `null` for a full replay |
 | `inputsVerified` | False when some call was matched by kind and name alone |
 | `divergences` | `ReplayDivergence[]`: `kind`, `region` (`"before"`, `"point"` or `"after"`), `name`, `spanKind`, `spanId?` (in the replay), `sourceSpanId?` (in the recording), `message` |
 | `calls` | `{ cached, live, blocked }`: spans of the replay trace by mode |
