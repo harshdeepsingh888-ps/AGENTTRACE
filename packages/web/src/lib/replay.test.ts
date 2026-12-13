@@ -92,7 +92,10 @@ test("replaySnippet fills in the ids as string literals", () => {
   expect(replaySnippet("0af7651916cd43dd8448eb211c80319c", "a000000000000003")).toBe(
     [
       "const result = await at.replay(",
-      '  { sourceTraceId: "0af7651916cd43dd8448eb211c80319c", fromSpanId: "a000000000000003" },',
+      "  {",
+      '    sourceTraceId: "0af7651916cd43dd8448eb211c80319c",',
+      '    fromSpanId: "a000000000000003",',
+      "  },",
       "  () => /* call your agent's entry point */,",
       ");",
       "console.log(result.traceId, result.divergences);",

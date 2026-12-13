@@ -204,7 +204,10 @@ IDs filled in:
 
 ```ts
 const result = await at.replay(
-  { sourceTraceId: "<trace id>", fromSpanId: "<span id>" },
+  {
+    sourceTraceId: "<trace id>",
+    fromSpanId: "<span id>",
+  },
   () => runMyAgent(question),
 );
 await at.flush();

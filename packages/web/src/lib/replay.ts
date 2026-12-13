@@ -113,11 +113,17 @@ function addUsage(
   }
 }
 
-/** The code to paste into the user's program, ids filled in. */
+/**
+ * The code to paste into the user's program, ids filled in. One option
+ * per line, so the dialog shows every line whole, with no scrolling.
+ */
 export function replaySnippet(sourceTraceId: string, fromSpanId: string): string {
   return [
     "const result = await at.replay(",
-    `  { sourceTraceId: ${JSON.stringify(sourceTraceId)}, fromSpanId: ${JSON.stringify(fromSpanId)} },`,
+    "  {",
+    `    sourceTraceId: ${JSON.stringify(sourceTraceId)},`,
+    `    fromSpanId: ${JSON.stringify(fromSpanId)},`,
+    "  },",
     "  () => /* call your agent's entry point */,",
     ");",
     "console.log(result.traceId, result.divergences);",

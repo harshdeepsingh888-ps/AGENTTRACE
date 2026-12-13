@@ -48,6 +48,17 @@ test("connect, open the example trace, and find why get_weather failed", async (
   await expect(page).toHaveURL(/\?span=[0-9a-f]{16}$/);
   await page.screenshot({ path: screenshotPath(testInfo, "trace-detail.png") });
 
+  // The replay snippet fits its box at this width: nothing hidden behind a
+  // horizontal scroll.
+  await panel.getByRole("button", { name: "Replay from here" }).click();
+  const dialog = page.getByRole("dialog", { name: "Replay from get_weather" });
+  const snippet = dialog.locator("pre");
+  await expect(snippet).toContainText("fromSpanId:");
+  const overflow = await snippet.evaluate((element) => element.scrollWidth - element.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
   // Jump to first error hands focus to the tree, on the failed span's row,
   // so the arrow keys go on from there without a click.
   const failedRowId = await tree.getByRole("treeitem", { name: /^get_weather, tool, failed/ }).getAttribute("id");
