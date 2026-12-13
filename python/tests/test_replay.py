@@ -320,3 +320,16 @@ def test_result_to_json() -> None:
     assert data["calls"]["cached"] == 3 and data["steps"][1]["mode"] == "cached"
     assert "sourceSpanId" in data["steps"][1]
     json.dumps(data)
+
+
+def test_a_root_name_mismatch_in_a_partial_replay_is_before_the_point() -> None:
+    world, rec = recorded()
+
+    @world.at.trace("renamed agent")
+    def renamed() -> str:
+        return "x"
+
+    result = world.at.replay(renamed, cassette=rec.cassette, from_span_id=span_id(rec.cassette, "send"),
+                             on_divergence="live")
+    first = result.divergences[0]
+    assert (first.kind, first.region) == ("name_mismatch", "before")

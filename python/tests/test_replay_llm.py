@@ -131,3 +131,20 @@ def test_a_recorded_provider_error_is_raised_again() -> None:
     result = at.replay(at.trace("agent")(call), cassette=rec.cassette)
     assert result.outcome.value == "BadRequestError"
     assert not isinstance(result.outcome.value, openai.BadRequestError)
+
+
+def test_anthropic_replay_reads_the_typescript_block_key() -> None:
+    from agenttrace.llm._anthropic import ADAPTER
+    from agenttrace.llm._recorded import RecordedLlmCall
+
+    def call(text: str) -> RecordedLlmCall:
+        block = {"type": "tool_use", "id": "t1", "name": "f", "input": {"a": 1}, "agenttrace.input_json": text}
+        return RecordedLlmCall(span_id="0" * 16, output={"role": "assistant", "content": [block]}, model="claude",
+                               start_time="2026-01-01T00:00:00.000Z")
+
+    message = ADAPTER.replay_response(call('{ "a" : 1 }'), None)
+    assert message["content"] == [{"type": "tool_use", "id": "t1", "name": "f", "input": {"a": 1}}]
+    events = ADAPTER.replay_events(call('{ "a" : 1 }'), None)
+    assert [e["delta"]["partial_json"] for e in events if e["type"] == "content_block_delta"] == ['{ "a" : 1 }']
+    events = ADAPTER.replay_events(call('{"a": 2}'), None)  # disagrees with the input: written out again
+    assert [e["delta"]["partial_json"] for e in events if e["type"] == "content_block_delta"] == ['{"a":1}']

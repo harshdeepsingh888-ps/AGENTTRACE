@@ -322,12 +322,6 @@ class ReplaySession:
             return "ancestor"
         return "before" if node.span["sequence"] < self.point.span["sequence"] else "after"
 
-    def _public_region(self, node: SourceNode | None) -> str:
-        if node is None:
-            return "after" if self.point_started else "before"
-        region = self._region(node)
-        return "before" if region == "ancestor" else region
-
     def _has_served_ancestor(self, node: SourceNode) -> bool:
         ancestor = node.parent
         while ancestor is not None:
@@ -428,7 +422,8 @@ class ReplaySession:
             self.replay_trace_id = trace_id
             return True
         self._add_divergence(Divergence(
-            kind="unexpected_trace", name=name, span_kind="agent", region=self._public_region(None),
+            kind="unexpected_trace", name=name, span_kind="agent",
+            region="after" if self.point_started else "before",
             message=f"A second trace, {name!r}, started inside the replayed function; it is recorded as a normal trace",
         ))
         return False
@@ -482,6 +477,10 @@ class ReplaySession:
         verified_equal = comparison == "equal"
         if source is not None:
             source.consumed = True
+        # When it happened, not where the matched span was recorded (as the TypeScript SDK does).
+        divergence_region = (
+            "point" if source is not None and source is self.point else "after" if self.point_started else "before"
+        )
         region = self._region(source) if source is not None else None
         if region == "point":
             self.point_started = True
@@ -502,7 +501,7 @@ class ReplaySession:
         error: BaseException | None = None
         if divergence is not None:
             recorded_divergence = Divergence(
-                kind=divergence[0], name=name, span_kind=kind, region=self._public_region(source),
+                kind=divergence[0], name=name, span_kind=kind, region=divergence_region,
                 message=divergence[1], span_id=span.span_id,
                 source_span_id=source.span["spanId"] if source is not None else None,
             )
@@ -560,7 +559,9 @@ class ReplaySession:
                 if expected:
                     self.divergences.append(Divergence(
                         kind="missing_call", name=node.span["name"], span_kind=node.span["kind"],
-                        region=self._public_region(node), source_span_id=node.span["spanId"],
+                        # Never made, so placed where it was recorded.
+                        region="after" if self._region(node) == "after" else "before",
+                        source_span_id=node.span["spanId"],
                         message=f"The recorded {node.span['kind']} {node.span['name']!r} ({node.span['spanId']}) "
                         "was not called in the replay",
                     ))
