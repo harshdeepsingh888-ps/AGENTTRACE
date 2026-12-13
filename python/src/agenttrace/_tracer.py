@@ -801,6 +801,15 @@ _instances: weakref.WeakSet[AgentTrace] = weakref.WeakSet()
 _default_tracer: Tracer | None = None
 
 
+_latest_agent_trace: Any = None
+
+
+def get_default_agent_trace() -> AgentTrace | None:
+    """The most recently created AgentTrace."""
+    found = _latest_agent_trace() if _latest_agent_trace is not None else None
+    return found
+
+
 def get_default_tracer() -> Tracer | None:
     """The most recently created AgentTrace's tracer: the LLM wrappers' default."""
     return _default_tracer
@@ -888,7 +897,9 @@ class AgentTrace:
             monotonic=deps.get("monotonic"),
         )
         self._cassette_fetch = deps.get("cassette_fetch")
+        global _latest_agent_trace
         _default_tracer = self._tracer
+        _latest_agent_trace = weakref.ref(self)
         _instances.add(self)
 
     @property
