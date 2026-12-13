@@ -51,7 +51,7 @@ async function startApp(t: TestContext, ingestMaxBodyBytes = 5 * 1024 * 1024) {
     server.close();
   });
   const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  async function post(body: string | Uint8Array, headers: Record<string, string> = {}) {
+  async function post(body: string | Uint8Array<ArrayBuffer>, headers: Record<string, string> = {}) {
     const response = await fetch(`${baseUrl}/otlp/v1/traces`, {
       method: "POST",
       headers: { authorization: `Bearer ${KEY}`, "content-type": "application/json", ...headers },
