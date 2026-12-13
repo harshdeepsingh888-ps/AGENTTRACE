@@ -1,5 +1,7 @@
 # AgentTrace
 
+[![CI](https://github.com/harshdeepsingh888-ps/AGENTTRACE/actions/workflows/ci.yml/badge.svg)](https://github.com/harshdeepsingh888-ps/AGENTTRACE/actions/workflows/ci.yml)
+
 AgentTrace is a **replay-first debugger for AI agents**. It works with any
 agent framework, and TypeScript comes first.
 
@@ -14,9 +16,9 @@ agent framework, and TypeScript comes first.
 
 See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 
-| Traces | A failed tool call, and why |
-| --- | --- |
-| ![The trace list: three runs of the example agent, each OK with one failed span](docs/screenshots/trace-list.png) | ![A trace's span tree and timeline, with the failed get_weather span selected and its WeatherTimeoutError shown](docs/screenshots/trace-detail.png) |
+| Traces | A failed tool call, and why | A replay compared with its recording |
+| --- | --- | --- |
+| ![The trace list: three runs of the example agent, each OK with one failed span](docs/screenshots/trace-list.png) | ![A trace's span tree and timeline, with the failed get_weather span selected and its WeatherTimeoutError shown](docs/screenshots/trace-detail.png) | ![The diff page: the first LLM call served from the recording, get_weather changed from error to ok and marked as the first divergence](docs/screenshots/diff.png) |
 
 **Status:** Phases 1 to 5 are done.
 
@@ -33,6 +35,51 @@ the viewer compares the two runs: see [docs/REPLAY.md](docs/REPLAY.md).
 - [`@agenttrace/sdk/testing`](docs/TESTING.md);
 - the [`agenttrace` CLI](packages/cli/README.md);
 - a [GitHub Action](actions/replay-tests/action.yml).
+
+## 60-second quickstart
+
+You need Docker, Node.js 20.19 or later, and a clone of this repository.
+The first image build takes a few minutes. After that, getting from
+nothing to a replayed run takes under a minute. The example agent uses
+a scripted model, so no model API key is needed.
+
+1. Start AgentTrace and create a key:
+
+   ```bash
+   docker compose -f docker-compose.full.yml up -d --build --wait
+   docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project demo
+   ```
+
+2. Set the key, then install:
+
+   ```bash
+   export AGENTTRACE_API_KEY=<the at_... key>
+   npm install
+   ```
+
+   In PowerShell, set the key with `$env:AGENTTRACE_API_KEY = "<the at_... key>"` instead.
+
+3. Run the example agent:
+
+   ```bash
+   npm start -w examples/basic-agent
+   ```
+
+   Its `get_weather` call times out once, and is retried.
+
+4. Replay that run from the failed call, with the weather API fixed:
+
+   ```bash
+   npm run replay -w examples/basic-agent -- <traceId>
+   ```
+
+   The model call before `get_weather` is served from the recording.
+
+5. Open http://localhost:4000 and paste the key. The replay script prints
+   a link to the diff page, which shows the two runs side by side.
+
+To run from source instead, with the server in watch mode, follow the
+next section.
 
 ## Quickstart
 
