@@ -31,6 +31,7 @@ The server and the web UI are not published; they ship from this repository.
   - **Type change:** `ReplayResult.fromSpanId` is now `string | null`, and `ReplayResult.reachedReplayPoint` is `boolean | null`. Both are `null` for a full replay.
   - Code that reads either field as a non-null value needs a check.
 - A streamed Anthropic tool call's input JSON is replayed as the exact text the model sent.
+- A span exports at most 224 of its own attributes, the first ones set. It records how many it left out in `agenttrace.dropped_attributes`, since the server takes 256 keys per span.
 
 ### Fixed
 

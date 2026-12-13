@@ -1,6 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import { OUTPUT_SOURCE_ATTRIBUTE, TRUNCATED_FIELDS_ATTRIBUTE } from "./attributes";
+import {
+  DROPPED_ATTRIBUTES_ATTRIBUTE,
+  MAX_SPAN_ATTRIBUTES,
+  OUTPUT_SOURCE_ATTRIBUTE,
+  TRUNCATED_FIELDS_ATTRIBUTE,
+} from "./attributes";
 import { createExporter, type Exporter } from "./exporter";
 import { INVALID_SPAN_ID, INVALID_TRACE_ID, newSpanId, newTraceId, type RandomBytes } from "./ids";
 import { resolveConfig, type Environment, type ResolvedConfig } from "./options";
@@ -357,7 +362,15 @@ export class RecordingSpan {
         }
       }
     }
+    const entries = Object.entries(attributes);
+    const dropped = entries.length - MAX_SPAN_ATTRIBUTES;
+    if (dropped > 0) {
+      attributes = Object.fromEntries(entries.slice(0, MAX_SPAN_ATTRIBUTES));
+    }
     Object.assign(attributes, this.sdkAttributes);
+    if (dropped > 0) {
+      attributes[DROPPED_ATTRIBUTES_ATTRIBUTE] = dropped;
+    }
     if (captureContent && this.outputSetByUser) {
       attributes[OUTPUT_SOURCE_ATTRIBUTE] = "set_output";
     }
