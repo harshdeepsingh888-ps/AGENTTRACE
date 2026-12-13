@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { performance } from "node:perf_hooks";
 import { after, before, describe, test } from "node:test";
 
 import { Pool } from "pg";
 
-import { runMigrations } from "../src/config/migrate";
+import { MIGRATIONS_DIR, runMigrations } from "../src/config/migrate";
 import { generateApiKey } from "../src/modules/auth/api-keys";
 import { createApiKeysRepository, type ApiKeysRepository } from "../src/modules/auth/api-keys.repo";
 import { validateSpanBatch } from "../src/modules/tracing/span-validation";
@@ -17,6 +20,7 @@ import {
   type TracingRepository,
 } from "../src/modules/tracing/tracing.repo";
 import {
+  getDiff,
   getSpan,
   getTraceDetail,
   getTraceOutline,
@@ -587,6 +591,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       outputTokens: 80,
       costUsd: 0.0123001,
       updatedAt: detail.trace.updatedAt,
+      replayOf: null,
     });
     assert.match(detail.trace.updatedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
     assert.deepEqual(detail.orphans, []);
@@ -968,5 +973,321 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       await client.query("ROLLBACK");
       client.release();
     }
+  });
+
+  // -------------------------------------------------------------------
+  // Replay lineage, the replayOf filter and the diff
+  // -------------------------------------------------------------------
+
+  interface LineageRow {
+    source_trace_id: string | null;
+    replayed_from_span_id: string | null;
+  }
+
+  async function readLineage(projectId: ProjectId, traceId: TraceId): Promise<LineageRow | undefined> {
+    const result = await pool.query<LineageRow>(
+      "SELECT source_trace_id, replayed_from_span_id FROM traces WHERE project_id = $1 AND trace_id = $2",
+      [projectId, traceId],
+    );
+    return result.rows[0];
+  }
+
+  function lineageAttributes(source: string, fromSpan: string): Record<string, unknown> {
+    return {
+      "agenttrace.replay.source_trace_id": source,
+      "agenttrace.replay.from_span_id": fromSpan,
+      "agenttrace.replay.mode": "live",
+    };
+  }
+
+  function rootSpan(traceId: TraceId, attributes: Record<string, unknown>, spanId = "d000000000000001") {
+    return {
+      traceId,
+      spanId,
+      name: "agent",
+      kind: "agent",
+      status: "ok",
+      startTime: "2026-06-01T00:00:00.000Z",
+      endTime: "2026-06-01T00:00:05.000Z",
+      attributes,
+    };
+  }
+
+  test("lineage comes from the root span's replay attributes, and malformed values are ignored", async () => {
+    const projectId = await newProject();
+    const source = newTraceId();
+    const [good, badTrace, badSpan, upper, childOnly, late] = Array.from({ length: 6 }, () => newTraceId());
+
+    await tracing.ingestSpans(
+      projectId,
+      validated([
+        rootSpan(good, lineageAttributes(source, "d00000000000000a")),
+        rootSpan(badTrace, lineageAttributes("not-a-trace", "d00000000000000a")),
+        rootSpan(badSpan, lineageAttributes(source, "d00000000000000")),
+        rootSpan(upper, lineageAttributes(source.toUpperCase().replace(/^./, "A"), "d00000000000000a")),
+        rootSpan(childOnly, {}),
+        {
+          ...rootSpan(childOnly, lineageAttributes(source, "d00000000000000a"), "d000000000000002"),
+          parentSpanId: "d000000000000001",
+        },
+        // The root of `late` arrives in a later batch than its child.
+        {
+          ...rootSpan(late, {}, "d000000000000002"),
+          parentSpanId: "d000000000000001",
+        },
+      ]),
+    );
+    assert.deepEqual(await readLineage(projectId, late), { source_trace_id: null, replayed_from_span_id: null });
+    await tracing.ingestSpans(projectId, validated([rootSpan(late, lineageAttributes(source, "d00000000000000b"))]));
+
+    assert.deepEqual(await readLineage(projectId, good), {
+      source_trace_id: source,
+      replayed_from_span_id: "d00000000000000a",
+    });
+    for (const traceId of [badTrace, badSpan, upper, childOnly]) {
+      assert.deepEqual(await readLineage(projectId, traceId), { source_trace_id: null, replayed_from_span_id: null });
+    }
+    assert.deepEqual(await readLineage(projectId, late), {
+      source_trace_id: source,
+      replayed_from_span_id: "d00000000000000b",
+    });
+
+    const detail = await getTraceDetail(projectId, good, { repository: tracing });
+    assert.deepEqual(detail?.trace.replayOf, { traceId: source, spanId: "d00000000000000a" });
+    // The malformed values are still on the span.
+    const kept = await getSpan(projectId, badTrace, "d000000000000001", { repository: tracing });
+    assert.equal(kept?.attributes["agenttrace.replay.source_trace_id"], "not-a-trace");
+  });
+
+  test("the traces table rejects malformed lineage and half a pair", async () => {
+    const projectId = await newProject();
+    const traceId = newTraceId();
+    await tracing.ingestSpans(projectId, validated([rootSpan(traceId, {})]));
+    const set = (source: string | null, fromSpan: string | null) =>
+      pool.query(
+        "UPDATE traces SET source_trace_id = $3, replayed_from_span_id = $4 WHERE project_id = $1 AND trace_id = $2",
+        [projectId, traceId, source, fromSpan],
+      );
+
+    await assert.rejects(set("XYZ", "d000000000000001"), /traces_source_trace_id_chk/);
+    await assert.rejects(set(newTraceId(), "D000000000000001"), /traces_replayed_from_span_id_chk/);
+    await assert.rejects(set(newTraceId(), null), /traces_lineage_pair_chk/);
+    await set(newTraceId(), "d000000000000001");
+  });
+
+  test("migration 005's backfill sets lineage from root spans stored before it", async () => {
+    const projectId = await newProject();
+    const source = newTraceId();
+    const [replay, plain] = [newTraceId(), newTraceId()];
+    await tracing.ingestSpans(
+      projectId,
+      validated([rootSpan(replay, lineageAttributes(source, "d00000000000000a")), rootSpan(plain, {})]),
+    );
+    // As a database migrated before 005 would hold them.
+    await pool.query(
+      "UPDATE traces SET source_trace_id = NULL, replayed_from_span_id = NULL WHERE project_id = $1",
+      [projectId],
+    );
+
+    const migration = fs.readFileSync(path.join(MIGRATIONS_DIR, "005_add_trace_lineage.sql"), "utf8");
+    const backfill = migration.slice(migration.indexOf("UPDATE traces AS t"));
+    assert.match(backfill, /^UPDATE traces AS t[\s\S]+;\s*$/);
+    await pool.query(backfill);
+
+    assert.deepEqual(await readLineage(projectId, replay), {
+      source_trace_id: source,
+      replayed_from_span_id: "d00000000000000a",
+    });
+    assert.deepEqual(await readLineage(projectId, plain), { source_trace_id: null, replayed_from_span_id: null });
+  });
+
+  test("listTraces filters by replayOf and pages it through its cursor", async () => {
+    const projectId = await newProject();
+    const source = newTraceId();
+    const at = (second: number) => `2026-06-02T00:00:${String(second).padStart(2, "0")}.000Z`;
+    const replays = [1, 2, 2, 3, 4].map((second) => ({ traceId: newTraceId(), second }));
+    await tracing.ingestSpans(
+      projectId,
+      validated([
+        ...replays.map(({ traceId, second }) => ({
+          ...rootSpan(traceId, lineageAttributes(source, "d00000000000000a")),
+          startTime: at(second),
+          endTime: at(second),
+        })),
+        { ...rootSpan(newTraceId(), lineageAttributes(newTraceId(), "d00000000000000a")), startTime: at(5), endTime: at(5) },
+        { ...rootSpan(newTraceId(), {}), startTime: at(6), endTime: at(6) },
+      ]),
+    );
+    const expected = [...replays]
+      .sort((a, b) => (a.second === b.second ? b.traceId.localeCompare(a.traceId) : b.second - a.second))
+      .map((replay) => replay.traceId);
+
+    const filter = { ...NO_TRACE_FILTER, replayOf: source };
+    const seen: string[] = [];
+    let cursor: TraceCursor | null = null;
+    do {
+      const page: TracePage = await listTraces(projectId, { limit: 2, after: cursor, filter }, { repository: tracing });
+      seen.push(...page.traces.map((trace) => trace.traceId));
+      const decoded = page.nextCursor === null ? null : decodeCursor(page.nextCursor);
+      assert.ok(page.nextCursor === null || decoded?.filterKey === traceFilterKey(filter));
+      cursor = decoded?.position ?? null;
+    } while (cursor !== null);
+
+    assert.deepEqual(seen, expected);
+  });
+
+  test("a replayOf list query walks the partial lineage index in order, with no sort step", async () => {
+    const projectId = await newProject();
+    const client = await pool.connect();
+
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL enable_seqscan = off");
+      const { text, values } = buildListTracesQuery(projectId, {
+        limit: 21,
+        after: { startTime: "2026-01-01T00:00:00.000Z", traceId: "f".repeat(32) },
+        filter: { status: null, nameContains: null, replayOf: newTraceId() },
+      });
+      const plan = await client.query<{ "QUERY PLAN": string }>(`EXPLAIN ${text}`, values);
+      const planText = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
+
+      assert.match(planText, /Index (Only )?Scan using traces_project_source_idx/);
+      assert.doesNotMatch(planText, /Sort/);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  });
+
+  test("the diff compares stored payloads by hash: key order does not matter, null is not absent", async () => {
+    const projectId = await newProject();
+    const [base, head] = [newTraceId(), newTraceId()];
+    const child = (traceId: TraceId, spanId: string, name: string, payloads: Record<string, unknown>) => ({
+      traceId,
+      spanId,
+      parentSpanId: "d000000000000001",
+      name,
+      kind: "tool",
+      status: "ok",
+      startTime: "2026-06-01T00:00:01.000Z",
+      endTime: "2026-06-01T00:00:02.000Z",
+      ...payloads,
+    });
+    await tracing.ingestSpans(
+      projectId,
+      validated([
+        rootSpan(base, {}),
+        child(base, "d000000000000002", "reordered", { input: { b: 1, a: [1, { y: 2, x: "é😀\t" }] } }),
+        child(base, "d000000000000003", "null-vs-absent", { output: null }),
+        child(base, "d000000000000004", "null-vs-value", { output: null }),
+        child(base, "d000000000000005", "value-vs-value", { output: { n: 1 } }),
+        rootSpan(head, {}),
+        child(head, "d000000000000002", "reordered", { input: { a: [1, { x: "é😀\t", y: 2 }], b: 1 } }),
+        child(head, "d000000000000003", "null-vs-absent", {}),
+        child(head, "d000000000000004", "null-vs-value", { output: "now a value" }),
+        child(head, "d000000000000005", "value-vs-value", { output: { n: 2 } }),
+      ]),
+    );
+
+    const result = await getDiff(projectId, base, head, { repository: tracing });
+    assert.ok(result.ok);
+    const states = Object.fromEntries(
+      result.diff.rows.map((row) => [row.base?.name ?? row.head?.name, [row.state, row.changes.join(",")]]),
+    );
+
+    assert.equal(result.diff.relation, "unrelated");
+    assert.deepEqual(states, {
+      agent: ["same", ""],
+      reordered: ["same", ""],
+      "null-vs-absent": ["same", ""],
+      "null-vs-value": ["changed", "output"],
+      "value-vs-value": ["changed", "output"],
+    });
+    const nullVsAbsent = result.diff.rows.find((row) => row.base?.name === "null-vs-absent");
+    assert.equal(nullVsAbsent?.base?.hasOutput, true);
+    assert.equal(nullVsAbsent?.head?.hasOutput, false);
+  });
+
+  test("getDiff is not found for another project's trace", async () => {
+    const projectId = await newProject();
+    const other = await newProject();
+    const [mine, theirs] = [newTraceId(), newTraceId()];
+    await tracing.ingestSpans(projectId, validated([rootSpan(mine, {})]));
+    await tracing.ingestSpans(other, validated([rootSpan(theirs, {})]));
+
+    assert.deepEqual(await getDiff(projectId, mine, theirs, { repository: tracing }), {
+      ok: false,
+      missingTraceId: theirs,
+    });
+    assert.deepEqual(await getDiff(projectId, theirs, mine, { repository: tracing }), {
+      ok: false,
+      missingTraceId: theirs,
+    });
+  });
+
+  test("a 2,000-span replay diffs in well under ~300 ms", async (t) => {
+    const projectId = await newProject();
+    const [base, head] = [newTraceId(), newTraceId()];
+    const COUNT = 2000;
+    const spanId = (prefix: string, index: number) => `${prefix}${index.toString(16).padStart(15, "0")}`;
+    // An agent with 40 steps of 50 spans each: a root, then 49 children.
+    const spansOf = (traceId: TraceId, prefix: string, replay: boolean) =>
+      Array.from({ length: COUNT }, (_, index) => {
+        const step = Math.floor(index / 50);
+        const isStepRoot = index % 50 === 0;
+        const start = Date.UTC(2026, 5, 3) + index * 10;
+        return {
+          traceId,
+          spanId: spanId(prefix, index),
+          parentSpanId: index === 0 ? null : isStepRoot ? spanId(prefix, 0) : spanId(prefix, step * 50),
+          name: index === 0 ? "agent" : isStepRoot ? `step-${step}` : `call-${index % 50}`,
+          kind: index === 0 ? "agent" : index % 3 === 0 ? "llm" : "tool",
+          status: "ok",
+          startTime: new Date(start).toISOString(),
+          endTime: new Date(start + 5).toISOString(),
+          sequence: index,
+          input: { step, index, text: "x".repeat(200) },
+          output: { result: replay && index > 1000 ? "changed" : "same", text: "y".repeat(200) },
+          inputTokens: 10,
+          outputTokens: 5,
+          costUsd: 0.0001,
+          attributes: replay
+            ? {
+                "agenttrace.replay.source_span_id": spanId("b", index),
+                "agenttrace.replay.mode": index < 1000 && index % 50 !== 0 && index !== 0 ? "cached" : "live",
+                ...(index === 0 ? lineageAttributes(base, spanId("b", 1000)) : {}),
+              }
+            : {},
+        };
+      });
+    for (const [traceId, prefix, replay] of [
+      [base, "b", false],
+      [head, "c", true],
+    ] as const) {
+      // A batch holds at most 1,000 spans.
+      const spans = spansOf(traceId, prefix, replay);
+      await tracing.ingestSpans(projectId, validated(spans.slice(0, 1000)));
+      await tracing.ingestSpans(projectId, validated(spans.slice(1000)));
+    }
+
+    // One warm-up, then the median of five.
+    await getDiff(projectId, base, head, { repository: tracing });
+    const timings: number[] = [];
+    let rows = 0;
+    for (let run = 0; run < 5; run += 1) {
+      const started = performance.now();
+      const result = await getDiff(projectId, base, head, { repository: tracing });
+      timings.push(performance.now() - started);
+      assert.ok(result.ok);
+      rows = result.diff.rows.length;
+      assert.equal(result.diff.relation, "replay");
+    }
+    const median = [...timings].sort((a, b) => a - b)[2] ?? Infinity;
+    const message = `2,000-span diff (${rows} rows), median of 5: ${median.toFixed(1)} ms; runs: ${timings.map((ms) => ms.toFixed(1)).join(", ")} ms`;
+    t.diagnostic(message);
+    console.log(message);
+
+    assert.equal(rows, COUNT);
+    assert.ok(median < 300, message);
   });
 });

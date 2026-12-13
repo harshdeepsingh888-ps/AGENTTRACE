@@ -2,6 +2,8 @@ import type { Pool, PoolClient } from "pg";
 
 import type { JsonObject, JsonValue } from "../../shared/json";
 import type {
+  DiffSource,
+  DiffSpan,
   IngestResult,
   IngestSpan,
   ProjectId,
@@ -40,6 +42,16 @@ export interface TracingRepository {
   getTraceOutline(projectId: ProjectId, traceId: TraceId): Promise<StoredTraceOutline | null>;
   /** One span with every field, or null if this project has no such span in that trace. */
   getSpan(projectId: ProjectId, traceId: TraceId, spanId: SpanId): Promise<StoredSpan | null>;
+  /**
+   * Two traces as GET /v1/diff compares them, read in one snapshot: their
+   * summaries and spans, payloads replaced by hashes. Null for a trace this
+   * project does not have.
+   */
+  getDiffSources(
+    projectId: ProjectId,
+    baseTraceId: TraceId,
+    headTraceId: TraceId,
+  ): Promise<{ base: DiffSource | null; head: DiffSource | null }>;
 }
 
 /**
@@ -150,12 +162,25 @@ const INSERT_SPANS_SQL = `
  * from a failed tool call succeeded, and error_count still records the
  * failure. Until the root arrives there is nothing to defer to, so the
  * trace counts as failed if any span received so far failed.
+ *
+ * Lineage (source_trace_id, replayed_from_span_id) comes from the root
+ * span's agenttrace.replay.* attributes, and only when both are ids: a
+ * malformed value is ignored, never a reason to reject the span.
  */
 const UPSERT_TRACE_SUMMARIES_SQL = `
   INSERT INTO traces (
     project_id, trace_id, name, root_span_id, status, started_at, ended_at,
-    span_count, error_count, input_tokens, output_tokens, cost_usd, updated_at
+    span_count, error_count, input_tokens, output_tokens, cost_usd,
+    source_trace_id, replayed_from_span_id, updated_at
   )
+  SELECT
+    summary.project_id, summary.trace_id, summary.name, summary.root_span_id, summary.status,
+    summary.started_at, summary.ended_at, summary.span_count, summary.error_count,
+    summary.input_tokens, summary.output_tokens, summary.cost_usd,
+    CASE WHEN lineage.lineage_ok THEN summary.root_attributes->>'agenttrace.replay.source_trace_id' END,
+    CASE WHEN lineage.lineage_ok THEN summary.root_attributes->>'agenttrace.replay.from_span_id' END,
+    now()
+  FROM (
   SELECT
     s.project_id,
     s.trace_id,
@@ -175,10 +200,22 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
     sum(s.input_tokens),
     sum(s.output_tokens),
     sum(s.cost_usd),
-    now()
+    (array_agg(s.attributes ORDER BY s.started_at, s.sequence NULLS LAST, s.span_id)
+      FILTER (WHERE s.parent_span_id IS NULL))[1]
   FROM spans AS s
   WHERE s.project_id = $1::uuid AND s.trace_id = ANY ($2::text[])
   GROUP BY s.project_id, s.trace_id
+  ) AS summary (
+    project_id, trace_id, name, root_span_id, status, started_at, ended_at,
+    span_count, error_count, input_tokens, output_tokens, cost_usd, root_attributes
+  )
+  CROSS JOIN LATERAL (
+    SELECT COALESCE(
+      summary.root_attributes->>'agenttrace.replay.source_trace_id' ~ '^[0-9a-f]{32}$'
+        AND summary.root_attributes->>'agenttrace.replay.from_span_id' ~ '^[0-9a-f]{16}$',
+      false
+    ) AS lineage_ok
+  ) AS lineage
   ON CONFLICT (project_id, trace_id) DO UPDATE SET
     name = EXCLUDED.name,
     root_span_id = EXCLUDED.root_span_id,
@@ -190,11 +227,14 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
     input_tokens = EXCLUDED.input_tokens,
     output_tokens = EXCLUDED.output_tokens,
     cost_usd = EXCLUDED.cost_usd,
+    source_trace_id = EXCLUDED.source_trace_id,
+    replayed_from_span_id = EXCLUDED.replayed_from_span_id,
     updated_at = EXCLUDED.updated_at`;
 
 const TRACE_COLUMNS = `
   trace_id, name, root_span_id, status, started_at, ended_at, span_count,
-  error_count, input_tokens, output_tokens, cost_usd, updated_at`;
+  error_count, input_tokens, output_tokens, cost_usd, updated_at,
+  source_trace_id, replayed_from_span_id`;
 
 /**
  * Keyset pagination: the row comparison matches the index order
@@ -229,6 +269,12 @@ export function buildListTracesQuery(
     conditions.push(
       `name ILIKE '%' || ${parameter(escapeLikePattern(filter.nameContains))} || '%' ESCAPE '\\'`,
     );
+  }
+  // Implies source_trace_id IS NOT NULL, so traces_project_source_idx
+  // serves this in index order.
+  const replayOf = filter.replayOf ?? null;
+  if (replayOf !== null) {
+    conditions.push(`source_trace_id = ${parameter(replayOf)}`);
   }
 
   return {
@@ -286,6 +332,22 @@ const GET_SPAN_SQL = `
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2 AND span_id = $3`;
 
+/**
+ * The spans of a trace for the diff, in the order of GET_SPANS_SQL. No
+ * payloads: md5 of each stored payload's text instead (JSONB's text is
+ * normalized, so equal values hash equally), NULL when not recorded.
+ */
+const GET_DIFF_SPANS_SQL = `
+  SELECT span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
+         error->>'type' AS error_type, error->>'message' AS error_message,
+         model, provider, input_tokens, output_tokens, cost_usd,
+         md5(input::text) AS input_hash, md5(output::text) AS output_hash,
+         attributes->>'agenttrace.replay.source_span_id' AS replay_source_span_id,
+         attributes->>'agenttrace.replay.mode' AS replay_mode
+  FROM spans
+  WHERE project_id = $1::uuid AND trace_id = $2
+  ORDER BY started_at, sequence NULLS LAST, span_id`;
+
 /** As node-postgres returns it: BIGINT and NUMERIC arrive as strings. */
 interface TraceRow {
   trace_id: TraceId;
@@ -300,6 +362,30 @@ interface TraceRow {
   output_tokens: string | null;
   cost_usd: string | null;
   updated_at: Date;
+  source_trace_id: TraceId | null;
+  replayed_from_span_id: SpanId | null;
+}
+
+interface DiffSpanRow {
+  span_id: SpanId;
+  parent_span_id: SpanId | null;
+  name: string;
+  kind: SpanKind;
+  status: SpanStatus;
+  started_at: Date;
+  ended_at: Date;
+  sequence: number | null;
+  error_type: string | null;
+  error_message: string | null;
+  model: string | null;
+  provider: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cost_usd: string | null;
+  input_hash: string | null;
+  output_hash: string | null;
+  replay_source_span_id: string | null;
+  replay_mode: string | null;
 }
 
 interface SpanRow {
@@ -353,6 +439,35 @@ function toTraceSummary(row: TraceRow): TraceSummary {
     outputTokens: toNumberOrNull(row.output_tokens),
     costUsd: toNumberOrNull(row.cost_usd),
     updatedAt: row.updated_at.toISOString(),
+    replayOf:
+      row.source_trace_id !== null && row.replayed_from_span_id !== null
+        ? { traceId: row.source_trace_id, spanId: row.replayed_from_span_id }
+        : null,
+  };
+}
+
+function toDiffSpan(row: DiffSpanRow): DiffSpan {
+  return {
+    spanId: row.span_id,
+    parentSpanId: row.parent_span_id,
+    name: row.name,
+    kind: row.kind,
+    status: row.status,
+    startTime: row.started_at.toISOString(),
+    endTime: row.ended_at.toISOString(),
+    durationMs: row.ended_at.getTime() - row.started_at.getTime(),
+    sequence: row.sequence,
+    errorType: row.error_type,
+    errorMessage: row.error_message,
+    model: row.model,
+    provider: row.provider,
+    inputTokens: row.input_tokens,
+    outputTokens: row.output_tokens,
+    costUsd: toNumberOrNull(row.cost_usd),
+    inputHash: row.input_hash,
+    outputHash: row.output_hash,
+    replaySourceSpanId: row.replay_source_span_id,
+    replayMode: row.replay_mode,
   };
 }
 
@@ -482,7 +597,44 @@ export function createTracingRepository(pool: Pool): TracingRepository {
       const row = result.rows[0];
       return row === undefined ? null : toStoredSpan(row);
     },
+
+    async getDiffSources(projectId, baseTraceId, headTraceId) {
+      return inSnapshot(pool, async (client) => {
+        const read = (traceId: TraceId): Promise<DiffSource | null> =>
+          readTraceIn(client, projectId, traceId, GET_DIFF_SPANS_SQL, toDiffSpan);
+        const base = await read(baseTraceId);
+        const head = base === null ? null : await read(headTraceId);
+        return { base, head };
+      });
+    },
   };
+}
+
+/**
+ * Runs `work` in one REPEATABLE READ, read-only transaction on a client of
+ * its own, so everything it reads comes from one snapshot.
+ */
+async function inSnapshot<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  let brokenConnection: Error | undefined;
+
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const result = await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      // The connection is in an unknown state; release(error) below
+      // destroys it instead of returning it to the pool.
+      brokenConnection = toError(rollbackError);
+    }
+    throw error;
+  } finally {
+    client.release(brokenConnection);
+  }
 }
 
 /**
@@ -497,31 +649,22 @@ async function readTrace<Row extends object, Span>(
   spansSql: string,
   toSpan: (row: Row) => Span,
 ): Promise<{ trace: TraceSummary; spans: Span[] } | null> {
-  const client = await pool.connect();
-  let brokenConnection: Error | undefined;
+  return inSnapshot(pool, (client) => readTraceIn(client, projectId, traceId, spansSql, toSpan));
+}
 
-  try {
-    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-    const traceResult = await client.query<TraceRow>(GET_TRACE_SQL, [projectId, traceId]);
-    const traceRow = traceResult.rows[0];
-    const spanResult =
-      traceRow === undefined ? undefined : await client.query<Row>(spansSql, [projectId, traceId]);
-    await client.query("COMMIT");
-
-    if (traceRow === undefined || spanResult === undefined) {
-      return null;
-    }
-    return { trace: toTraceSummary(traceRow), spans: spanResult.rows.map(toSpan) };
-  } catch (error) {
-    try {
-      await client.query("ROLLBACK");
-    } catch (rollbackError) {
-      // The connection is in an unknown state; release(error) below
-      // destroys it instead of returning it to the pool.
-      brokenConnection = toError(rollbackError);
-    }
-    throw error;
-  } finally {
-    client.release(brokenConnection);
+/** A trace's summary and spans, read with `client`; null if the project has no such trace. */
+async function readTraceIn<Row extends object, Span>(
+  client: Pick<PoolClient, "query">,
+  projectId: ProjectId,
+  traceId: TraceId,
+  spansSql: string,
+  toSpan: (row: Row) => Span,
+): Promise<{ trace: TraceSummary; spans: Span[] } | null> {
+  const traceResult = await client.query<TraceRow>(GET_TRACE_SQL, [projectId, traceId]);
+  const traceRow = traceResult.rows[0];
+  if (traceRow === undefined) {
+    return null;
   }
+  const spanResult = await client.query<Row>(spansSql, [projectId, traceId]);
+  return { trace: toTraceSummary(traceRow), spans: spanResult.rows.map(toSpan) };
 }

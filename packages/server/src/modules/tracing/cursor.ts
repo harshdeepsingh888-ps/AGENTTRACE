@@ -11,7 +11,7 @@ import { NO_TRACE_FILTER, type TraceCursor, type TraceFilter } from "./types";
  * A cursor is a position, not a secret or a permission: every query is
  * still scoped to the API key's project.
  *
- * A cursor also carries a short hash of the filter (status and q) of the
+ * A cursor also carries a short hash of the filter (status, q, replayOf) of the
  * list it came from. A position from one filtered list means nothing in
  * another, so the controller rejects a cursor used with a different filter
  * instead of silently returning a page with gaps. The hash keeps the
@@ -37,10 +37,19 @@ export interface DecodedCursor {
   filterKey: string;
 }
 
-/** A short, stable fingerprint of a filter, compared by the controller. */
+/**
+ * A short, stable fingerprint of a filter, compared by the controller.
+ * replayOf joins the key only when set, so cursors issued before it
+ * existed still match the list they came from.
+ */
 export function traceFilterKey(filter: TraceFilter): string {
+  const replayOf = filter.replayOf ?? null;
+  const parts =
+    replayOf === null
+      ? [filter.status, filter.nameContains]
+      : [filter.status, filter.nameContains, replayOf];
   return createHash("sha256")
-    .update(JSON.stringify([filter.status, filter.nameContains]), "utf8")
+    .update(JSON.stringify(parts), "utf8")
     .digest("base64url")
     .slice(0, 16);
 }

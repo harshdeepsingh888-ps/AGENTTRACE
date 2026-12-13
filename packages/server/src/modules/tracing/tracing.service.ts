@@ -1,6 +1,7 @@
 import { pool } from "../../config/db";
 import { buildCassette } from "./cassette";
 import { encodeCursor } from "./cursor";
+import { diffTraces } from "./diff";
 import { buildSpanTree } from "./trace-tree";
 import { createTracingRepository, type TracingRepository } from "./tracing.repo";
 import type {
@@ -11,6 +12,7 @@ import type {
   SpanDetail,
   SpanId,
   TraceDetail,
+  TraceDiff,
   TraceId,
   TraceListQuery,
   TraceOutline,
@@ -110,6 +112,29 @@ export async function getCassette(
 ): Promise<Cassette | null> {
   const stored = await deps.repository.getTrace(projectId, traceId);
   return stored === null ? null : buildCassette(stored, now());
+}
+
+/** The diff of two traces, or which of them `projectId` does not have. */
+export type DiffResult = { ok: true; diff: TraceDiff } | { ok: false; missingTraceId: TraceId };
+
+/**
+ * GET /v1/diff: compares `headTraceId` with `baseTraceId`, both read in
+ * one snapshot, without their payloads. See diff.ts.
+ */
+export async function getDiff(
+  projectId: ProjectId,
+  baseTraceId: TraceId,
+  headTraceId: TraceId,
+  deps: TracingServiceDeps = defaultDeps,
+): Promise<DiffResult> {
+  const { base, head } = await deps.repository.getDiffSources(projectId, baseTraceId, headTraceId);
+  if (base === null) {
+    return { ok: false, missingTraceId: baseTraceId };
+  }
+  if (head === null) {
+    return { ok: false, missingTraceId: headTraceId };
+  }
+  return { ok: true, diff: diffTraces(base, head) };
 }
 
 /** One span with all its fields, or null if `projectId` has no such span in that trace. */

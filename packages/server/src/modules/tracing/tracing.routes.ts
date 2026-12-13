@@ -20,6 +20,7 @@ export function createTracingRouter(deps: TracingRouterDeps): Router {
   router.get("/traces/:traceId", controller.getTrace);
   router.get("/traces/:traceId/spans/:spanId", controller.getSpan);
   router.get("/traces/:traceId/cassette", controller.getCassette);
+  router.get("/diff", controller.getDiff);
 
   return router;
 }

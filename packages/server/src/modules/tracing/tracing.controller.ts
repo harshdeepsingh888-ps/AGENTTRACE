@@ -4,6 +4,7 @@ import { ValidationError } from "../../shared/errors";
 import { parseListLimit } from "../../shared/validation";
 import { requireProjectId } from "../auth/auth.middleware";
 import { decodeCursor, traceFilterKey } from "./cursor";
+import type { DiffResult } from "./tracing.service";
 import { isSpanId, isTraceId, validateSpanBatch } from "./span-validation";
 import {
   SpanNotFoundError,
@@ -31,6 +32,7 @@ export interface TracingControllerDeps {
   getTraceOutline: (projectId: ProjectId, traceId: TraceId) => Promise<TraceOutline | null>;
   getSpan: (projectId: ProjectId, traceId: TraceId, spanId: SpanId) => Promise<SpanDetail | null>;
   getCassette: (projectId: ProjectId, traceId: TraceId) => Promise<Cassette | null>;
+  getDiff: (projectId: ProjectId, baseTraceId: TraceId, headTraceId: TraceId) => Promise<DiffResult>;
 }
 
 interface TraceParams {
@@ -83,6 +85,25 @@ function parseNameQueryParam(value: unknown): string | null {
   return text;
 }
 
+/** `?replayOf=`: a trace id. Absent or empty means no filter. */
+function parseReplayOfParam(value: unknown): TraceId | null {
+  if (value === undefined || value === "") {
+    return null;
+  }
+  if (typeof value !== "string" || !isTraceId(value)) {
+    throw new ValidationError("replayOf must be a trace ID: 32 lowercase hex characters");
+  }
+  return value;
+}
+
+/** `?base=` / `?head=` of GET /v1/diff: a trace id, required. */
+function parseDiffTraceParam(value: unknown, name: "base" | "head"): TraceId {
+  if (typeof value !== "string" || !isTraceId(value)) {
+    throw new ValidationError(`${name} must be a trace ID: 32 lowercase hex characters`);
+  }
+  return value;
+}
+
 /** `?payloads=`: true (the default) or false. */
 function parsePayloadsParam(value: unknown): boolean {
   if (value === undefined || value === "true") {
@@ -114,7 +135,7 @@ function parseCursorParam(value: unknown, filter: TraceFilter): TraceCursor | nu
   }
   if (cursor.filterKey !== traceFilterKey(filter)) {
     throw new ValidationError(
-      "cursor belongs to a list with a different status or q: send the same filters as the " +
+      "cursor belongs to a list with a different status or q (or replayOf): send the same filters as the " +
         "request that returned it, or start again without a cursor",
     );
   }
@@ -141,13 +162,14 @@ export function createTracingController(deps: TracingControllerDeps) {
       response.status(200).json(await deps.ingestSpans(projectId, batch.spans));
     },
 
-    /** GET /v1/traces?limit=&cursor=&status=&q=. Newest first, keyset-paginated. */
+    /** GET /v1/traces?limit=&cursor=&status=&q=&replayOf=. Newest first, keyset-paginated. */
     async listTraces(request: Request, response: Response): Promise<void> {
       const projectId = requireProjectId(request);
       const limit = parseListLimit(request.query.limit);
       const filter: TraceFilter = {
         status: parseStatusParam(request.query.status),
         nameContains: parseNameQueryParam(request.query.q),
+        replayOf: parseReplayOfParam(request.query.replayOf),
       };
       const after = parseCursorParam(request.query.cursor, filter);
 
@@ -192,6 +214,24 @@ export function createTracingController(deps: TracingControllerDeps) {
       }
 
       response.status(200).json(cassette);
+    },
+
+    /**
+     * GET /v1/diff?base=&head=: head compared with base, span by span. A
+     * trace this project does not have, another project's included, is a
+     * 404 naming it.
+     */
+    async getDiff(request: Request, response: Response): Promise<void> {
+      const projectId = requireProjectId(request);
+      const base = parseDiffTraceParam(request.query.base, "base");
+      const head = parseDiffTraceParam(request.query.head, "head");
+
+      const result = await deps.getDiff(projectId, base, head);
+      if (!result.ok) {
+        throw new TraceNotFoundError(result.missingTraceId);
+      }
+
+      response.status(200).json(result.diff);
     },
 
     /**

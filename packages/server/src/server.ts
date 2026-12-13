@@ -5,6 +5,7 @@ import { parseIngestMaxBodyBytes } from "./config/limits";
 import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
 import {
   getCassette,
+  getDiff,
   getSpan,
   getTraceDetail,
   getTraceOutline,
@@ -52,6 +53,7 @@ function startServer(): void {
       getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId),
       getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId),
       getCassette: (projectId, traceId) => getCassette(projectId, traceId),
+      getDiff: (projectId, base, head) => getDiff(projectId, base, head),
       ingestMaxBodyBytes,
     },
     ui: ui.built ? { dir: ui.dir } : undefined,

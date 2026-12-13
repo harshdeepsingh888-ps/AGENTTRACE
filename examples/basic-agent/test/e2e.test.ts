@@ -16,6 +16,7 @@ import { findProjectIdByApiKey } from "../../../packages/server/src/modules/auth
 import { createTracingRepository } from "../../../packages/server/src/modules/tracing/tracing.repo";
 import {
   getCassette,
+  getDiff,
   getSpan,
   getTraceDetail,
   getTraceOutline,
@@ -65,6 +66,7 @@ describe("the example agent, end to end", { skip: TEST_DATABASE_URL === undefine
         getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId, tracing),
         getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, tracing),
         getCassette: (projectId, traceId) => getCassette(projectId, traceId, tracing),
+        getDiff: (projectId, base, head) => getDiff(projectId, base, head, tracing),
         ingestMaxBodyBytes: DEFAULT_INGEST_MAX_BODY_BYTES,
       },
     });

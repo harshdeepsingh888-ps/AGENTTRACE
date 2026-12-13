@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 
 import { decodeCursor, encodeCursor, traceFilterKey } from "../src/modules/tracing/cursor";
@@ -38,6 +39,26 @@ test("a cursor carries the key of the filter it was issued for", () => {
     assert.deepEqual(decodeCursor(cursor), { position: POSITION, filterKey: keys[index] });
   });
   assert.equal(decodeCursor(encodeCursor(POSITION))?.filterKey, traceFilterKey(NO_TRACE_FILTER));
+});
+
+test("replayOf joins the filter key only when set, so earlier cursors keep their key", () => {
+  const SOURCE = "a".repeat(32);
+  const statusOnly = { status: "error" as const, nameContains: null };
+
+  // The key a cursor issued before replayOf existed carries: two fields.
+  const legacyKey = (status: string | null, q: string | null) =>
+    createHash("sha256").update(JSON.stringify([status, q]), "utf8").digest("base64url").slice(0, 16);
+  assert.equal(traceFilterKey(NO_TRACE_FILTER), legacyKey(null, null));
+  assert.equal(traceFilterKey(statusOnly), legacyKey("error", null));
+  assert.equal(traceFilterKey({ ...statusOnly, replayOf: null }), legacyKey("error", null));
+
+  const keys = new Set([
+    traceFilterKey(NO_TRACE_FILTER),
+    traceFilterKey({ ...NO_TRACE_FILTER, replayOf: SOURCE }),
+    traceFilterKey({ ...NO_TRACE_FILTER, replayOf: "b".repeat(32) }),
+    traceFilterKey({ ...statusOnly, replayOf: SOURCE }),
+  ]);
+  assert.equal(keys.size, 4);
 });
 
 test("a version-1 cursor, from before filters existed, counts as unfiltered", () => {

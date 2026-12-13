@@ -102,6 +102,12 @@ export interface SpanDetail extends StoredSpan {
   durationMs: number;
 }
 
+/** Where a replay came from: the trace it replayed, and the span it replayed from. */
+export interface ReplayOf {
+  traceId: TraceId;
+  spanId: SpanId;
+}
+
 /** One row of the trace list, recomputed from the trace's spans on ingest. */
 export interface TraceSummary {
   traceId: TraceId;
@@ -126,6 +132,12 @@ export interface TraceSummary {
   costUsd: number | null;
   /** When a new span last arrived. Retries of stored spans do not change it. */
   updatedAt: string;
+  /**
+   * Set when the trace is a replay recorded by the SDK's at.replay: from
+   * its root span's agenttrace.replay.source_trace_id and
+   * agenttrace.replay.from_span_id attributes. Null otherwise.
+   */
+  replayOf: ReplayOf | null;
 }
 
 /** Keyset position in the newest-first trace list. */
@@ -140,9 +152,15 @@ export interface TraceFilter {
   status: SpanStatus | null;
   /** Only traces whose name contains this text, ignoring case. Never empty. */
   nameContains: string | null;
+  /** Only replays of this trace. Absent or null: no filter. */
+  replayOf?: TraceId | null;
 }
 
-export const NO_TRACE_FILTER: TraceFilter = Object.freeze({ status: null, nameContains: null });
+export const NO_TRACE_FILTER: TraceFilter = Object.freeze({
+  status: null,
+  nameContains: null,
+  replayOf: null,
+});
 
 /** One page request of the trace list. */
 export interface TraceListQuery {
@@ -214,6 +232,120 @@ export interface Cassette {
     spanCount: number;
   };
   spans: CassetteSpan[];
+}
+
+/**
+ * What GET /v1/diff reads of a span: no payloads, only the MD5 of each
+ * stored payload's text, to tell whether two payloads are equal.
+ */
+export interface DiffSpan {
+  spanId: SpanId;
+  parentSpanId: SpanId | null;
+  name: string;
+  kind: SpanKind;
+  status: SpanStatus;
+  startTime: string;
+  endTime: string;
+  durationMs: number;
+  sequence: number | null;
+  errorType: string | null;
+  errorMessage: string | null;
+  model: string | null;
+  provider: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+  /** MD5 of the stored input; null when input was not recorded. */
+  inputHash: string | null;
+  /** MD5 of the stored output; null when output was not recorded. */
+  outputHash: string | null;
+  /** agenttrace.replay.source_span_id: the recorded span a replayed span stands for. */
+  replaySourceSpanId: string | null;
+  /** agenttrace.replay.mode: cached, live or blocked. */
+  replayMode: string | null;
+}
+
+/** A trace's summary and its spans, as the diff reads them. */
+export interface DiffSource {
+  trace: TraceSummary;
+  spans: DiffSpan[];
+}
+
+/** "replay": head is a replay of base, aligned by the recorded span each replayed span stands for. */
+export type DiffRelation = "replay" | "unrelated";
+
+export type DiffState = "same" | "changed" | "added" | "removed" | "cached" | "skipped";
+
+/** What differs between two aligned spans. Durations and usage are deltas, not changes. */
+export type DiffChange = "name" | "status" | "error" | "input" | "output" | "model";
+
+/** One side of a diff row: the span without payloads. */
+export interface SpanBrief {
+  spanId: SpanId;
+  parentSpanId: SpanId | null;
+  name: string;
+  kind: SpanKind;
+  status: SpanStatus;
+  startTime: string;
+  endTime: string;
+  durationMs: number;
+  sequence: number | null;
+  error: { type: string | null; message: string | null } | null;
+  model: string | null;
+  provider: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+  /** Whether input (output) was recorded: only then is it compared. */
+  hasInput: boolean;
+  hasOutput: boolean;
+  replayMode: string | null;
+}
+
+/** Duration and usage. Null when not recorded (on either side, for a delta). */
+export interface DiffNumbers {
+  durationMs: number | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+}
+
+export interface DiffRow {
+  /** Unique in the diff: "<base span id or ->:<head span id or ->". */
+  key: string;
+  /** 0 for a root. */
+  depth: number;
+  base: SpanBrief | null;
+  head: SpanBrief | null;
+  state: DiffState;
+  changes: DiffChange[];
+  /** head − base, for rows with both sides. */
+  deltas: DiffNumbers;
+}
+
+export interface DiffSummary {
+  counts: Record<DiffState, number>;
+  totals: { base: DiffNumbers; head: DiffNumbers; delta: DiffNumbers };
+  /**
+   * For a replay: what serving recorded steps saved, from the source's
+   * cached spans and the skipped spans under them. Null when unrelated.
+   */
+  saved: DiffNumbers | null;
+  /**
+   * The key of the first row, in tree order, that is changed, added or
+   * removed and has no such row below it: where the runs first part.
+   */
+  firstDivergence: string | null;
+}
+
+/** GET /v1/diff?base=&head=. */
+export interface TraceDiff {
+  relation: DiffRelation;
+  base: TraceSummary;
+  head: TraceSummary;
+  summary: DiffSummary;
+  /** In tree order (pre-order); rows only in head sit under their head parent. */
+  rows: DiffRow[];
 }
 
 export class TraceNotFoundError extends NotFoundError {

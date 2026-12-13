@@ -35,6 +35,7 @@ const v1Stub: V1Deps = {
   getTraceOutline: () => Promise.reject(new Error("not used")),
   getSpan: () => Promise.reject(new Error("not used")),
   getCassette: () => Promise.reject(new Error("not used")),
+  getDiff: () => Promise.reject(new Error("not used")),
   ingestMaxBodyBytes: DEFAULT_INGEST_MAX_BODY_BYTES,
 };
 

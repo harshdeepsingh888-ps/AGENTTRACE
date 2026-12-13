@@ -1,6 +1,10 @@
+import { createHash } from "node:crypto";
+
 import { compareSpans } from "../../src/modules/tracing/trace-tree";
 import type { TracingRepository } from "../../src/modules/tracing/tracing.repo";
 import type {
+  DiffSource,
+  DiffSpan,
   IngestSpan,
   ProjectId,
   SpanOutline,
@@ -9,6 +13,7 @@ import type {
   TraceId,
   TraceSummary,
 } from "../../src/modules/tracing/types";
+import type { JsonValue } from "../../src/shared/json";
 
 /**
  * A TracingRepository over plain maps, for HTTP tests that need no
@@ -31,6 +36,12 @@ function sumOrNull(values: Array<number | null>): number | null {
   return recorded.length === 0 ? null : recorded.reduce((sum, value) => sum + value, 0);
 }
 
+/** A string attribute that matches `pattern`, else null: what the SQL upsert keeps. */
+function idAttribute(span: IngestSpan | undefined, key: string, pattern: RegExp): string | null {
+  const value = span?.attributes[key];
+  return typeof value === "string" && pattern.test(value) ? value : null;
+}
+
 function summarize(traceId: TraceId, spans: IngestSpan[]): TraceSummary {
   const root = spans.filter((span) => span.parentSpanId === null).sort(compareSpans)[0];
   const startTime = spans.map((span) => span.startTime).sort()[0] ?? "";
@@ -51,11 +62,68 @@ function summarize(traceId: TraceId, spans: IngestSpan[]): TraceSummary {
     outputTokens: sumOrNull(spans.map((span) => span.outputTokens)),
     costUsd: sumOrNull(spans.map((span) => span.costUsd)),
     updatedAt: UPDATED_AT,
+    replayOf: replayOfRoot(root),
+  };
+}
+
+function replayOfRoot(root: IngestSpan | undefined): TraceSummary["replayOf"] {
+  const traceId = idAttribute(root, "agenttrace.replay.source_trace_id", /^[0-9a-f]{32}$/);
+  const spanId = idAttribute(root, "agenttrace.replay.from_span_id", /^[0-9a-f]{16}$/);
+  return traceId !== null && spanId !== null ? { traceId, spanId } : null;
+}
+
+/** JSON with sorted keys, like JSONB's text: equal values, equal text. */
+function canonical(value: JsonValue): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(canonical).join(",")}]`;
+  }
+  if (value !== null && typeof value === "object") {
+    const keys = Object.keys(value).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key] as JsonValue)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function md5(value: JsonValue | undefined): string | null {
+  return value === undefined ? null : createHash("md5").update(canonical(value), "utf8").digest("hex");
+}
+
+function stringAttribute(span: IngestSpan, key: string): string | null {
+  const value = span.attributes[key];
+  return typeof value === "string" ? value : null;
+}
+
+function toDiffSpan(span: IngestSpan): DiffSpan {
+  return {
+    spanId: span.spanId,
+    parentSpanId: span.parentSpanId,
+    name: span.name,
+    kind: span.kind,
+    status: span.status,
+    startTime: span.startTime,
+    endTime: span.endTime,
+    durationMs: Date.parse(span.endTime) - Date.parse(span.startTime),
+    sequence: span.sequence,
+    errorType: span.error?.type ?? null,
+    errorMessage: span.error?.message ?? null,
+    model: span.model,
+    provider: span.provider,
+    inputTokens: span.inputTokens,
+    outputTokens: span.outputTokens,
+    costUsd: span.costUsd,
+    inputHash: md5(span.input),
+    outputHash: md5(span.output),
+    replaySourceSpanId: stringAttribute(span, "agenttrace.replay.source_span_id"),
+    replayMode: stringAttribute(span, "agenttrace.replay.mode"),
   };
 }
 
 function matchesFilter(trace: TraceSummary, filter: TraceFilter): boolean {
   if (filter.status !== null && trace.status !== filter.status) {
+    return false;
+  }
+  const replayOf = filter.replayOf ?? null;
+  if (replayOf !== null && trace.replayOf?.traceId !== replayOf) {
     return false;
   }
   if (filter.nameContains !== null) {
@@ -169,6 +237,18 @@ export function createInMemoryTracingRepository(): InMemoryTracingRepository {
     async getSpan(projectId, traceId, spanId) {
       const span = spansByProject.get(projectId)?.get(`${traceId}/${spanId}`);
       return span === undefined ? null : structuredClone(span);
+    },
+
+    async getDiffSources(projectId, baseTraceId, headTraceId) {
+      const traces = spansByTrace(projectId);
+      const read = (traceId: TraceId): DiffSource | null => {
+        const spans = traces.get(traceId);
+        return spans === undefined
+          ? null
+          : { trace: summarize(traceId, spans), spans: [...spans].sort(compareSpans).map(toDiffSpan) };
+      };
+      const base = read(baseTraceId);
+      return { base, head: base === null ? null : read(headTraceId) };
     },
   };
 }
