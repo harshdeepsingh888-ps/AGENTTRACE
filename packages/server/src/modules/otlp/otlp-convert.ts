@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue } from "../../shared/json";
+import { MAX_JSON_DEPTH, type JsonObject, type JsonValue } from "../../shared/json";
 
 /**
  * OTLP/HTTP JSON (ExportTraceServiceRequest) to the span wire format of
@@ -35,8 +35,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** An OTLP AnyValue as JSON. 64-bit integers stay strings when a number would lose digits. */
-export function anyValue(value: unknown): JsonValue {
+/** Thrown by anyValue for a value nested deeper than MAX_JSON_DEPTH, before the stack can overflow. */
+class NestedTooDeepError extends Error {}
+
+/**
+ * An OTLP AnyValue as JSON. 64-bit integers stay strings when a number would
+ * lose digits. `depth` counts the arrays and objects around the value.
+ */
+export function anyValue(value: unknown, depth = 0): JsonValue {
   if (!isRecord(value)) {
     return null;
   }
@@ -60,12 +66,15 @@ export function anyValue(value: unknown): JsonValue {
     // "NaN", "Infinity": not JSON numbers.
     return value.doubleValue;
   }
+  if ((isRecord(value.arrayValue) || isRecord(value.kvlistValue)) && depth >= MAX_JSON_DEPTH) {
+    throw new NestedTooDeepError();
+  }
   if (isRecord(value.arrayValue)) {
     const values = value.arrayValue.values;
-    return Array.isArray(values) ? values.map(anyValue) : [];
+    return Array.isArray(values) ? values.map((item) => anyValue(item, depth + 1)) : [];
   }
   if (isRecord(value.kvlistValue)) {
-    return Object.fromEntries(readAttributes(value.kvlistValue.values));
+    return Object.fromEntries(readAttributes(value.kvlistValue.values, depth + 1));
   }
   if (typeof value.bytesValue === "string") {
     return value.bytesValue;
@@ -74,14 +83,14 @@ export function anyValue(value: unknown): JsonValue {
 }
 
 /** OTLP KeyValue[] as a map; later keys win, as in the SDKs. */
-function readAttributes(list: unknown): Attributes {
+function readAttributes(list: unknown, depth = 0): Attributes {
   const attributes: Attributes = new Map();
   if (!Array.isArray(list)) {
     return attributes;
   }
   for (const entry of list) {
     if (isRecord(entry) && typeof entry.key === "string") {
-      attributes.set(entry.key, anyValue(entry.value));
+      attributes.set(entry.key, anyValue(entry.value, depth));
     }
   }
   return attributes;
@@ -280,6 +289,17 @@ function convertSpan(span: unknown, serviceName: JsonValue | undefined): WireSpa
 
 /** Every span of an ExportTraceServiceRequest, in the /v1/spans wire format. */
 export function convertExportRequest(body: unknown): ConvertResult {
+  try {
+    return convertRequest(body);
+  } catch (error) {
+    if (error instanceof NestedTooDeepError) {
+      return { ok: false, message: `An attribute value is nested more than ${MAX_JSON_DEPTH} levels deep` };
+    }
+    throw error;
+  }
+}
+
+function convertRequest(body: unknown): ConvertResult {
   if (!isRecord(body) || (body.resourceSpans !== undefined && !Array.isArray(body.resourceSpans))) {
     return {
       ok: false,

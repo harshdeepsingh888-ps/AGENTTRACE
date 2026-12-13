@@ -437,6 +437,96 @@ test("a repository failure is a 500 that does not leak details", async (t) => {
 });
 
 // ---------------------------------------------------------------------
+// Limits: nesting depth and attribute count
+// ---------------------------------------------------------------------
+
+/** The deepest a span's input, output or attributes may nest. */
+const DEPTH_LIMIT = 128;
+
+/** `depth` nested arrays, as JSON text: JSON.stringify cannot build them. */
+function nestedArrays(depth: number): string {
+  return "[".repeat(depth) + "]".repeat(depth);
+}
+
+/** A batch of one span whose `field` is the given JSON text. */
+function batchWith(field: "input" | "output" | "attributes", json: string): string {
+  const text = JSON.stringify({ spans: [{ ...THREE_SPANS[0], [field]: "@NESTED@" }] });
+  return text.replace('"@NESTED@"', () => json);
+}
+
+function postText(api: TestApi, body: string): Promise<ApiResponse> {
+  return api.send("/v1/spans", { method: "POST", headers: { "content-type": "application/json" }, body });
+}
+
+function oneIssue(field: string, message: string) {
+  return {
+    error: {
+      code: "VALIDATION_ERROR",
+      message: "Batch rejected, no spans were stored: 1 problem(s) in 1 span(s)",
+      details: [{ index: 0, field, message }],
+    },
+  };
+}
+
+test("a payload nested deeper than the limit is a 400 naming the field, and the server keeps serving", async (t) => {
+  const api = await startApi(t);
+  const message = `must not be nested more than ${DEPTH_LIMIT} levels deep`;
+  const cases = [
+    ["input", nestedArrays(100_000)],
+    ["output", nestedArrays(DEPTH_LIMIT + 1)],
+    // The attributes object is a level of its own.
+    ["attributes", `{"deep":${nestedArrays(DEPTH_LIMIT)}}`],
+  ] as const;
+  for (const [field, json] of cases) {
+    const response = await postText(api, batchWith(field, json));
+    assert.equal(response.status, 400, field);
+    assert.deepEqual(response.body, oneIssue(field, message), field);
+  }
+  assert.equal(api.repository.ingestCalls.length, 0);
+
+  const atLimit = await postText(api, batchWith("input", nestedArrays(DEPTH_LIMIT)));
+  assert.equal(atLimit.status, 200);
+  assert.deepEqual(atLimit.body, { accepted: 1, duplicates: 0 });
+});
+
+test("a body of nothing but nested arrays, up to the size limit, is a 400", async (t) => {
+  const api = await startApi(t);
+  const depth = Math.floor((DEFAULT_INGEST_MAX_BODY_BYTES - batchWith("input", "").length) / 2);
+  const body = batchWith("input", nestedArrays(depth));
+  assert.ok(body.length <= DEFAULT_INGEST_MAX_BODY_BYTES);
+
+  const response = await postText(api, body);
+
+  assert.equal(response.status, 400);
+  assert.equal(errorCode(response), "VALIDATION_ERROR");
+  assert.equal((await api.postSpans({ spans: THREE_SPANS })).status, 200);
+});
+
+test("a span with more than 256 attributes is a 400; 256 are stored", async (t) => {
+  const api = await startApi(t);
+  const attributes = (count: number) =>
+    Object.fromEntries(Array.from({ length: count }, (_, index) => [`key.${index}`, index]));
+
+  const tooMany = await api.postSpans({ spans: [{ ...THREE_SPANS[0], attributes: attributes(257) }] });
+  assert.equal(tooMany.status, 400);
+  assert.deepEqual(tooMany.body, oneIssue("attributes", "must have at most 256 keys; got 257"));
+
+  const atLimit = await api.postSpans({ spans: [{ ...THREE_SPANS[0], attributes: attributes(256) }] });
+  assert.equal(atLimit.status, 200);
+});
+
+test("a 500 never carries the error's message, its stack or SQL text", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const failure = new Error('duplicate key value violates unique constraint "spans_pkey": INSERT INTO spans (trace_id) VALUES ($1)');
+  const api = await startApi(t, { ingestSpans: () => Promise.reject(failure) });
+
+  const response = await api.postSpans({ spans: THREE_SPANS });
+
+  assert.equal(response.status, 500);
+  assert.deepEqual(response.body, { error: { code: "INTERNAL_ERROR", message: "Internal server error" } });
+});
+
+// ---------------------------------------------------------------------
 // GET /v1/traces/:traceId
 // ---------------------------------------------------------------------
 

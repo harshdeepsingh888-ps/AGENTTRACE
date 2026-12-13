@@ -105,7 +105,20 @@ The default is 5,242,880 bytes (5 MiB).
 - The limit applies to the **decompressed** body, so compression cannot be
   used to get around it.
 - A larger body gets `413 PAYLOAD_TOO_LARGE`, and nothing is stored.
-- The limit applies to this route only.
+- The limit applies to this route and to `POST /otlp/v1/traces`, the only
+  routes that read a body.
+
+### Depth and attribute limits
+
+A span is rejected (`400 VALIDATION_ERROR`, naming the field, and the batch
+is not stored) when:
+
+- its `input`, `output` or `attributes` nest arrays and objects more than
+  128 levels deep (`must not be nested more than 128 levels deep`). The SDK
+  cuts its payloads at 64 levels, so it never sends one;
+- its `attributes` have more than 256 keys. The SDK exports the first 224
+  of a span's own attributes, and records how many it left out in
+  `agenttrace.dropped_attributes`.
 
 ### Body
 

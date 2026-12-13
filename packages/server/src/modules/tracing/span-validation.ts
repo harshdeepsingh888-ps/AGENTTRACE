@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue } from "../../shared/json";
+import { exceedsJsonDepth, MAX_JSON_DEPTH, type JsonObject, type JsonValue } from "../../shared/json";
 import { isRecord } from "../../shared/validation";
 import { SPAN_KINDS, SPAN_STATUSES, type IngestSpan, type SpanError } from "./types";
 
@@ -15,6 +15,8 @@ import { SPAN_KINDS, SPAN_STATUSES, type IngestSpan, type SpanError } from "./ty
 export const MAX_SPANS_PER_BATCH = 1000;
 /** Issues listed in one response; the message still counts all of them. */
 export const MAX_REPORTED_ISSUES = 100;
+/** Top-level keys of a span's attributes. OpenTelemetry's default limit is 128. */
+export const MAX_ATTRIBUTES_PER_SPAN = 256;
 export const MAX_NAME_LENGTH = 1024;
 /** For short labels: model, provider, error.type. */
 export const MAX_LABEL_LENGTH = 256;
@@ -160,6 +162,19 @@ function findUnstorableText(root: unknown): string | null {
   return null;
 }
 
+/**
+ * False (after reporting) if `value` nests too deep or holds text Postgres
+ * cannot store. Depth comes first: nothing else walks the value until it
+ * is known to be shallow enough.
+ */
+function checkJson(value: unknown, field: string, report: Report): boolean {
+  if (exceedsJsonDepth(value)) {
+    report(field, `must not be nested more than ${MAX_JSON_DEPTH} levels deep`);
+    return false;
+  }
+  return checkStorable(value, field, report);
+}
+
 /** False (after reporting) if `value` holds text Postgres cannot store. */
 function checkStorable(value: unknown, field: string, report: Report): boolean {
   const path = findUnstorableText(value);
@@ -258,8 +273,14 @@ function readAttributes(raw: unknown, report: Report): JsonObject | undefined {
     return undefined;
   }
 
+  const count = Object.keys(raw).length;
+  if (count > MAX_ATTRIBUTES_PER_SPAN) {
+    report("attributes", `must have at most ${MAX_ATTRIBUTES_PER_SPAN} keys; got ${count}`);
+    return undefined;
+  }
+
   // Parsed from the JSON request body, so every nested value is JSON.
-  return checkStorable(raw, "attributes", report) ? (raw as JsonObject) : undefined;
+  return checkJson(raw, "attributes", report) ? (raw as JsonObject) : undefined;
 }
 
 function readSpanError(raw: unknown, report: Report): SpanError | undefined {
@@ -383,10 +404,10 @@ function validateSpan(raw: unknown, index: number, issues: SpanIssue[]): IngestS
   const hasInput = hasOwn(raw, "input");
   const hasOutput = hasOwn(raw, "output");
   if (hasInput) {
-    checkStorable(raw.input, "input", report);
+    checkJson(raw.input, "input", report);
   }
   if (hasOutput) {
-    checkStorable(raw.output, "output", report);
+    checkJson(raw.output, "output", report);
   }
 
   if (
