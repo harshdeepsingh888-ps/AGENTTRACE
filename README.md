@@ -309,6 +309,22 @@ The server applies its migrations on start. `GET /healthz` checks the database.
 - running behind a reverse proxy;
 - notes for Render, Railway and Fly.io.
 
+## OpenTelemetry
+
+Any OpenTelemetry exporter can send traces to `POST /otlp/v1/traces`. This includes the Vercel AI SDK's `experimental_telemetry`. Configure the exporter with:
+
+```bash
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4000/otlp/v1/traces
+OTEL_EXPORTER_OTLP_PROTOCOL=http/json
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<your API key>
+```
+
+The GenAI semantic conventions map onto spans:
+- the operation becomes the kind;
+- model, provider, tokens, messages and tool arguments fill their own fields.
+
+These traces show in the viewer, but they cannot be replayed. See [docs/OTLP.md](docs/OTLP.md).
+
 ## Send and fetch a trace with HTTP
 
 [`examples/trace.json`](examples/trace.json) holds a 3-span trace:
