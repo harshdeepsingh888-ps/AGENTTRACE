@@ -22,7 +22,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import venv
 import zipfile
 from email.parser import Parser
 from pathlib import Path, PurePosixPath
@@ -122,7 +121,10 @@ def check_sdist(sdist: Path, name: str, version: str) -> None:
 def smoke(wheel: Path, packages: list[str]) -> None:
     with tempfile.TemporaryDirectory(prefix="wheel-smoke-") as scratch:
         env_dir = Path(scratch) / "venv"
-        venv.EnvBuilder(with_pip=True, clear=True).create(env_dir)
+        # The base interpreter makes the venv: run from inside another venv, Python 3.10's ensurepip
+        # fails in a venv made by the venv's own interpreter ("No module named 'encodings'").
+        base = getattr(sys, "_base_executable", None) or sys.executable
+        subprocess.run([base, "-m", "venv", str(env_dir)], check=True)
         python = env_dir / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
         subprocess.run([str(python), "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
                         str(wheel.resolve())], check=True)
@@ -141,7 +143,8 @@ def main() -> None:
     sdist = only(sorted(dist.glob("*.tar.gz")), "sdist")
     name, version, packages = check_wheel(wheel)
     check_sdist(sdist, name, version)
-    print(f"distributions look right: {name} {version} ({wheel.name}, {sdist.name})")
+    # Flushed: the smoke test's subprocesses write to the same stdout, which is buffered when piped.
+    print(f"distributions look right: {name} {version} ({wheel.name}, {sdist.name})", flush=True)
     smoke(wheel, packages)
 
 
