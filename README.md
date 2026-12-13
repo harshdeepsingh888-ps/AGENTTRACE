@@ -18,15 +18,21 @@ See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 | --- | --- |
 | ![The trace list: three runs of the example agent, each OK with one failed span](docs/screenshots/trace-list.png) | ![A trace's span tree and timeline, with the failed get_weather span selected and its WeatherTimeoutError shown](docs/screenshots/trace-detail.png) |
 
-**Status:** Phases 1 to 4 are done. The server stores spans and serves
-traces, and the TypeScript SDK,
-[`@agenttrace/sdk`](packages/sdk/README.md), records them from your code,
-with OpenAI and Anthropic calls traced automatically. You can also send
+**Status:** Phases 1 to 5 are done.
+
+- **Storage:** the server stores spans and serves traces.
+- **Recording:** the TypeScript SDK, [`@agenttrace/sdk`](packages/sdk/README.md), records spans from your code.
+  - OpenAI, Anthropic and Vercel AI SDK calls are traced automatically. You can also send
 spans with plain HTTP. The wire contract is in
 [docs/INGESTION_API.md](docs/INGESTION_API.md). The trace viewer shows
 where a run failed, why, and what it cost. **Replay** re-runs a recorded
 trace from any step, serving the steps before it from the recording, and
 the viewer compares the two runs: see [docs/REPLAY.md](docs/REPLAY.md).
+
+**Traces as tests:** a recorded run replays offline as a regression test, in CI too:
+- [`@agenttrace/sdk/testing`](docs/TESTING.md);
+- the [`agenttrace` CLI](packages/cli/README.md);
+- a [GitHub Action](actions/replay-tests/action.yml).
 
 ## Quickstart
 
@@ -240,6 +246,51 @@ new input is blocked unless you allow it with `liveTools`. What can be
 replayed, the limitations and the whole API are in
 [docs/REPLAY.md](docs/REPLAY.md).
 
+## Traces as tests
+
+Record a run once, commit the cassette, and replay it offline in every test run:
+
+```ts
+import { createAgentTrace } from "@agenttrace/sdk";
+import { cassetteTest } from "@agenttrace/sdk/testing";
+
+test("the weather agent", async () => {
+  const at = createAgentTrace({ enabled: false });
+  const { value } = await cassetteTest({
+    agentTrace: at,
+    cassette: "test/cassettes/weather.cassette.json",
+    run: () => runAgent(at, client),
+  });
+  assert.match(value.answer, /umbrella/);
+});
+```
+
+The test fails when the agent makes another call, with another input, or
+ends another way. No model is called. Record or re-record the cassette with
+`AGENTTRACE_RECORD=missing` or `all`. Both examples do this:
+- [`examples/basic-agent/test/weather.cassette.test.ts`](examples/basic-agent/test/weather.cassette.test.ts);
+- [`examples/study-agent`](examples/study-agent/README.md).
+
+To turn a trace from the viewer into a test, pull it with the CLI:
+
+```bash
+npx agenttrace pull <traceId>        # .agenttrace/cassettes/<name>-<id>.cassette.json
+npx agenttrace inspect <file>        # the span tree, in the terminal
+```
+
+In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) does three things:
+- runs the tests with `AGENTTRACE_RECORD=none`;
+- writes a summary of every replay to the job summary;
+- uploads the reports.
+
+```yaml
+- uses: harshdeepsingh888-ps/AGENTTRACE/actions/replay-tests@master
+  with:
+    command: npm test
+```
+
+The full workflow is in [docs/TESTING.md](docs/TESTING.md).
+
 ## Send and fetch a trace with HTTP
 
 [`examples/trace.json`](examples/trace.json) holds a 3-span trace:
@@ -314,6 +365,28 @@ Every field, limit and status code is in
 | `AGENTTRACE_BASE_URL` | `http://localhost:4000` | The server the SDK sends spans to |
 | `AGENTTRACE_UI_DIR` | `packages/web/dist` | The built viewer the server serves |
 | `AGENTTRACE_DEV_API_URL` | `http://localhost:4000` | Where `npm run dev:web` proxies `/v1` |
+
+## How AgentTrace compares
+
+AgentTrace sits next to tools that each solve part of this. The AgentTrace
+column points at code in this repository. The other columns describe each
+project's documented focus as of December 2026. They are not a feature
+audit; check each project's docs.
+
+| | AgentTrace | Laminar | LangGraph time travel | Temporal |
+| --- | --- | --- | --- | --- |
+| What it is | Tracing, replay from a step, and traces as tests, for agents in any framework | Open-source observability for LLM apps: OpenTelemetry-based tracing, and evals that can run in CI | Replaying and forking a LangGraph run from a saved checkpoint | Durable execution: workflows survive crashes by replaying their event history |
+| What you change in your code | Wrap the model clients and tools (`wrapOpenAI`, `wrapAnthropic`, `agentTraceMiddleware`, `traceTools`, `at.wrap`) | Add its SDK and instrumentation | Build the agent as a LangGraph graph, with a checkpointer | Write the agent as deterministic workflows and activities |
+| What a replay starts from | Recorded spans: each LLM and tool call's input and output ([cassette](packages/server/src/modules/tracing/cassette.ts)) | n/a | The graph state saved at each step | The workflow's event history |
+| Earlier steps on replay | Served from the recording, matched by input; a changed input is a divergence ([session.ts](packages/sdk/src/replay/session.ts)) | n/a | Not re-run: execution resumes from the checkpoint's state | Activity results come from history; workflow code re-runs deterministically |
+| Recorded runs as offline tests | `cassetteTest` ([testing.ts](packages/sdk/src/testing.ts)) | Evals over datasets (a different idea: scores outputs, does not replay calls) | No | No |
+| Self-hosted | Yes: Node.js and PostgreSQL | Yes | Yes (the library) | Yes |
+
+Where AgentTrace is behind:
+- It has a TypeScript SDK only.
+- It has no evals.
+- Its replay relies on your code: code that runs again must be deterministic, and a served call's side effects do not happen (see [docs/REPLAY.md](docs/REPLAY.md#limitations)).
+- It does not offer durable execution.
 
 ## Tests
 
@@ -408,8 +481,12 @@ it delegates to the right package.
 | `packages/server/` | The API server, `@agenttrace/server` |
 | `packages/sdk/` | The TypeScript SDK, `@agenttrace/sdk` |
 | `packages/web/` | The trace viewer, `@agenttrace/web` (React, Vite) |
-| `examples/basic-agent/` | An example agent traced with the SDK, and a script that replays it |
-| `docs/` | The vision, the ingestion contract, replay, and screenshots |
+| `packages/cli/` | The `agenttrace` command line, `@agenttrace/cli` |
+| `examples/basic-agent/` | An example agent traced with the SDK, a script that replays it, and its cassette test |
+| `examples/study-agent/` | A Vercel AI SDK agent on a local model, with cassette and replay tests |
+| `actions/replay-tests/` | The GitHub Action that runs cassette tests and summarizes them |
+| `scripts/` | `with-env.mjs` (set variables portably in npm scripts) and `pack-test.mjs` |
+| `docs/` | The vision, the ingestion contract, replay, testing, the AI SDK, releasing, and screenshots |
 
 The server source is under `packages/server/src/`.
 
@@ -425,3 +502,7 @@ The server source is under `packages/server/src/`.
 
 Migrations live in `packages/server/migrations/`. `002_create_tracing_tables.sql` maps
 every span column to its OpenTelemetry GenAI attribute.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
