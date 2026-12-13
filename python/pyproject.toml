@@ -1,20 +1,45 @@
 [build-system]
-requires = ["hatchling>=1.21"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "agenttrace"
 version = "0.1.0"
 description = "Python SDK for AgentTrace, a replay-first debugger for AI agents: tracing, LLM wrappers, replay and cassette tests."
-readme = "README.md"
+readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.10"
 license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Harshdeep Singh" }]
+keywords = [
+  "llm", "agents", "ai", "tracing", "observability", "debugging", "replay", "cassette", "testing",
+  "openai", "anthropic",
+]
 dependencies = []
 classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Framework :: Pytest",
+  "Topic :: Software Development :: Debuggers",
+  "Topic :: Software Development :: Testing",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
   "Typing :: Typed",
 ]
+
+[project.urls]
+Homepage = "https://github.com/harshdeepsingh888-ps/AGENTTRACE"
+Documentation = "https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/python/README.md"
+Repository = "https://github.com/harshdeepsingh888-ps/AGENTTRACE"
+Issues = "https://github.com/harshdeepsingh888-ps/AGENTTRACE/issues"
+Changelog = "https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.6", "build>=1.2", "twine>=5", "openai>=1.40", "anthropic>=0.34", "httpx>=0.27"]
@@ -26,7 +51,10 @@ agenttrace = "agenttrace.testing"
 packages = ["src/agenttrace"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/agenttrace", "tests", "examples", "README.md", "pyproject.toml"]
+# Not the tests: they read fixtures from the repository root (fixtures/contract), outside the sdist.
+include = ["src/agenttrace", "examples", "README.md", "LICENSE", "pyproject.toml"]
+# Local virtual environments sit in python/; the repository .gitignore is outside the project root.
+exclude = [".venv*", "dist"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
