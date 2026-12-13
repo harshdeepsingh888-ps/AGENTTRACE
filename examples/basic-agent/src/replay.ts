@@ -100,11 +100,21 @@ function printOutcome(result: ReplayResult<AgentResult>): void {
     console.log(`\nThe agent threw: ${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`);
   }
 
-  if (result.divergences.length === 0) {
-    console.log("\nNo divergences: every call matched the recording.");
+  // Before the replay point, or at it: the recording no longer stands in
+  // for the run. After it: the live part went another way, as expected.
+  const divergences = result.divergences.filter((divergence) => divergence.region !== "after");
+  const changedAfter = result.divergences.filter((divergence) => divergence.region === "after");
+  if (divergences.length === 0) {
+    console.log("\nNo divergences: up to the replay point, every call matched the recording.");
   } else {
-    console.log(`\nDivergences (${result.divergences.length}):`);
-    for (const divergence of result.divergences) {
+    console.log(`\nDivergences (${divergences.length}):`);
+    for (const divergence of divergences) {
+      console.log(`  ${divergence.kind} (${divergence.region}): ${divergence.message}`);
+    }
+  }
+  if (changedAfter.length > 0) {
+    console.log(`\nChanged after the replay point (${changedAfter.length}):`);
+    for (const divergence of changedAfter) {
       console.log(`  ${divergence.kind}: ${divergence.message}`);
     }
   }

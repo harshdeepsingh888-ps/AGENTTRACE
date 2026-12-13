@@ -31,6 +31,7 @@ export type {
   CassetteSpan,
   ReplayDivergence,
   ReplayDivergenceKind,
+  ReplayDivergenceRegion,
   ReplayMode,
   ReplayOptions,
   ReplayResult,

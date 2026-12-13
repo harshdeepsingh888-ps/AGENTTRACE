@@ -72,8 +72,22 @@ export type ReplayDivergenceKind =
   /** The replay ended without reaching the span it was to replay from. */
   | "replay_point_not_reached";
 
+/**
+ * Where a divergence happened, against the replay point:
+ *
+ * - "before": before the replay point started. The run no longer does
+ *   what the recording did, so the recording cannot stand in for it.
+ * - "point": at the replay point itself: its input changed, or the replay
+ *   never reached it.
+ * - "after": once the replay point started. Expected: that part of the run
+ *   is live, and may well go another way (a retry the recording needed is
+ *   no longer made, and is reported as missing_call).
+ */
+export type ReplayDivergenceRegion = "before" | "point" | "after";
+
 export interface ReplayDivergence {
   kind: ReplayDivergenceKind;
+  region: ReplayDivergenceRegion;
   /** The span's name: the call that diverged, or the recorded one that is missing. */
   name: string;
   spanKind: SpanKind;

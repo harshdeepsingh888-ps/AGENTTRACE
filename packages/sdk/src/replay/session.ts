@@ -17,6 +17,7 @@ import type {
   CassetteSpan,
   ReplayDivergence,
   ReplayDivergenceKind,
+  ReplayDivergenceRegion,
   ReplayMode,
   ReplayResult,
   ReplayStep,
@@ -408,6 +409,7 @@ export class ReplaySession {
     }
     this.addDivergence({
       kind: "unexpected_trace",
+      region: this.pointStarted ? "after" : "before",
       name,
       spanKind: "agent",
       message: `A second trace, ${JSON.stringify(name)}, started inside the replayed function; it is recorded as a normal trace`,
@@ -481,6 +483,10 @@ export class ReplaySession {
     if (source !== undefined) {
       source.consumed = true;
     }
+    // When it happened, not where the matched span was recorded: decided
+    // before a replay point that starts now marks the run as past it.
+    const divergenceRegion: ReplayDivergenceRegion =
+      source !== undefined && source === this.point ? "point" : this.pointStarted ? "after" : "before";
     const region = source === undefined ? undefined : this.region(source);
     if (region === "point") {
       this.pointStarted = true;
@@ -509,6 +515,7 @@ export class ReplaySession {
     if (divergence !== undefined) {
       const recorded: ReplayDivergence = {
         kind: divergence.kind,
+        region: divergenceRegion,
         name: call.name,
         spanKind: call.kind,
         spanId,
@@ -617,6 +624,9 @@ export class ReplaySession {
         if (expected) {
           this.divergences.push({
             kind: "missing_call",
+            // Never made, so placed where it was recorded: a call recorded
+            // after the replay point no longer being made is expected.
+            region: this.region(node) === "after" ? "after" : "before",
             name: node.span.name,
             spanKind: node.span.kind,
             sourceSpanId: node.span.spanId,
@@ -627,6 +637,7 @@ export class ReplaySession {
       if (!this.pointStarted) {
         this.divergences.push({
           kind: "replay_point_not_reached",
+          region: "point",
           name: this.point.span.name,
           spanKind: this.point.span.kind,
           sourceSpanId: this.point.span.spanId,

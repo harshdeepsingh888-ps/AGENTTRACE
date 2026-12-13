@@ -171,21 +171,23 @@ npm run replay -w examples/basic-agent -- <traceId>
 ```
 
 ```text
-Replaying trace ed557996c584499e0cb5ee691c4aec5b from span 02ac7f017f57558b, with the weather API fixed.
+Replaying trace e38b03f481a90be7afca1039d1a27b8a from span 98c0f8d81ebc5d34, with the weather API fixed.
 
-  agent weather-agent     ran live (70 ms)
+  agent weather-agent     ran live (95 ms)
     llm chat gpt-4o-mini  served from recording (0 ms, $0)
-    tool get_weather      ran live (27 ms)
-    llm chat gpt-4o-mini  ran live (33 ms)
+    tool get_weather      ran live (25 ms)
+    llm chat gpt-4o-mini  ran live (37 ms)
 
 Answer: It's 14°C with light rain in Oslo, so yes, take an umbrella.
 
-Divergences (1):
-  missing_call: The recorded tool "get_weather" (ad8f059854b78d97) was not called in the replay
+No divergences: up to the replay point, every call matched the recording.
 
-Replay trace ID: 3d77586044a22b5dbcc147c36edfaac6 (4 spans sent, 0 dropped)
+Changed after the replay point (1):
+  missing_call: The recorded tool "get_weather" (f0acff8f87a6b1cc) was not called in the replay
+
+Replay trace ID: ba1c8f92a7eecd60517810488c3f3aaa (4 spans sent, 0 dropped)
 Compare it with the recording in the web UI:
-  http://localhost:4000/diff?base=ed557996c584499e0cb5ee691c4aec5b&head=3d77586044a22b5dbcc147c36edfaac6
+  http://localhost:4000/diff?base=e38b03f481a90be7afca1039d1a27b8a&head=ba1c8f92a7eecd60517810488c3f3aaa
 ```
 
 The first LLM call was served from the recording: no network, no tokens.

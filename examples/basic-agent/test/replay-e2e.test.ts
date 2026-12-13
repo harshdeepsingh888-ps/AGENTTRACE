@@ -110,8 +110,8 @@ describe("replay, end to end", { skip: TEST_DATABASE_URL === undefined ? SKIP_RE
     // The tool ran once: at the replay point, nothing before it.
     assert.equal(weather.calls(), 1);
     assert.deepEqual(
-      result.divergences.map((divergence) => [divergence.kind, divergence.sourceSpanId]),
-      [["missing_call", retry.spanId]],
+      result.divergences.map((divergence) => [divergence.kind, divergence.region, divergence.sourceSpanId]),
+      [["missing_call", "after", retry.spanId]],
     );
     assert.equal(result.inputsVerified, true);
 

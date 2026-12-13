@@ -172,8 +172,8 @@ test("replay from the failed tool serves the steps before it and runs the rest l
   );
   // The recorded retry was not made: the live call succeeded.
   assert.deepEqual(
-    result.divergences.map((divergence) => [divergence.kind, divergence.name, divergence.sourceSpanId]),
-    [["missing_call", "get_weather", source.retry.spanId]],
+    result.divergences.map((divergence) => [divergence.kind, divergence.region, divergence.name, divergence.sourceSpanId]),
+    [["missing_call", "after", "get_weather", source.retry.spanId]],
   );
 
   const spans = replaySpans(await sent(), result);
@@ -236,11 +236,11 @@ test("after the replay point, a tool with a new input is blocked unless it is in
   // The answer's prompt changed: a divergence after the replay point is
   // recorded, never thrown, and the LLM ran live.
   assert.deepEqual(
-    result.divergences.map((divergence) => [divergence.kind, divergence.name]),
+    result.divergences.map((divergence) => [divergence.kind, divergence.region, divergence.name]),
     [
-      ["input_mismatch", "chat"],
-      ["input_mismatch", "send_email"],
-      ["missing_call", "get_weather"],
+      ["input_mismatch", "after", "chat"],
+      ["input_mismatch", "after", "send_email"],
+      ["missing_call", "after", "get_weather"],
     ],
   );
   const spans = replaySpans(await blocked.sent(), result);
@@ -322,15 +322,17 @@ test("a call before the replay point with another input throws ReplayDivergenceE
   assert.equal(error.divergence.sourceSpanId, source.plan.spanId);
   assert.deepEqual(agent.calls, { chat: 0, weather: 0, email: 0, notify: 0 });
   assert.equal(result.reachedReplayPoint, false);
-  // The calls the thrown divergence kept from running are missing.
+  // The calls the thrown divergence kept from running are missing, each
+  // placed where it was recorded; the replay point is reported on its own.
+  assert.equal(error.divergence.region, "before");
   assert.deepEqual(
-    result.divergences.map((divergence) => [divergence.kind, divergence.name]),
+    result.divergences.map((divergence) => [divergence.kind, divergence.region, divergence.name]),
     [
-      ["input_mismatch", "chat"],
-      ["missing_call", "get_weather"],
-      ["missing_call", "chat"],
-      ["missing_call", "send_email"],
-      ["replay_point_not_reached", "get_weather"],
+      ["input_mismatch", "before", "chat"],
+      ["missing_call", "after", "get_weather"],
+      ["missing_call", "after", "chat"],
+      ["missing_call", "after", "send_email"],
+      ["replay_point_not_reached", "point", "get_weather"],
     ],
   );
   const chat = only(replaySpans(await sent(), result), "chat");
@@ -381,6 +383,23 @@ test("an extra call before the replay point is an unexpected_call", async () => 
   assert.equal(replayed.steps.find((step) => step.name === "lookup")?.sourceSpanId, null);
 });
 
+test("a changed input at the replay point is a divergence of region point, and runs live", async () => {
+  const source = await recordWeather();
+  const { at } = createTestTrace();
+  const agent = weatherAgent(at, { weather: (_city, attempt) => (attempt === 0 ? "timeout" : "rainy"), plan: "plan: something else" });
+
+  const result = await at.replay({ cassette: source.cassette, fromSpanId: source.plan.spanId }, () => agent.run(QUESTION));
+  assert.equal(result.reachedReplayPoint, true);
+  assert.equal(agent.calls.chat > 0, true, "the replay point ran live");
+  const [first] = result.divergences;
+  assert.deepEqual([first?.kind, first?.region, first?.sourceSpanId], ["input_mismatch", "point", source.plan.spanId]);
+  assert.equal(
+    result.divergences.some((divergence) => divergence.region === "before"),
+    false,
+    "nothing diverged before the replay point",
+  );
+});
+
 test("a root with another name, a second trace and an unreached replay point are divergences", async () => {
   const source = await recordWeather();
   const { at, sent } = createTestTrace();
@@ -390,8 +409,11 @@ test("a root with another name, a second trace and an unreached replay point are
   );
   assert.ok(!renamed.outcome.ok && renamed.outcome.error instanceof ReplayDivergenceError);
   assert.deepEqual(
-    renamed.divergences.map((divergence) => divergence.kind),
-    ["name_mismatch", "replay_point_not_reached"],
+    renamed.divergences.map((divergence) => [divergence.kind, divergence.region]),
+    [
+      ["name_mismatch", "before"],
+      ["replay_point_not_reached", "point"],
+    ],
   );
 
   const lenient = await at.replay(
