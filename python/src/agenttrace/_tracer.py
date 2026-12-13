@@ -149,6 +149,8 @@ class TraceState:
     sequence: itertools.count = field(default_factory=itertools.count)
     #: Set on the trace a replay runs as.
     replay: Any = None
+    #: Set on the trace at.record runs as: every ended span is also kept here.
+    capture: list[dict[str, Any]] | None = None
 
 
 @dataclass
@@ -335,10 +337,14 @@ class RecordingSpan:
             duration_ms = max(0.0, self.tracer.monotonic_ms() - self.start_monotonic_ms)
             if self.replay is not None:
                 self.replay.session.on_span_end(self.replay, "ok" if ok else "error", duration_ms)
-            if self.exported and self.tracer.exporter is not None:
-                self.tracer.exporter.enqueue(
-                    self.to_exported_span(ok, value, error, self.start_wall_ms + duration_ms)
-                )
+            capture = self.context.trace.capture
+            exporter = self.tracer.exporter if self.exported else None
+            if exporter is not None or capture is not None:
+                exported = self.to_exported_span(ok, value, error, self.start_wall_ms + duration_ms)
+                if capture is not None:
+                    capture.append(exported)
+                if exporter is not None:
+                    exporter.enqueue(exported)
         except Exception as problem:
             self.tracer.report("internal", "Could not record a span; it was dropped", problem)
 
@@ -435,6 +441,9 @@ class Tracer:
             "agenttrace_replay", default=None
         )
         self.active_replays = 0
+        #: at.record calls in progress, and the one whose function is running (until its root claims it).
+        self.active_captures = 0
+        self.capture_scope: contextvars.ContextVar[Any] = contextvars.ContextVar("agenttrace_capture", default=None)
         self._lock = threading.Lock()
 
     @property
@@ -447,25 +456,35 @@ class Tracer:
 
     def start_span(self, request: StartSpanRequest) -> RecordingSpan | None:
         """A new span, or None if nothing is recorded. Never raises."""
-        if not self.recording and self.active_replays == 0:
+        if not self.recording and self.active_replays == 0 and self.active_captures == 0:
             return None
         try:
             parent = None if request.new_trace else self.storage.get()
             if parent is not None:
-                if self.recording or parent.trace.replay is not None:
+                if self.recording or parent.trace.replay is not None or parent.trace.capture is not None:
                     return self._create_span(request, parent.trace, parent.span)
                 return None
             trace_id = new_trace_id(self.random)
             replay = self.replay_scope.get() if self.active_replays > 0 else None
             if replay is not None and not replay.claim_root(span_name_text(request.name), trace_id):
                 replay = None  # A second trace in the replay: recorded as a normal one.
-            if replay is None and not self.recording:
+            capture = None
+            if replay is None and self.active_captures > 0:
+                capture = self._claim_capture()
+            if replay is None and capture is None and not self.recording:
                 return None
-            trace = TraceState(trace_id, self.wall_ms(), self.monotonic_ms(), replay=replay)
+            trace = TraceState(trace_id, self.wall_ms(), self.monotonic_ms(), replay=replay, capture=capture)
             return self._create_span(request, trace, None)
         except Exception as error:
             self.report("internal", "Could not start a span; the function runs untraced", error)
             return None
+
+    def _claim_capture(self) -> list[dict[str, Any]] | None:
+        scope = self.capture_scope.get()
+        if scope is None or scope["claimed"]:
+            return None
+        scope["claimed"] = True
+        return scope["spans"]
 
     def _create_span(
         self, request: StartSpanRequest, trace: TraceState, parent: RecordingSpan | None
@@ -539,6 +558,130 @@ class Tracer:
         return result
 
 
+    # -- replay and record --
+
+    def server(self) -> tuple[str, str] | None:
+        """(base URL, API key) of the server to download cassettes from, if the SDK can reach one."""
+        endpoint = self.config.endpoint
+        if not self.config.enabled or not endpoint:
+            return None
+        return endpoint[: -len("/v1/spans")], self.config.api_key
+
+    def _replay_session(self, fn: Any, options: dict[str, Any], cassette_fetch: Any) -> Any:
+        from ._cassette import fetch_cassette, is_trace_id, validate_cassette
+        from ._replay_session import ReplaySession, ReplaySetupError
+
+        def invalid(message: str) -> ReplaySetupError:
+            return ReplaySetupError("invalid_options", f"at.replay: {message}")
+
+        if self.replay_scope.get() is not None or (
+            self.storage.get() is not None and self.storage.get().trace.replay is not None
+        ):
+            raise ReplaySetupError("nested_replay", "at.replay cannot run inside another replay")
+        if not callable(fn):
+            raise invalid("fn must be the function to replay")
+        source_trace_id = options.get("source_trace_id")
+        cassette = options.get("cassette")
+        if (source_trace_id is None) == (cassette is None):
+            raise invalid("pass exactly one of source_trace_id and cassette")
+        if source_trace_id is not None and not is_trace_id(source_trace_id):
+            raise invalid("source_trace_id must be a trace ID: 32 lowercase hex characters")
+        from_span_id = options.get("from_span_id")
+        if from_span_id is not None and not isinstance(from_span_id, str):
+            raise invalid("from_span_id must be the ID of the span where the replay goes live, or None")
+        live_tools: Any = options.get("live_tools", ())
+        if live_tools == "all":
+            tools: Any = "all"
+        elif isinstance(live_tools, (list, tuple, set, frozenset)) and all(isinstance(n, str) for n in live_tools):
+            tools = frozenset(live_tools)
+        else:
+            raise invalid('live_tools must be "all" or a list of tool names')
+        on_divergence = options.get("on_divergence", "error")
+        if on_divergence not in ("error", "live"):
+            raise invalid('on_divergence must be "error" or "live"')
+        recording = (
+            validate_cassette(cassette)
+            if source_trace_id is None
+            else fetch_cassette(self.server(), source_trace_id, cassette_fetch)
+        )
+        return ReplaySession(recording, from_span_id, tools, on_divergence, self.config.capture_content)
+
+    def _enter(self, scope: contextvars.ContextVar[Any], value: Any, counter: str) -> Any:
+        with self._lock:
+            setattr(self, counter, getattr(self, counter) + 1)
+        return scope.set(value), self.storage.set(None)
+
+    def _leave(self, scope: contextvars.ContextVar[Any], tokens: Any, counter: str) -> None:
+        with self._lock:
+            setattr(self, counter, getattr(self, counter) - 1)
+        scope.reset(tokens[0])
+        self.storage.reset(tokens[1])
+
+    def replay(self, fn: Callable[[], Any], options: dict[str, Any], cassette_fetch: Any = None) -> Any:
+        from ._replay_session import Outcome
+
+        session = self._replay_session(fn, options, cassette_fetch)
+        tokens = self._enter(self.replay_scope, session, "active_replays")
+        try:
+            outcome = Outcome(True, fn())
+        except Exception as error:
+            outcome = Outcome(False, error=error)
+        finally:
+            self._leave(self.replay_scope, tokens, "active_replays")
+        return session.finish(outcome, INVALID_TRACE_ID)
+
+    async def areplay(self, fn: Callable[[], Any], options: dict[str, Any], cassette_fetch: Any = None) -> Any:
+        from ._replay_session import Outcome
+
+        session = self._replay_session(fn, options, cassette_fetch)
+        tokens = self._enter(self.replay_scope, session, "active_replays")
+        try:
+            result = fn()
+            outcome = Outcome(True, await result if inspect.isawaitable(result) else result)
+        except Exception as error:
+            outcome = Outcome(False, error=error)
+        finally:
+            self._leave(self.replay_scope, tokens, "active_replays")
+        return session.finish(outcome, INVALID_TRACE_ID)
+
+    def _record_result(self, scope: dict[str, Any], outcome: Any) -> Any:
+        from ._cassette import cassette_from_spans
+        from ._replay_session import RecordResult
+
+        spans = scope["spans"]
+        if not spans:
+            return RecordResult(None, INVALID_TRACE_ID, outcome)
+        cassette = cassette_from_spans(spans, _iso(self.wall_ms()))
+        return RecordResult(cassette, cassette["trace"]["traceId"], outcome)
+
+    def record(self, fn: Callable[[], Any]) -> Any:
+        from ._replay_session import Outcome
+
+        scope = {"claimed": False, "spans": []}
+        tokens = self._enter(self.capture_scope, scope, "active_captures")
+        try:
+            outcome = Outcome(True, fn())
+        except Exception as error:
+            outcome = Outcome(False, error=error)
+        finally:
+            self._leave(self.capture_scope, tokens, "active_captures")
+        return self._record_result(scope, outcome)
+
+    async def arecord(self, fn: Callable[[], Any]) -> Any:
+        from ._replay_session import Outcome
+
+        scope = {"claimed": False, "spans": []}
+        tokens = self._enter(self.capture_scope, scope, "active_captures")
+        try:
+            result = fn()
+            outcome = Outcome(True, await result if inspect.isawaitable(result) else result)
+        except Exception as error:
+            outcome = Outcome(False, error=error)
+        finally:
+            self._leave(self.capture_scope, tokens, "active_captures")
+        return self._record_result(scope, outcome)
+
+
 # -- the public API ----------------------------------------------------------
 
 
@@ -586,21 +729,15 @@ class SpanScope:
     # As a context manager.
 
     def __enter__(self) -> SpanHandle:
-        try:
-            given = (("input" in self._options) and (self._options["input"],)) or None
-            span = self._tracer.start_span(self._request(self._name, given, False))
-            if span is None:
-                return NOOP_SPAN_HANDLE
-            if span.replay is not None and span.replay.action != "run":
-                # A with block cannot be skipped: replay refused it, so it raises before running.
-                self._tracer.settle_without_running(span)
-            self._stack.append((span, self._tracer.activate(span)))
-            return span.handle
-        except Exception as error:
-            if getattr(error, "__agenttrace_replay__", False):
-                raise
-            self._tracer.report("internal", "Could not start a span; the block runs untraced", error)
+        given = (("input" in self._options) and (self._options["input"],)) or None
+        span = self._tracer.start_span(self._request(self._name, given, False))
+        if span is None:
             return NOOP_SPAN_HANDLE
+        if span.replay is not None and span.replay.action != "run":
+            # A with block cannot be skipped, so it is never served: replay refused it, and it raises.
+            self._tracer.settle_without_running(span)
+        self._stack.append((span, self._tracer.activate(span)))
+        return span.handle
 
     def __exit__(self, exc_type: Any, exc: BaseException | None, tb: Any) -> bool:
         if not self._stack:
@@ -780,6 +917,53 @@ class AgentTrace:
         self._tracer.recording = False
         exporter = self._tracer.exporter
         return True if exporter is None else exporter.shutdown(timeout)
+
+    def replay(
+        self,
+        fn: Callable[[], Any],
+        *,
+        source_trace_id: str | None = None,
+        cassette: dict[str, Any] | None = None,
+        from_span_id: str | None = None,
+        live_tools: Any = (),
+        on_divergence: str = "error",
+    ) -> Any:
+        """Runs fn() again with the recorded trace standing in for every step before from_span_id
+        (None: every step, a full replay). Returns a ReplayResult; raises only ReplaySetupError,
+        before fn runs. See docs/REPLAY.md."""
+        return self._tracer.replay(
+            fn,
+            {"source_trace_id": source_trace_id, "cassette": cassette, "from_span_id": from_span_id,
+             "live_tools": live_tools, "on_divergence": on_divergence},
+            self._cassette_fetch,
+        )
+
+    async def areplay(
+        self,
+        fn: Callable[[], Any],
+        *,
+        source_trace_id: str | None = None,
+        cassette: dict[str, Any] | None = None,
+        from_span_id: str | None = None,
+        live_tools: Any = (),
+        on_divergence: str = "error",
+    ) -> Any:
+        """replay() for an async function: `await at.areplay(agent, cassette=...)`."""
+        return await self._tracer.areplay(
+            fn,
+            {"source_trace_id": source_trace_id, "cassette": cassette, "from_span_id": from_span_id,
+             "live_tools": live_tools, "on_divergence": on_divergence},
+            self._cassette_fetch,
+        )
+
+    def record(self, fn: Callable[[], Any]) -> Any:
+        """Runs fn() and keeps the trace it starts as a cassette, with or without a server.
+        Returns a RecordResult(cassette, trace_id, outcome)."""
+        return self._tracer.record(fn)
+
+    async def arecord(self, fn: Callable[[], Any]) -> Any:
+        """record() for an async function."""
+        return await self._tracer.arecord(fn)
 
     def stats(self) -> Stats:
         exporter = self._tracer.exporter
