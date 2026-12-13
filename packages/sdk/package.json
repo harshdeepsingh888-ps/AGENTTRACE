@@ -1,6 +1,6 @@
 {
   "name": "@agenttrace/sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "TypeScript SDK that records agent steps, LLM calls and tool calls as AgentTrace spans",
   "keywords": [
     "agents",
@@ -8,6 +8,16 @@
     "tracing",
     "observability"
   ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/harshdeepsingh888-ps/AGENTTRACE.git",
+    "directory": "packages/sdk"
+  },
+  "homepage": "https://github.com/harshdeepsingh888-ps/AGENTTRACE/tree/master/packages/sdk#readme",
+  "bugs": {
+    "url": "https://github.com/harshdeepsingh888-ps/AGENTTRACE/issues"
+  },
   "sideEffects": false,
   "exports": {
     ".": {
@@ -36,7 +46,9 @@
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=20"
@@ -56,5 +68,8 @@
     "tsup": "^8.5.1",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

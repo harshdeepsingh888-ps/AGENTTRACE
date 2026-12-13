@@ -1,12 +1,33 @@
 {
   "name": "@agenttrace/cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Command line for AgentTrace: pull a recorded trace as a cassette, inspect one",
+  "keywords": [
+    "agents",
+    "llm",
+    "tracing",
+    "replay",
+    "testing",
+    "cli",
+    "agenttrace"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/harshdeepsingh888-ps/AGENTTRACE.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/harshdeepsingh888-ps/AGENTTRACE/tree/master/packages/cli#readme",
+  "bugs": {
+    "url": "https://github.com/harshdeepsingh888-ps/AGENTTRACE/issues"
+  },
   "bin": {
     "agenttrace": "dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=20"
@@ -21,5 +42,8 @@
     "tsup": "^8.5.1",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

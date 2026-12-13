@@ -11,7 +11,7 @@
     "test": "tsx --test test/tools.test.ts test/quiz.cassette.test.ts test/replay.test.ts"
   },
   "dependencies": {
-    "@agenttrace/sdk": "0.1.0",
+    "@agenttrace/sdk": "0.2.0",
     "@ai-sdk/openai-compatible": "^3.0.105",
     "ai": "^7.1.5"
   },
