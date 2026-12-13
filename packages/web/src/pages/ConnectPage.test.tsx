@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 
+import { ApiError } from "../api/client";
 import { API_KEY_STORAGE_KEY, SERVER_URL_STORAGE_KEY } from "../connection/storage";
 import {
   fakeFetch,
@@ -12,6 +13,7 @@ import {
   TEST_KEY,
   traceSummary,
 } from "../test/helpers";
+import { describeConnectError } from "./ConnectPage";
 
 async function submit(serverUrl: string, apiKey: string) {
   const user = userEvent.setup();
@@ -111,5 +113,25 @@ describe("Connect", () => {
     await submit(TEST_BASE_URL, "");
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Enter an API key."));
     expect(fetchImpl.calls).toHaveLength(0);
+  });
+});
+
+describe("describeConnectError for a server on another origin", () => {
+  const unreachable = new ApiError("network", "Could not reach the AgentTrace server.", null);
+
+  test("the viewer a server serves can reach only that server", () => {
+    const message = describeConnectError(unreachable, "http://other.test:4000", "http://localhost:4000", true);
+    expect(message).toContain("This viewer is served by http://localhost:4000 and can only connect to that server.");
+    expect(message).not.toMatch(/CORS/);
+  });
+
+  test("under the dev server, the other server must allow CORS", () => {
+    const message = describeConnectError(unreachable, "http://other.test:4000", "http://localhost:5173", false);
+    expect(message).toMatch(/must allow it through CORS/);
+  });
+
+  test("the same origin gets neither note", () => {
+    const message = describeConnectError(unreachable, "http://localhost:4000", "http://localhost:4000", true);
+    expect(message).toBe("Could not reach http://localhost:4000. Check that the server is running and that the URL is right.");
   });
 });

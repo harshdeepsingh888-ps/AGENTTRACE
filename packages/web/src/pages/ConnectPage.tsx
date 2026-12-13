@@ -5,7 +5,17 @@ import { createApiClient, isApiError, normalizeBaseUrl } from "../api/client";
 import { useConnection } from "../connection/ConnectionProvider";
 
 /** Explains a failed connection check in terms of what to fix. */
-export function describeConnectError(error: unknown, baseUrl: string, pageOrigin: string): string {
+/**
+ * `bundled`: this is the build an AgentTrace server serves, whose
+ * Content-Security-Policy allows connections to that server only. Under
+ * Vite's dev server a request to another origin needs CORS instead.
+ */
+export function describeConnectError(
+  error: unknown,
+  baseUrl: string,
+  pageOrigin: string,
+  bundled: boolean = import.meta.env.PROD,
+): string {
   if (isApiError(error, "unauthorized")) {
     return (
       "The server rejected this API key. Check that you copied all of it, or create a new " +
@@ -16,10 +26,12 @@ export function describeConnectError(error: unknown, baseUrl: string, pageOrigin
     const otherOrigin = new URL(baseUrl).origin !== pageOrigin;
     return (
       `Could not reach ${baseUrl}. Check that the server is running and that the URL is right.` +
-      (otherOrigin
-        ? " This page is on another origin, so the server must also allow it through CORS; " +
-          "the UI that an AgentTrace server serves itself can only connect to that server."
-        : "")
+      (!otherOrigin
+        ? ""
+        : bundled
+          ? ` This viewer is served by ${pageOrigin} and can only connect to that server. ` +
+            "To look at another server's traces, open the viewer that server serves."
+          : " This page is on another origin, so that server must allow it through CORS.")
     );
   }
   if (isApiError(error, "not_found") || isApiError(error, "invalid_response")) {
