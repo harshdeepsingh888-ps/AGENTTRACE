@@ -78,7 +78,7 @@ def build_spans() -> list[dict[str, Any]]:
             pass
         root.set_attributes({"late": [NASTY, 1.0, -0.0]})
     assert at.flush(10)
-    spans = transport.spans
+    spans = transport.spans + many_attributes_spans()
     for span in spans:
         # The traceback names files on this machine.
         if "error" in span:
@@ -86,9 +86,34 @@ def build_spans() -> list[dict[str, Any]]:
     return spans
 
 
+def many_attributes_spans() -> list[dict[str, Any]]:
+    """A span with more attributes than the server takes: the SDK must cut them.
+
+    Its own AgentTrace, so max_payload_bytes leaves the 300 attributes whole, and
+    ids that follow the first trace's.
+    """
+    ids = itertools.count(1000)
+    wall = itertools.count(1_767_225_700_000, 7)
+    mono = itertools.count(0, 3)
+    at, transport = make_trace(
+        _deps={
+            "random": lambda size: next(ids).to_bytes(size, "big"),
+            "clock": lambda: next(wall),
+            "monotonic": lambda: next(mono),
+        },
+    )
+    many = {f"user.{index}": index for index in range(300)}
+    with at.trace("many attributes", attributes=many) as root:
+        root.set_attributes({"user.late": True})
+    assert at.flush(10)
+    return transport.spans
+
+
 def test_python_spans_fixture_is_up_to_date() -> None:
     spans = build_spans()
-    assert len(spans) == 5
+    assert len(spans) == 6
+    many = spans[-1]["attributes"]
+    assert many["agenttrace.dropped_attributes"] == 77 and len(many) == 225
     text = json.dumps({"spans": spans}, indent=2, ensure_ascii=True) + "\n"
     if os.environ.get("AGENTTRACE_UPDATE_FIXTURES") == "1":
         FIXTURE.write_text(text, encoding="utf-8", newline="\n")

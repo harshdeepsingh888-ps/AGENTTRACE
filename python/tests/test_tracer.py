@@ -181,3 +181,45 @@ def test_shutdown_stops_recording() -> None:
         pass
     at.flush(5)
     assert [s["name"] for s in transport.spans] == ["before"]
+
+
+def test_a_span_keeps_at_most_224_of_its_own_attributes_and_counts_the_rest() -> None:
+    # The server rejects a span with more than 256 attribute keys, and the whole batch with it.
+    at, transport = make_trace()
+    many = {f"user.{index}": index for index in range(300)}
+    with at.trace("agent", attributes=many) as root:
+        root.set_attributes({"user.late": True})
+    assert at.flush(5)
+    (span,) = transport.spans
+    attributes = span["attributes"]
+    assert attributes["user.0"] == 0
+    assert attributes["user.223"] == 223
+    assert "user.224" not in attributes
+    assert "user.late" not in attributes
+    assert attributes["agenttrace.dropped_attributes"] == 77
+    assert len(attributes) == 225
+
+
+def test_the_attribute_cut_keeps_the_same_keys_as_typescript() -> None:
+    # JavaScript puts integer-like keys first, in numeric order; the cut follows that order.
+    at, transport = make_trace()
+    many: dict[str, int] = {f"k{index}": index for index in range(224)}
+    many["7"] = 7
+    many["3"] = 3
+    with at.trace("agent", attributes=many):
+        pass
+    assert at.flush(5)
+    attributes = transport.spans[0]["attributes"]
+    assert list(attributes)[:2] == ["3", "7"]
+    assert "k221" in attributes and "k222" not in attributes
+    assert attributes["agenttrace.dropped_attributes"] == 2
+
+
+def test_224_attributes_are_kept_whole() -> None:
+    at, transport = make_trace()
+    with at.trace("agent", attributes={f"k{index}": index for index in range(224)}):
+        pass
+    assert at.flush(5)
+    attributes = transport.spans[0]["attributes"]
+    assert len(attributes) == 224
+    assert "agenttrace.dropped_attributes" not in attributes
