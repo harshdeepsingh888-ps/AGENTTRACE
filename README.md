@@ -571,13 +571,13 @@ They are skipped unless `TEST_DATABASE_URL` is set. (`npm run test:e2e` sets
 `E2E=1` itself, through a small node launcher; a bare `npx playwright test`
 skips the tests unless `E2E=1` is set too.)
 
-To refresh the README's screenshots in `docs/screenshots/` (the trace list,
-a trace, and the diff), run the same tests with `UPDATE_SCREENSHOTS=1`,
-which this script sets for you on any shell:
-
-```bash
-npm run screenshots -w packages/web
-```
+The README's screenshots and demo GIF in `docs/screenshots/` are made by
+`npm run demo:capture`, which needs Docker and Playwright's Chromium (or set
+`AGENTTRACE_CAPTURE_CHROMIUM` to another Chromium or Chrome). Two captures
+give identical files: see
+[Regenerating the visuals](docs/launch/demo-script.md#regenerating-the-visuals).
+The older `npm run screenshots -w packages/web` writes the same three PNGs
+at 1× from these tests, with real times and IDs.
 
 ## Layout
 

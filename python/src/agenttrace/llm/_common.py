@@ -24,6 +24,18 @@ FINISH_REASONS_ATTRIBUTE = "gen_ai.response.finish_reasons"
 CACHE_READ_TOKENS_ATTRIBUTE = "gen_ai.usage.cache_read.input_tokens"
 #: Prompt tokens written to the provider's prompt cache: a part of the span's inputTokens.
 CACHE_CREATION_TOKENS_ATTRIBUTE = "gen_ai.usage.cache_creation.input_tokens"
+#: Anthropic: the part of the cache write kept for 5 minutes (named as Anthropic's own spans name it).
+CACHE_CREATION_5M_TOKENS_ATTRIBUTE = "anthropic.usage.cache_creation.ephemeral_5m_input_tokens"
+#: Anthropic: the part of the cache write kept for 1 hour.
+CACHE_CREATION_1H_TOKENS_ATTRIBUTE = "anthropic.usage.cache_creation.ephemeral_1h_input_tokens"
+#: OpenAI: the part of the cache write kept for 30 minutes (the default).
+OPENAI_CACHE_CREATION_30M_TOKENS_ATTRIBUTE = "openai.usage.cache_creation.ttl_30m_input_tokens"
+#: OpenAI: the part of the cache write kept for 12 hours.
+OPENAI_CACHE_CREATION_12H_TOKENS_ATTRIBUTE = "openai.usage.cache_creation.ttl_12h_input_tokens"
+#: The service tier the provider says served the call ("default", "flex", "priority", "standard", ...).
+SERVICE_TIER_ATTRIBUTE = "agenttrace.llm.service_tier"
+#: Anthropic: the speed mode the provider says served the call ("standard" or "fast").
+SPEED_ATTRIBUTE = "agenttrace.llm.speed"
 
 _WRAPPED_MARK = "__agenttrace_wrapped__"
 

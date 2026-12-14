@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { describe } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type {
   LanguageModelV4GenerateResult,
   LanguageModelV4Middleware,
@@ -567,6 +568,45 @@ describe("cached prompt tokens and provider names", () => {
     assert.equal(served?.attributes?.[REPLAY_MODE_ATTRIBUTE], "cached");
     assert.equal(served?.inputTokens, undefined);
     assert.equal("gen_ai.usage.cache_read.input_tokens" in (served?.attributes ?? {}), false);
+  });
+
+  test("@ai-sdk/openai-compatible: OpenAI's cache_write_tokens is recorded as the cache creation count", async () => {
+    // The real provider package over a fake fetch: it maps prompt_tokens_details.cache_write_tokens
+    // to inputTokens.cacheWrite. It does not pass on a TTL split, so none is recorded.
+    const completion = {
+      id: "chatcmpl-ai-sdk-write",
+      object: "chat.completion",
+      created: 1767225600,
+      model: "gpt-5.6",
+      choices: [{ index: 0, message: { role: "assistant", content: "Fine." }, finish_reason: "stop" }],
+      usage: {
+        prompt_tokens: 3000,
+        completion_tokens: 2,
+        total_tokens: 3002,
+        prompt_tokens_details: { cached_tokens: 100, cache_write_tokens: 2800 },
+      },
+    };
+    const provider = createOpenAICompatible({
+      name: "openai",
+      baseURL: "http://openai.test/v1",
+      fetch: async () =>
+        new Response(JSON.stringify(completion), { status: 200, headers: { "content-type": "application/json" } }),
+    });
+    const recorder = createTestTrace();
+    await recorder.at.trace("agent", async () => {
+      const model = wrapLanguageModel({
+        model: provider.chatModel("gpt-5.6"),
+        middleware: agentTraceMiddleware({ agentTrace: recorder.at }),
+      });
+      return (await generateText({ model, prompt: "Review the contract." })).text;
+    });
+    const llm = ofKind(await recorder.sent(), "llm")[0];
+    assert.equal(llm?.provider, "openai");
+    assert.equal(llm?.inputTokens, 3000);
+    assert.equal(llm?.attributes?.["gen_ai.usage.cache_read.input_tokens"], 100);
+    assert.equal(llm?.attributes?.["gen_ai.usage.cache_creation.input_tokens"], 2800);
+    const ttl = Object.keys(llm?.attributes ?? {}).filter((key) => key.startsWith("openai.usage."));
+    assert.deepEqual(ttl, []);
   });
 
   test("provider ids: the part before the first dot, so OpenAI and Anthropic models name their vendor", async () => {

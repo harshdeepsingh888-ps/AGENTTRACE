@@ -40,15 +40,17 @@ npm run demo:capture
 ```
 
 It needs Docker and Playwright's Chromium (`npx playwright install chromium`,
-once), and takes about a minute and a half. No ffmpeg: the GIF is encoded in
+once), or another Chromium or Chrome named by `AGENTTRACE_CAPTURE_CHROMIUM`
+(see below), and takes about a minute and a half. No ffmpeg: the GIF is encoded in
 JavaScript with gifenc. The script:
 - starts a throwaway PostgreSQL container, `agenttrace-demo-capture`, and the
   server from source on a free port;
 - records three runs of `examples/basic-agent` and one replay of the last
   one from its failed `get_weather` call;
-- writes `docs/screenshots/trace-list.png`, `trace-detail.png` and `diff.png`
-  (1440×900 at 2×) and `demo.gif` (1200×750, about 13 seconds, looping),
-  under the names the README links to;
+- writes `docs/screenshots/trace-list.png` (1440 wide at 2×, cut just below
+  the list), `trace-detail.png` and `diff.png` (1440×900 at 2×) and
+  `demo.gif` (1200×750, about 13 seconds, looping), under the names the
+  README links to;
 - stops the server and removes the container, even when a step fails.
 
 Two captures give the same pixels. `scripts/capture-demo/freeze.mjs` fixes
@@ -68,7 +70,18 @@ node scripts/capture-demo/compare.mjs ../capture-1 ../capture-2
 - `--no-gif`: the screenshots only;
 - `--database-url <url>`: use that database instead of a container. It is
   refused if it already holds traces, unless you add `--force`. Nothing in it is
-  dropped.
+  dropped;
+- `AGENTTRACE_CAPTURE_CHROMIUM=<path>` (an environment variable): launch that
+  Chromium or Chrome instead of the build Playwright installed. Use it where
+  Playwright's own build is missing, for example on Linux when it looks for a
+  headless shell that is not installed. If the path does not exist, the
+  capture stops before it starts anything. Different browsers can draw the
+  same page a little differently, so compare only captures made with the same
+  one:
+
+  ```bash
+  AGENTTRACE_CAPTURE_CHROMIUM=/usr/bin/chromium npm run demo:capture
+  ```
 
 The GIF's story (what is clicked, and how long each screen holds) is
 `recordGif()` in `scripts/capture-demo.mjs`. The web package's older

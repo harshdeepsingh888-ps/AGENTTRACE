@@ -8,7 +8,9 @@ import {
   readNumber,
   readString,
   recordOpenAIUsage,
+  recordServiceTier,
   replayCachedDetails,
+  replayServiceTier,
   resourceAt,
   RESPONSE_ID_ATTRIBUTE,
   type LlmAdapter,
@@ -73,6 +75,7 @@ function createAccumulator(): StreamAccumulator {
   let model: string | undefined;
   let id: string | undefined;
   let usage: unknown;
+  let serviceTier: string | undefined;
 
   return {
     add(chunk) {
@@ -81,6 +84,8 @@ function createAccumulator(): StreamAccumulator {
       }
       model = readString(chunk, "model") ?? model;
       id = readString(chunk, "id") ?? id;
+      // Every chunk can say it; the last one that does has the final word.
+      serviceTier = readString(chunk, "service_tier") ?? serviceTier;
       const chunkUsage = safeGet(chunk, "usage");
       if (isRecord(chunkUsage)) {
         usage = chunkUsage;
@@ -134,6 +139,7 @@ function createAccumulator(): StreamAccumulator {
     finish(span) {
       span.setModel(model);
       recordUsage(span, usage);
+      recordServiceTier(span, serviceTier);
       if (id !== undefined) {
         span.setSdkAttribute(RESPONSE_ID_ATTRIBUTE, id);
       }
@@ -219,6 +225,7 @@ function replayCompletion(call: RecordedLlmCall, params: Record<string, unknown>
       logprobs: null,
     })),
     usage: replayUsage(call),
+    ...replayServiceTier(call),
   };
 }
 
@@ -233,6 +240,7 @@ function replayChunks(call: RecordedLlmCall, params: Record<string, unknown> | u
     object: "chat.completion.chunk",
     created: createdSeconds(call),
     model: recordedModel(call, params),
+    ...replayServiceTier(call),
   };
   const reasons = recordedFinishReasons(call);
   const chunk = (index: number, delta: Record<string, unknown>, finishReason: string | null) => ({
@@ -298,6 +306,7 @@ export const openAIAdapter: LlmAdapter = {
     }
     span.setModel(readString(response, "model"));
     recordUsage(span, safeGet(response, "usage"));
+    recordServiceTier(span, readString(response, "service_tier"));
     const id = readString(response, "id");
     if (id !== undefined) {
       span.setSdkAttribute(RESPONSE_ID_ATTRIBUTE, id);

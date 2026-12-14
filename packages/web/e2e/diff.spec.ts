@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { e2eEnabled, screenshotPath } from "./environment";
 
@@ -19,6 +19,47 @@ async function watchProblems(page: Page): Promise<string[]> {
     });
   });
   return problems;
+}
+
+/**
+ * Where the rendered text of `element` starts a new line, read from the
+ * layout: the text before and after each break.
+ */
+async function lineBreaks(element: Locator): Promise<Array<[string, string]>> {
+  return element.evaluate((root) => {
+    const chars: Array<{ char: string; top: number | null }> = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const text = node.textContent ?? "";
+      for (let index = 0; index < text.length; index += 1) {
+        const range = document.createRange();
+        range.setStart(node, index);
+        range.setEnd(node, index + 1);
+        const rect = range.getClientRects()[0];
+        // Spaces at the end of a line have no reliable box.
+        chars.push({ char: text[index] ?? "", top: /\s/.test(text[index] ?? "") || rect === undefined ? null : rect.top });
+      }
+    }
+    const text = chars.map(({ char }) => char).join("");
+    const breaks: Array<[string, string]> = [];
+    let lineTop: number | null = null;
+    chars.forEach(({ top }, index) => {
+      if (top === null) return;
+      if (lineTop !== null && top > lineTop + 1) breaks.push([text.slice(0, index), text.slice(index)]);
+      lineTop = top;
+    });
+    return breaks;
+  });
+}
+
+/** A line break between two letters of one word: not after a space, a separator or at a camel-case hump. */
+function breaksAWord(before: string, after: string): boolean {
+  const previous = before.at(-1) ?? "";
+  const next = after[0] ?? "";
+  if (/\s/.test(previous) || /[._/:-]/.test(previous)) return false;
+  if (/[a-z0-9]/.test(previous) && /[A-Z]/.test(next)) return false;
+  if (/[A-Z]/.test(previous) && /[A-Z]/.test(next) && /[a-z]/.test(after[1] ?? "")) return false;
+  return true;
 }
 
 for (const colorScheme of ["light", "dark"] as const) {
@@ -68,6 +109,23 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(panel.getByRole("row", { name: /^Error/ })).toContainText(
         "WeatherTimeoutError: weather API timed out for Oslo",
       );
+      // At every width of the two-column layout, the error wraps between words.
+      // A token wider than its column breaks at a sub-word boundary, never
+      // between two letters of one word.
+      const errorCell = panel.getByRole("row", { name: /^Error/ }).getByRole("cell").first();
+      const size = page.viewportSize();
+      const midWord: string[] = [];
+      for (let width = 1024; width <= 1440; width += 16) {
+        await page.setViewportSize({ width, height: size?.height ?? 800 });
+        for (const [before, after] of await lineBreaks(errorCell)) {
+          if (breaksAWord(before, after)) midWord.push(`${width} px: "${before}|${after}"`);
+        }
+      }
+      expect(midWord).toEqual([]);
+      // Where it fits, as at 1440 px, the error type is not split at all.
+      const errorType = "WeatherTimeoutError:";
+      expect((await lineBreaks(errorCell)).filter(([before]) => before.length < errorType.length)).toEqual([]);
+      if (size !== null) await page.setViewportSize(size);
       // Both payloads fetched and compared: the same input, an output only the replay has.
       await expect(panel.getByText("Identical in both runs.")).toBeVisible();
       await expect(panel.getByRole("table", { name: "Output" })).toContainText('"conditions": "light rain"');

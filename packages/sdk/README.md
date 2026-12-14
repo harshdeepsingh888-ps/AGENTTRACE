@@ -167,7 +167,7 @@ active span.
 | input | The request parameters, minus any `AbortSignal`. The second argument (headers, timeouts) is never recorded |
 | output | Chat Completions: the assistant message, `choices[].message` (an array when `n > 1`). Responses: the response's `output` items. Anthropic: `{ role, content }` |
 | tokens | From `usage`: `prompt_tokens` and `completion_tokens`, or `input_tokens` and `output_tokens` for Responses and Anthropic. `inputTokens` is every prompt token, cached ones included: for Anthropic, it adds the cache reads and cache writes to `input_tokens` |
-| attributes | `gen_ai.response.id` and `gen_ai.response.finish_reasons`. For Responses, the finish reason is `incomplete_details.reason` if there is one, else `status`. The cache counts below, when the response reports them |
+| attributes | `gen_ai.response.id` and `gen_ai.response.finish_reasons`. For Responses, the finish reason is `incomplete_details.reason` if there is one, else `status`. The cache counts and serving details below, when the response reports them |
 
 The cached part of `inputTokens` is kept in two attributes, set only when the
 response reports the count (0 included):
@@ -175,10 +175,28 @@ response reports the count (0 included):
 | Attribute | OpenAI | Anthropic |
 | --- | --- | --- |
 | `gen_ai.usage.cache_read.input_tokens` | `usage.prompt_tokens_details.cached_tokens` (Chat Completions, including a stream's final usage chunk) or `usage.input_tokens_details.cached_tokens` (Responses) | `usage.cache_read_input_tokens` |
-| `gen_ai.usage.cache_creation.input_tokens` | Not reported by OpenAI | `usage.cache_creation_input_tokens` |
+| `gen_ai.usage.cache_creation.input_tokens` | `usage.prompt_tokens_details.cache_write_tokens` (Chat Completions, including a stream's final usage chunk) or `usage.input_tokens_details.cache_write_tokens` (Responses) | `usage.cache_creation_input_tokens` |
 
-A call served in a replay hands back these counts where the response had them,
-but its own span records no tokens: nothing was spent.
+So that a cost can use the rate the call was actually billed at, the span
+also keeps what the response says about how it was served, each only when
+reported (0 included):
+
+| Attribute | OpenAI | Anthropic |
+| --- | --- | --- |
+| `anthropic.usage.cache_creation.ephemeral_5m_input_tokens` | Not reported by OpenAI | `usage.cache_creation.ephemeral_5m_input_tokens` |
+| `anthropic.usage.cache_creation.ephemeral_1h_input_tokens` | Not reported by OpenAI | `usage.cache_creation.ephemeral_1h_input_tokens` |
+| `openai.usage.cache_creation.ttl_30m_input_tokens` | `usage.input_tokens_details.cache_write_tokens_details.ttl_30m_tokens` (Responses) | Not reported by Anthropic |
+| `openai.usage.cache_creation.ttl_12h_input_tokens` | `usage.input_tokens_details.cache_write_tokens_details.ttl_12h_tokens` (Responses) | Not reported by Anthropic |
+| `agenttrace.llm.service_tier` | `service_tier` of the response (for a stream, the last chunk that has it), verbatim: `"priority"` and `"fast"` are both OpenAI's Fast tier; `"auto"` is never recorded | `usage.service_tier` |
+| `agenttrace.llm.speed` | Not reported by OpenAI | `usage.speed` |
+
+For an Anthropic stream these are read from `message_start` and updated by
+`message_delta`; a field a later event leaves out or sends as `null` keeps
+its earlier value, as does each key inside `cache_creation`.
+
+A call served in a replay hands back these counts and details where the
+response had them, but its own span records no tokens and none of these
+attributes: nothing was spent.
 
 A Responses API response with `status: "failed"` reaches you as the API
 returned it, and its span is marked `error` with the response's `error.code`
