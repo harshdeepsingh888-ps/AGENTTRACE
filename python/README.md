@@ -246,6 +246,38 @@ answer = await ask("Umbrella in Oslo?")
   pipelines make no call the wrapper sees. Hosted tools (web search, file search) run inside the model call: they show
   in its `llm` span's output, not as `tool` spans.
 
+## Command line
+
+`python -m agenttrace` downloads a recorded trace as a cassette file, and prints a cassette as a tree of spans. It
+is the TypeScript CLI (`@agenttrace/cli`, the `agenttrace` command) in Python, with no dependencies: the same commands,
+flags, output and exit codes.
+
+```bash
+python -m agenttrace pull <traceId> [-o <file>]
+python -m agenttrace inspect <file>
+python -m agenttrace --help
+```
+
+- **`pull`** downloads `GET /v1/traces/<traceId>/cassette` with `AGENTTRACE_API_KEY` from `AGENTTRACE_BASE_URL`
+  (default `http://localhost:4000`), and writes it to
+  `.agenttrace/cassettes/<root span name>-<first 8 characters of the trace id>.cassette.json`, or to the file `-o`
+  names. The file is pretty JSON with LF line endings, byte for byte what the TypeScript CLI writes, ready to commit
+  and to replay with `cassette_test`.
+- **`inspect`** prints the tree:
+
+  ```text
+  $ python -m agenttrace inspect tests/cassettes/weather.cassette.json
+  Trace 4bf92f3577b34da6a3ce929d0e0e4736  weather-agent  ok  4 spans  1500 ms
+  `- agent  weather-agent  ok
+     |- llm  chat (gpt-4o-mini)  ok  120 in / 30 out tokens
+     |- tool  get_weather  error
+     `- llm  chat (gpt-4o-mini)  ok  160 in / 20 out tokens
+  ```
+
+- **Exit codes:** `0` done; `1` the command failed, and the message says why (401: wrong key, 404: no such trace in
+  the key's project, 409: the trace is incomplete or cannot be replayed, an unreachable server, a file that is not a
+  cassette); `2` wrong arguments, or `AGENTTRACE_API_KEY` is not set.
+
 ## Example
 
 [`examples/python-weather-agent`](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/examples/python-weather-agent/README.md) mirrors `examples/basic-agent`.
