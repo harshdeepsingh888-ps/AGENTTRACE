@@ -67,7 +67,7 @@ These steps are yours to do once, on npmjs.com and on your machine. Nothing in t
    - Set `SDK_VERSION` in `packages/sdk/src/version.ts`; a test checks that it matches.
    - Set the examples' `@agenttrace/sdk` dependency.
    - Then run `npm install` at the root, so that `package-lock.json` follows.
-2. **Update the changelog.** Rename the top section of `CHANGELOG.md` from "(not yet published)" to the release date.
+2. **Update the changelog.** In `CHANGELOG.md`, move the TypeScript SDK entries (and anything else this release ships) from `## [Unreleased]` into a new `## [<version>] - <YYYY-MM-DD>` section below it, as [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) does.
 3. **Check everything** on a clean checkout of `master`, with a disposable PostgreSQL database in `TEST_DATABASE_URL`:
 
    ```bash

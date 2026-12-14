@@ -79,7 +79,8 @@ deletion to yourself, and block force pushes. Then only you can start a release.
    - `SDK_VERSION` in `python/src/<module>/_version.py`. It is sent in the User-Agent, and the tests check it;
      update `tests/test_exporter.py` if it asserts the string. `tests/test_packaging.py` fails while the two differ.
    
-   Add the changes to `CHANGELOG.md`.
+   In `CHANGELOG.md`, move the Python SDK entries from `## [Unreleased]` into a new
+   `## [python-v<version>] - <YYYY-MM-DD>` section below it.
 3. **Wait for the pull request's checks:** "Python SDK" (tests on 3.10–3.14 and Windows, plus the end-to-end test)
    and "Release Python SDK" (build, `twine check --strict`, and the wheel smoke test on 3.10 and 3.14). Merge it.
 4. **Tag the merge commit** on master and push the tag. The tag must be exactly `python-v` + the version in
