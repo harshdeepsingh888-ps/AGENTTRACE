@@ -24,9 +24,13 @@
     "test:pack": "node scripts/pack-test.mjs",
     "self-host:smoke": "node scripts/self-host-smoke.mjs",
     "test:e2e": "npm run test:e2e -w @agenttrace/web",
+    "demo:capture": "node scripts/capture-demo.mjs",
     "example": "npm run start -w @agenttrace/example-basic-agent"
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
+  },
+  "devDependencies": {
+    "gifenc": "^1.0.3"
   }
 }

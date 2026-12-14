@@ -12,7 +12,7 @@ A screen recording that shows record, replay and diff, then traces as tests. The
 
 | Time | Screen | Say |
 | --- | --- | --- |
-| 0:00–0:10 | The README hero: the three screenshots | "Agents fail halfway through. Re-running them costs tokens and often doesn't reproduce the bug. AgentTrace replays a run from the step that broke." |
+| 0:00–0:10 | The README hero: the demo GIF and the three screenshots | "Agents fail halfway through. Re-running them costs tokens and often doesn't reproduce the bug. AgentTrace replays a run from the step that broke." |
 | 0:10–0:25 | Terminal: `npm start -w examples/basic-agent` | "This weather agent is traced with a few lines: a wrapped model client, a wrapped tool, and one trace around the run. Its weather tool timed out once, then was retried." |
 | 0:25–0:40 | Viewer: the trace list, open the new trace, click the red `get_weather` span | "Here's the run. The span tree shows the timeout, its error and its input." |
 | 0:40–0:55 | Terminal: `npm run replay -w examples/basic-agent -- <traceId>` | "Now replay from that failed call, with the API fixed. The model call before it is served from the recording: zero tokens, zero network. Everything from the failure on runs live." |
@@ -29,3 +29,48 @@ A screen recording that shows record, replay and diff, then traces as tests. The
 
   Then bring it up again and create a new key.
 - Trace IDs differ on every run: copy the one the example prints.
+
+## Regenerating the visuals
+
+The README's demo GIF and its three screenshots are made by a script, not by
+hand. After a UI change or a rename, regenerate them from the repository root:
+
+```bash
+npm run demo:capture
+```
+
+It needs Docker and Playwright's Chromium (`npx playwright install chromium`,
+once), and takes about a minute and a half. No ffmpeg: the GIF is encoded in
+JavaScript with gifenc. The script:
+- starts a throwaway PostgreSQL container, `agenttrace-demo-capture`, and the
+  server from source on a free port;
+- records three runs of `examples/basic-agent` and one replay of the last
+  one from its failed `get_weather` call;
+- writes `docs/screenshots/trace-list.png`, `trace-detail.png` and `diff.png`
+  (1440×900 at 2×) and `demo.gif` (1200×750, about 13 seconds, looping),
+  under the names the README links to;
+- stops the server and removes the container, even when a step fails.
+
+Two captures give the same pixels. `scripts/capture-demo/freeze.mjs` fixes
+each run's start time, its trace and span IDs, and its span durations (the
+example's own sleeps: 30 ms per model call, 20 ms per tool call). The browser
+runs with a fixed clock, the UTC time zone and the en-US locale, and shows the
+quickstart's http://localhost:4000 whatever port the server got. To check,
+capture twice and compare:
+
+```bash
+npm run demo:capture -- --out ../capture-1
+npm run demo:capture -- --out ../capture-2
+node scripts/capture-demo/compare.mjs ../capture-1 ../capture-2
+```
+
+`--out` also keeps every GIF frame as a PNG, in `frames/`. Other options:
+- `--no-gif`: the screenshots only;
+- `--database-url <url>`: use that database instead of a container. It is
+  refused if it already holds traces, unless you add `--force`. Nothing in it is
+  dropped.
+
+The GIF's story (what is clicked, and how long each screen holds) is
+`recordGif()` in `scripts/capture-demo.mjs`. The web package's older
+`npm run screenshots` writes the same three PNGs at 1× from the end-to-end
+tests, with real times and IDs. Prefer `npm run demo:capture`.
