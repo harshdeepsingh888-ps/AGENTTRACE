@@ -20,6 +20,26 @@ export type SpanStatus = (typeof SPAN_STATUSES)[number];
 export const COST_SOURCES = ["reported", "estimated"] as const;
 export type CostSource = (typeof COST_SOURCES)[number];
 
+/**
+ * Why an LLM span with token counts has no estimate, in the order the
+ * estimator checks: the first that applies is the one given. See
+ * docs/COSTS.md and docs/INGESTION_API.md.
+ */
+export const COST_NOTES = [
+  "no_model",
+  "no_token_count",
+  "cache_count_invalid",
+  "cache_exceeds_input",
+  "unknown_model",
+  "tier_invalid",
+  "tier_unpriced",
+  "long_context_unpriced",
+  "cache_read_unpriced",
+  "cache_write_unpriced",
+  "too_large",
+] as const;
+export type CostNote = (typeof COST_NOTES)[number];
+
 export type SpanError = {
   type?: string;
   message: string;
@@ -65,6 +85,12 @@ export interface IngestSpan {
    * there is no cost.
    */
   costSource: CostSource | null;
+  /**
+   * Set by the server, never by the client: why an LLM span with token
+   * counts got no estimate. Null when it has a cost, when estimation is
+   * off, and for every other span.
+   */
+  costNote: CostNote | null;
   attributes: JsonObject;
 }
 

@@ -36,6 +36,8 @@ function traceServer(outline: TraceOutline, payloads: Record<string, Payloads> =
       expect(url.searchParams.get("replayOf")).toBe(outline.trace.traceId);
       return jsonResponse({ traces: [], nextCursor: null });
     },
+    // An estimate's tooltip asks for the price dates.
+    "/v1/pricing": () => jsonResponse({ estimating: true, tableDate: "2026-12-14", overridesTableDate: null }),
   });
   const outlineOnly = fetchImpl;
   const withSpans = Object.assign(
@@ -305,5 +307,91 @@ describe("the trace detail page", () => {
         "This trace has no span 0123456789abcdef",
       ),
     );
+  });
+});
+
+/** The example trace with its first LLM call (a000000000000002) changed. */
+function withLlmCall(overrides: Partial<SpanOutlineNode>): TraceOutline {
+  const outline = exampleOutline();
+  const change = (span: SpanOutlineNode): SpanOutlineNode => ({
+    ...(span.spanId === LLM_CALL ? { ...span, ...overrides } : span),
+    children: span.children.map(change),
+  });
+  return { ...outline, spans: outline.spans.map(change) };
+}
+
+const LLM_CALL = "a000000000000002";
+
+/** The Cost fact of the selected span, once the panel shows one. */
+async function costFact() {
+  const panel = await screen.findByRole("region", { name: "Selected span" });
+  const label = await within(panel).findByText("Cost", { selector: "dt" });
+  return label.nextElementSibling as HTMLElement;
+}
+
+describe("a span's cost", () => {
+  test("an estimate says the tier or speed it was priced at, and the cache writes by lifetime", async () => {
+    renderApp(`/traces/${TRACE_ID}?span=${LLM_CALL}`, {
+      fetchImpl: traceServer(withLlmCall({ costUsd: 0.012, costSource: "estimated", costNote: null }), {
+        [LLM_CALL]: {
+          attributes: {
+            "agenttrace.llm.speed": "fast",
+            "gen_ai.usage.cache_creation.input_tokens": 1000,
+            "anthropic.usage.cache_creation.ephemeral_5m_input_tokens": 600,
+            "anthropic.usage.cache_creation.ephemeral_1h_input_tokens": 400,
+          },
+        },
+      }),
+      storage: connectedStorage(),
+    });
+
+    const cost = await costFact();
+    await waitFor(() => expect(cost).toHaveTextContent("≈$0.012 · fastwrites: 600 × 5m, 400 × 1h"));
+    expect(within(cost).getByText("writes: 600 × 5m, 400 × 1h")).toBeInTheDocument();
+  });
+
+  test("a reported cost names no tier: the server did not price it", async () => {
+    renderApp(`/traces/${TRACE_ID}?span=${LLM_CALL}`, {
+      fetchImpl: traceServer(withLlmCall({ costUsd: 0.006, costSource: "reported" }), {
+        [LLM_CALL]: { attributes: { "agenttrace.llm.service_tier": "priority" } },
+      }),
+      storage: connectedStorage(),
+    });
+    const panel = await screen.findByRole("region", { name: "Selected span" });
+    // The detail has loaded: its attributes are listed.
+    expect(await within(panel).findByText("agenttrace.llm.service_tier")).toBeInTheDocument();
+    expect(await costFact()).toHaveTextContent(/^\$0\.006$/);
+  });
+
+  test("a span with tokens and no estimate says why instead of a dash", async () => {
+    renderApp(`/traces/${TRACE_ID}?span=${LLM_CALL}`, {
+      fetchImpl: traceServer(withLlmCall({ model: "gpt-9", costUsd: null, costNote: "unknown_model" })),
+      storage: connectedStorage(),
+    });
+
+    const note = within(await costFact()).getByText("no list price for this model");
+    expect(note).toHaveAttribute("title", "No cost estimate. The price table has no entry for this model (and provider).");
+    expect(note).toHaveAttribute("data-cost-note", "unknown_model");
+  });
+
+  test("a tier with no price is named once the span's detail arrives", async () => {
+    renderApp(`/traces/${TRACE_ID}?span=${LLM_CALL}`, {
+      fetchImpl: traceServer(withLlmCall({ costUsd: null, costNote: "tier_unpriced" }), {
+        [LLM_CALL]: { attributes: { "agenttrace.llm.service_tier": "priority" } },
+      }),
+      storage: connectedStorage(),
+    });
+
+    expect(await within(await costFact()).findByText("no list price for the priority tier")).toBeInTheDocument();
+  });
+
+  test("no cost and no reason, as from a server before cost notes: no Cost row", async () => {
+    renderApp(`/traces/${TRACE_ID}?span=${LLM_CALL}`, {
+      fetchImpl: traceServer(withLlmCall({ costUsd: null })),
+      storage: connectedStorage(),
+    });
+    const panel = await screen.findByRole("region", { name: "Selected span" });
+    expect(await within(panel).findByText("Tokens", { selector: "dt" })).toBeInTheDocument();
+    expect(within(panel).queryByText("Cost", { selector: "dt" })).toBeNull();
   });
 });
