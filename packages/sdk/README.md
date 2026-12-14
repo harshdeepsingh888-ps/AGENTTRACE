@@ -218,7 +218,9 @@ and parses it itself, so that promise is never parsed. `thread: false`
 takes the same path. To trace a streaming tool loop, run the runner without
 `stream: true`, or call `beta.messages.stream()` in your own loop.
 
-Cost is not computed. `costUsd` stays empty.
+The SDK does not compute a cost: `costUsd` stays empty unless you set it.
+The server estimates one from the model's list price, using the tokens and
+the attributes above: see [docs/COSTS.md](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/docs/COSTS.md).
 
 The client is patched in place and returned. Wrapping the same client twice
 has no further effect. The calls return exactly what they return

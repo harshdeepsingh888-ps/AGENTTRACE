@@ -95,10 +95,10 @@ AgentTrace is not:
 - **A framework.** LangGraph's checkpoints serve agents built on LangGraph.
 - **An eval platform.**
 
-It records and replays calls from any TypeScript agent.
+It records and replays calls from any TypeScript or Python agent.
 
 The current limits:
-- The SDK is TypeScript only.
+- There are SDKs for TypeScript and Python only.
 - Traces that arrive over OpenTelemetry show in the viewer but cannot be replayed, because they carry no start order.
 
 ## Try it
