@@ -4,12 +4,13 @@ import { Link, useSearchParams } from "react-router";
 import { isApiError } from "../api/client";
 import { useDiff } from "../api/queries";
 import type { DiffNumbers, DiffState, TraceDiff, TraceSummary } from "../api/types";
-import { Cost, CostDelta } from "../components/Cost";
+import { Cost, CostDelta, UnpricedCalls } from "../components/Cost";
 import { DiffStateBadge } from "../components/DiffBadges";
 import { DiffRowPanel } from "../components/DiffRowPanel";
 import { DiffTree, type DiffScrollTarget } from "../components/DiffTree";
 import { ErrorState } from "../components/ErrorState";
 import { StatusBadge } from "../components/StatusBadge";
+import { unpricedCaution } from "../lib/costNotes";
 import { ancestorKeys, indexDiffRows, visibleDiffRows } from "../lib/diff-tree";
 import { formatDelta, formatDuration, formatTimestamp, formatTokens } from "../lib/format";
 
@@ -134,9 +135,11 @@ function Totals({ diff }: { diff: TraceDiff }) {
           </th>
           <td className="px-3 text-right">
             <Cost usd={totals.base.costUsd} source={totals.base.costSource} />
+            <UnpricedCalls trace={diff.base} compact />
           </td>
           <td className="px-3 text-right">
             <Cost usd={totals.head.costUsd} source={totals.head.costSource} />
+            <UnpricedCalls trace={diff.head} compact />
           </td>
           <td className="px-3 text-right">
             <CostDelta delta={totals.delta.costUsd} source={totals.delta.costSource} />
@@ -169,6 +172,7 @@ function Saved({ diff }: { diff: TraceDiff }) {
   if (saved.durationMs !== null) {
     parts.push({ key: "duration", node: formatDuration(saved.durationMs) });
   }
+  const caution = unpricedCaution(diff.base, diff.head);
   return (
     <p className="text-sm text-sky-900 dark:text-sky-200" data-testid="diff-saved">
       Served {served.toLocaleString("en-US")} {served === 1 ? "step" : "steps"} from the recording
@@ -180,6 +184,9 @@ function Saved({ diff }: { diff: TraceDiff }) {
         </Fragment>
       ))}
       .
+      {caution !== null && (
+        <span className="text-gray-600 dark:text-gray-400" data-testid="diff-unpriced">{` ${caution}`}</span>
+      )}
     </p>
   );
 }

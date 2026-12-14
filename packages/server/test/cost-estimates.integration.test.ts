@@ -764,6 +764,13 @@ describe(
         unpricedCostNote: "tier_unpriced",
       });
 
+      // A diff's two summaries carry the same counts.
+      const diff = await api.get<{ base: CoverageJson; head: CoverageJson }>(`/v1/diff?base=${traceId}&head=${tie}`);
+      assert.deepEqual([coverage(diff.base), coverage(diff.head)], [
+        expected,
+        { llmSpanCount: 2, unpricedLlmSpanCount: 2, unpricedCostNote: "tier_unpriced" },
+      ]);
+
       // A replay mode that is there but not a string is still a replay step, as the
       // estimator reads it: not counted, and the outline sends its JSON text.
       const odd = newTraceId();
