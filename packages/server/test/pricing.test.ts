@@ -83,7 +83,8 @@ test("the built-in table: official sources, a check date on every entry, and the
 test("the built-in table has the models the examples use, at their list prices", () => {
   assert.deepEqual(
     [entry("openai", "gpt-4o-mini")].map(({ input, output, cacheRead, cacheWrite }) => ({ input, output, cacheRead, cacheWrite })),
-    [{ input: 0.15, output: 0.6, cacheRead: 0.075, cacheWrite: undefined }],
+    // A cache write pays the input price: gpt-4o-mini has no cache-write charge.
+    [{ input: 0.15, output: 0.6, cacheRead: 0.075, cacheWrite: 0.15 }],
   );
   assert.equal(entry("openai", "gpt-4o").input, 2.5);
   assert.equal(entry("anthropic", "claude-opus-5-5").output, 20);
@@ -178,10 +179,11 @@ test("cost: inputTokens includes the cache parts, which pay their own prices", (
 });
 
 test("cost: cache tokens the entry has no price for give no estimate; zero of them is fine", () => {
-  // gpt-4o lists no cache-write price; gpt-5.5-pro no cached-input price.
-  assert.equal(computeCost(entry("openai", "gpt-4o"), usage(1000, 10, 0, 100)), null);
+  // gpt-5.5-cyber-preview lists no cache-write price; gpt-5.5-pro no cached-input price.
+  assert.equal(computeCost(entry("openai", "gpt-5.5-cyber-preview"), usage(1000, 10, 0, 100)), null);
   assert.equal(computeCost(entry("openai", "gpt-5.5-pro"), usage(1000, 10, 100)), null);
-  assert.equal(computeCost(entry("openai", "gpt-4o"), usage(1000, 10, 0, 0)), 0.0026);
+  // 1000 × $12.50 + 10 × $75.
+  assert.equal(computeCost(entry("openai", "gpt-5.5-cyber-preview"), usage(1000, 10, 0, 0)), 0.01325);
 });
 
 test("cost: cache parts larger than the whole prompt break the contract, so no estimate", () => {
@@ -600,6 +602,57 @@ test("tiers: long context on a tier pays the tier's long-context prices; a '-' o
   for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
     assert.equal(computeCost(custom, usage(10, 0), name), null, name);
   }
+});
+
+test("OpenAI models before GPT-5.6: a cache write pays the input price of the tier the call ran on", () => {
+  const call = (attributes: JsonObject, inputTokens = 1000, model = "gpt-5.4") =>
+    estimateSpanCost(
+      index,
+      llmSpan(
+        { model, provider: "openai", inputTokens, outputTokens: 100 },
+        { [CACHE_READ_ATTRIBUTE]: 200, [CACHE_CREATION_ATTRIBUTE]: 300, ...attributes },
+      ),
+    );
+  // 500 × $2.50 + 200 × $0.25 + 300 × $2.50 + 100 × $15.
+  assert.equal(call({}), 0.00355);
+  // Fast: 500 × $5 + 200 × $0.50 + 300 × $5 + 100 × $30.
+  assert.equal(call({ [SERVICE_TIER_ATTRIBUTE]: "priority" }), 0.0071);
+  // Flex: 500 × $1.25 + 200 × $0.13 + 300 × $1.25 + 100 × $7.50.
+  assert.equal(call({ [SERVICE_TIER_ATTRIBUTE]: "flex" }), 0.001776);
+  // Over 272K: 299,500 × $5 + 200 × $0.50 + 300 × $5 + 100 × $22.50.
+  assert.equal(call({}, 300_000), 1.50135);
+  // A 30m/12h split changes nothing: there is no shorter-lived price.
+  assert.equal(
+    call({ [OPENAI_SPLIT.short]: 100, [OPENAI_SPLIT.long]: 200 }),
+    0.00355,
+  );
+  // gpt-4o: 500 × $2.50 + 200 × $1.25 + 300 × $2.50 + 100 × $10; on Fast, at $4.25, $2.125 and $17.
+  assert.equal(call({}, 1000, "gpt-4o"), 0.00325);
+  assert.equal(call({ [SERVICE_TIER_ATTRIBUTE]: "priority" }, 1000, "gpt-4o"), 0.005525);
+  // The guide does not say whether these specialized models count as earlier ones.
+  for (const model of ["gpt-5.5-cyber-preview", "gpt-rosalind-research", "gpt-rosalind-discovery"]) {
+    assert.equal(call({}, 1000, model), null, model);
+  }
+
+  const atInput = (prices: { input?: number; cacheWrite?: number; cacheWriteShort?: number }, where: string) => {
+    if (prices.input === undefined) return; // a "-" long-context cell
+    assert.equal(prices.cacheWrite, prices.input, where);
+    assert.equal(prices.cacheWriteShort, undefined, where);
+  };
+  const openai = BUILT_IN_PRICES.models.filter((item) => item.provider === "openai");
+  for (const item of openai.filter((candidate) => candidate.cacheWriteShort === undefined && candidate.cacheWrite !== undefined)) {
+    atInput(item, item.model);
+    if (item.longContext !== undefined) atInput(item.longContext, `${item.model} long context`);
+    for (const [name, tier] of Object.entries(item.tiers ?? {})) {
+      atInput(tier, `${item.model} ${name}`);
+      if (tier.longContext !== undefined) atInput(tier.longContext, `${item.model} ${name} long context`);
+    }
+    assert.match(item.note ?? "", /no additional cache-write charge/, item.model);
+  }
+  assert.deepEqual(
+    openai.filter((item) => item.cacheWrite === undefined).map((item) => item.model).sort(),
+    ["gpt-5.5-cyber-preview", "gpt-rosalind-discovery", "gpt-rosalind-research"],
+  );
 });
 
 test("the built-in tiers: from the pages, Fast and Priority alike, no tier a page has no per-token price for", () => {

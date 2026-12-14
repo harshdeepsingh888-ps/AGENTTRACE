@@ -1070,17 +1070,20 @@
       "input": 5,
       "output": 30,
       "cacheRead": 0.5,
+      "cacheWrite": 5,
       "longContext": {
         "fromInputTokens": 272001,
         "input": 10,
         "output": 45,
-        "cacheRead": 1
+        "cacheRead": 1,
+        "cacheWrite": 10
       },
       "tiers": {
         "priority": {
           "input": 12.5,
           "output": 75,
           "cacheRead": 1.25,
+          "cacheWrite": 12.5,
           "longContext": {
             "fromInputTokens": 272001
           }
@@ -1089,6 +1092,7 @@
           "input": 12.5,
           "output": 75,
           "cacheRead": 1.25,
+          "cacheWrite": 12.5,
           "longContext": {
             "fromInputTokens": 272001
           }
@@ -1097,38 +1101,45 @@
           "input": 2.5,
           "output": 15,
           "cacheRead": 0.25,
+          "cacheWrite": 2.5,
           "longContext": {
             "fromInputTokens": 272001,
             "input": 5,
             "output": 22.5,
-            "cacheRead": 0.5
+            "cacheRead": 0.5,
+            "cacheWrite": 5
           }
         }
       },
       "source": "https://developers.openai.com/api/docs/pricing",
-      "verifiedOn": "2026-12-14"
+      "verifiedOn": "2026-12-14",
+      "note": "The pricing page lists no cache-write price for this model. The prompt-caching guide says GPT-5.5, GPT-5.5 Pro and earlier models have no additional cache-write charge, and that cache-write pricing is not an additive fee, so a cache write is priced at the input price of the tier the call ran on."
     },
     {
       "provider": "openai",
       "model": "gpt-5.5-pro",
       "input": 30,
       "output": 180,
+      "cacheWrite": 30,
       "longContext": {
         "fromInputTokens": 272001,
         "input": 60,
-        "output": 270
+        "output": 270,
+        "cacheWrite": 60
       },
       "tiers": {
         "flex": {
           "input": 15,
           "output": 90,
+          "cacheWrite": 15,
           "longContext": {
             "fromInputTokens": 272001
           }
         }
       },
       "source": "https://developers.openai.com/api/docs/pricing",
-      "verifiedOn": "2026-12-14"
+      "verifiedOn": "2026-12-14",
+      "note": "The pricing page lists no cache-write price for this model. The prompt-caching guide says GPT-5.5, GPT-5.5 Pro and earlier models have no additional cache-write charge, and that cache-write pricing is not an additive fee, so a cache write is priced at the input price of the tier the call ran on."
     },
     {
       "provider": "openai",
@@ -1136,17 +1147,20 @@
       "input": 2.5,
       "output": 15,
       "cacheRead": 0.25,
+      "cacheWrite": 2.5,
       "longContext": {
         "fromInputTokens": 272001,
         "input": 5,
         "output": 22.5,
-        "cacheRead": 0.5
+        "cacheRead": 0.5,
+        "cacheWrite": 5
       },
       "tiers": {
         "priority": {
           "input": 5,
           "output": 30,
           "cacheRead": 0.5,
+          "cacheWrite": 5,
           "longContext": {
             "fromInputTokens": 272001
           }
@@ -1155,6 +1169,7 @@
           "input": 5,
           "output": 30,
           "cacheRead": 0.5,
+          "cacheWrite": 5,
           "longContext": {
             "fromInputTokens": 272001
           }
@@ -1163,40 +1178,48 @@
           "input": 1.25,
           "output": 7.5,
           "cacheRead": 0.13,
+          "cacheWrite": 1.25,
           "longContext": {
             "fromInputTokens": 272001,
             "input": 2.5,
             "output": 11.25,
-            "cacheRead": 0.25
+            "cacheRead": 0.25,
+            "cacheWrite": 2.5
           }
         }
       },
       "source": "https://developers.openai.com/api/docs/pricing",
-      "verifiedOn": "2026-12-14"
+      "verifiedOn": "2026-12-14",
+      "note": "The pricing page lists no cache-write price for this model. The prompt-caching guide says GPT-5.5, GPT-5.5 Pro and earlier models have no additional cache-write charge, and that cache-write pricing is not an additive fee, so a cache write is priced at the input price of the tier the call ran on."
     },
     {
       "provider": "openai",
       "model": "gpt-5.4-pro",
       "input": 30,
       "output": 180,
+      "cacheWrite": 30,
       "longContext": {
         "fromInputTokens": 272001,
         "input": 60,
-        "output": 270
+        "output": 270,
+        "cacheWrite": 60
       },
       "tiers": {
         "flex": {
           "input": 15,
           "output": 90,
+          "cacheWrite": 15,
           "longContext": {
             "fromInputTokens": 272001,
             "input": 30,
-            "output": 135
+            "output": 135,
+            "cacheWrite": 30
           }
         }
       },
       "source": "https://developers.openai.com/api/docs/pricing",
-      "verifiedOn": "2026-12-14"
+      "verifiedOn": "2026-12-14",
+      "note": "The pricing page lists no cache-write price for this model. The prompt-caching guide says GPT-5.5, GPT-5.5 Pro and earlier models have no additional cache-write charge, and that cache-write pricing is not an additive fee, so a cache write is priced at the input price of the tier the call ran on."
     },
     {
       "provider": "openai",
@@ -1204,25 +1227,30 @@
       "input": 0.75,
       "output": 4.5,
       "cacheRead": 0.075,
+      "cacheWrite": 0.75,
       "tiers": {
         "priority": {
           "input": 1.5,
           "output": 9,
-          "cacheRead": 0.15
+          "cacheRead": 0.15,
+          "cacheWrite": 1.5
         },
         "fast": {
           "input": 1.5,
           "output": 9,
-          "cacheRead": 0.15
+          "cacheRead": 0.15,
+          "cacheWrite": 1.5
         },
         "flex": {
           "input": 0.375,
           "output": 2.25,
-          "cacheRead": 0.0375
+          "cacheRead": 0.0375,
+          "cacheWrite": 0.375
         }
       },
       "source": "https://developers.openai.com/api/docs/pricing",
-      "verifiedOn": "2026-12-14"
+      "verifiedOn": "2026-12-14",
+      "note": "The pricing page lists no cache-write price for this model. The prompt-caching guide says GPT-5.5, GPT-5.5 Pro and earlier models have no additional cache-write charge, and that cache-write pricing is not an additive fee, so a cache write is priced at the input price of the tier the call ran on."
     },
     {
       "provider": "openai",
@@ -1230,15 +1258,18 @@
       "input": 0.2,
       "output": 1.25,
       "cacheRead": 0.02,
+      "cacheWrite": 0.2,
       "tiers": {
         "flex": {
           "input": 0.1,
           "output": 0.625,
-          "cacheRead": 0.01
+          "cacheRead": 0.01,
+          "cacheWrite": 0.1
         }
       },
       "source": "https://developers.openai.com/api/docs/pricing",
-      "verifiedOn": "2026-12-14"
+      "verifiedOn": "2026-12-14",
+      "note": "The pricing page lists no cache-write price for this model. The prompt-caching guide says GPT-5.5, GPT-5.5 Pro and earlier models have no additional cache-write charge, and that cache-write pricing is not an additive fee, so a cache write is priced at the input price of the tier the call ran on."
     },
     {
       "provider": "openai",
@@ -1246,33 +1277,40 @@
       "input": 1.75,
       "output": 14,
       "cacheRead": 0.175,
+      "cacheWrite": 1.75,
       "tiers": {
         "priority": {
           "input": 3.5,
           "output": 28,
-          "cacheRead": 0.35
+          "cacheRead": 0.35,
+          "cacheWrite": 3.5
         },
         "fast": {
           "input": 3.5,
           "output": 28,
-          "cacheRead": 0.35
+          "cacheRead": 0.35,
+          "cacheWrite": 3.5
         },
         "flex": {
           "input": 0.875,
           "output": 7,
-          "cacheRead": 0.0875
+          "cacheRead": 0.0875,
+          "cacheWrite": 0.875
         }
       },
       "source": "https://developers.openai.com/api/docs/pricing",
-      "verifiedOn": "2026-12-14"
+      "verifiedOn": "2026-12-14",
+      "note": "The pricing page lists no cache-write price for this model. The prompt-caching guide says GPT-5.5, GPT-5.5 Pro and earlier models have no additional cache-write charge, and that cache-write pricing is not an additive fee, so a cache write is priced at the input price of the tier the call ran on."
     },
     {
       "provider": "openai",
       "model": "gpt-5.2-pro",
       "input": 21,
       "output": 168,
+      "cacheWrite": 21,
       "source": "https://developers.openai.com/api/docs/pricing",
-      "verifiedOn": "2026-12-14"
+      "verifiedOn": "2026-12-14",
+      "note": "The pricing page lists no cache-write price for this model. The prompt-caching guide says GPT-5.5, GPT-5.5 Pro and earlier models have no additional cache-write charge, and that cache-write pricing is not an additive fee, so a cache write is priced at the input price of the tier the call ran on."
     },
     {
       "provider": "openai",
@@ -1280,25 +1318,30 @@
       "input": 1.25,
       "output": 10,
       "cacheRead": 0.125,
+      "cacheWrite": 1.25,
       "tiers": {
         "priority": {
           "input": 2.5,
           "output": 20,
-          "cacheRead": 0.25
+          "cacheRead": 0.25,
+          "cacheWrite": 2.5
         },
         "fast": {
           "input": 2.5,
           "output": 20,
-          "cacheRead": 0.25
+          "cacheRead": 0.25,
+          "cacheWrite": 2.5
         },
         "flex": {
           "input": 0.625,
           "output": 5,
-          "cacheRead": 0.0625
+          "cacheRead": 0.0625,
+          "cacheWrite": 0.625
         }
       },
       "source": "https://developers.openai.com/api/docs/pricing",
-      "verifiedOn": "2026-12-14"
+      "verifiedOn": "2026-12-14",
+      "note": "The pricing page lists no cache-write price for this model. The prompt-caching guide says GPT-5.5, GPT-5.5 Pro and earlier models have no additional cache-write charge, and that cache-write pricing is not an additive fee, so a cache write is priced at the input price of the tier the call ran on."
     },
     {
       "provider": "openai",
@@ -1306,20 +1349,24 @@
       "input": 2,
       "output": 8,
       "cacheRead": 0.5,
+      "cacheWrite": 2,
       "tiers": {
         "priority": {
           "input": 3.5,
           "output": 14,
-          "cacheRead": 0.875
+          "cacheRead": 0.875,
+          "cacheWrite": 3.5
         },
         "fast": {
           "input": 3.5,
           "output": 14,
-          "cacheRead": 0.875
+          "cacheRead": 0.875,
+          "cacheWrite": 3.5
         }
       },
       "source": "https://developers.openai.com/api/docs/pricing",
-      "verifiedOn": "2026-12-14"
+      "verifiedOn": "2026-12-14",
+      "note": "The pricing page lists no cache-write price for this model. The prompt-caching guide says GPT-5.5, GPT-5.5 Pro and earlier models have no additional cache-write charge, and that cache-write pricing is not an additive fee, so a cache write is priced at the input price of the tier the call ran on."
     },
     {
       "provider": "openai",
@@ -1327,20 +1374,24 @@
       "input": 0.4,
       "output": 1.6,
       "cacheRead": 0.1,
+      "cacheWrite": 0.4,
       "tiers": {
         "priority": {
           "input": 0.7,
           "output": 2.8,
-          "cacheRead": 0.175
+          "cacheRead": 0.175,
+          "cacheWrite": 0.7
         },
         "fast": {
           "input": 0.7,
           "output": 2.8,
-          "cacheRead": 0.175
+          "cacheRead": 0.175,
+          "cacheWrite": 0.7
         }
       },
       "source": "https://developers.openai.com/api/docs/pricing",
-      "verifiedOn": "2026-12-14"
+      "verifiedOn": "2026-12-14",
+      "note": "The pricing page lists no cache-write price for this model. The prompt-caching guide says GPT-5.5, GPT-5.5 Pro and earlier models have no additional cache-write charge, and that cache-write pricing is not an additive fee, so a cache write is priced at the input price of the tier the call ran on."
     },
     {
       "provider": "openai",
@@ -1348,20 +1399,24 @@
       "input": 2.5,
       "output": 10,
       "cacheRead": 1.25,
+      "cacheWrite": 2.5,
       "tiers": {
         "priority": {
           "input": 4.25,
           "output": 17,
-          "cacheRead": 2.125
+          "cacheRead": 2.125,
+          "cacheWrite": 4.25
         },
         "fast": {
           "input": 4.25,
           "output": 17,
-          "cacheRead": 2.125
+          "cacheRead": 2.125,
+          "cacheWrite": 4.25
         }
       },
       "source": "https://developers.openai.com/api/docs/pricing",
-      "verifiedOn": "2026-12-14"
+      "verifiedOn": "2026-12-14",
+      "note": "The pricing page lists no cache-write price for this model. The prompt-caching guide says GPT-5.5, GPT-5.5 Pro and earlier models have no additional cache-write charge, and that cache-write pricing is not an additive fee, so a cache write is priced at the input price of the tier the call ran on."
     },
     {
       "provider": "openai",
@@ -1369,20 +1424,24 @@
       "input": 0.15,
       "output": 0.6,
       "cacheRead": 0.075,
+      "cacheWrite": 0.15,
       "tiers": {
         "priority": {
           "input": 0.25,
           "output": 1,
-          "cacheRead": 0.125
+          "cacheRead": 0.125,
+          "cacheWrite": 0.25
         },
         "fast": {
           "input": 0.25,
           "output": 1,
-          "cacheRead": 0.125
+          "cacheRead": 0.125,
+          "cacheWrite": 0.25
         }
       },
       "source": "https://developers.openai.com/api/docs/pricing",
-      "verifiedOn": "2026-12-14"
+      "verifiedOn": "2026-12-14",
+      "note": "The pricing page lists no cache-write price for this model. The prompt-caching guide says GPT-5.5, GPT-5.5 Pro and earlier models have no additional cache-write charge, and that cache-write pricing is not an additive fee, so a cache write is priced at the input price of the tier the call ran on."
     },
     {
       "provider": "openai",
@@ -1463,8 +1522,10 @@
       "input": 5,
       "output": 30,
       "cacheRead": 0.5,
+      "cacheWrite": 5,
       "source": "https://developers.openai.com/api/docs/pricing",
-      "verifiedOn": "2026-12-14"
+      "verifiedOn": "2026-12-14",
+      "note": "The pricing page lists no cache-write price for this model. The prompt-caching guide says GPT-5.5, GPT-5.5 Pro and earlier models have no additional cache-write charge, and that cache-write pricing is not an additive fee, so a cache write is priced at the input price of the tier the call ran on."
     },
     {
       "provider": "openai",
@@ -1472,20 +1533,24 @@
       "input": 1.75,
       "output": 14,
       "cacheRead": 0.175,
+      "cacheWrite": 1.75,
       "tiers": {
         "priority": {
           "input": 3.5,
           "output": 28,
-          "cacheRead": 0.35
+          "cacheRead": 0.35,
+          "cacheWrite": 3.5
         },
         "fast": {
           "input": 3.5,
           "output": 28,
-          "cacheRead": 0.35
+          "cacheRead": 0.35,
+          "cacheWrite": 3.5
         }
       },
       "source": "https://developers.openai.com/api/docs/pricing",
-      "verifiedOn": "2026-12-14"
+      "verifiedOn": "2026-12-14",
+      "note": "The pricing page lists no cache-write price for this model. The prompt-caching guide says GPT-5.5, GPT-5.5 Pro and earlier models have no additional cache-write charge, and that cache-write pricing is not an additive fee, so a cache write is priced at the input price of the tier the call ran on."
     },
     {
       "provider": "openai",
@@ -1493,8 +1558,10 @@
       "input": 1.25,
       "output": 10,
       "cacheRead": 0.125,
+      "cacheWrite": 1.25,
       "source": "https://developers.openai.com/api/docs/pricing",
-      "verifiedOn": "2026-12-14"
+      "verifiedOn": "2026-12-14",
+      "note": "The pricing page lists no cache-write price for this model. The prompt-caching guide says GPT-5.5, GPT-5.5 Pro and earlier models have no additional cache-write charge, and that cache-write pricing is not an additive fee, so a cache write is priced at the input price of the tier the call ran on."
     }
   ]
 }

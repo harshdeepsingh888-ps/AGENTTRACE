@@ -102,6 +102,14 @@ write, so the estimate may be above the real cost, never below. The
 AgentTrace SDKs record the split whenever the provider reports it
 ([INGESTION_API.md](INGESTION_API.md#reserved-attributes)).
 
+OpenAI models before GPT-5.6 have no cache-write charge (the
+[prompt-caching guide](https://developers.openai.com/api/docs/guides/prompt-caching):
+GPT-5.5, GPT-5.5 Pro and earlier models), so their entries list the input
+price as the write price, on every tier and in long context. The
+specialized `gpt-5.5-cyber-preview` and `gpt-rosalind-*` models, whose page
+rows list no write price and which the guide does not name, have none:
+their cache writes get no estimate.
+
 **Long-context tiers.** Some models charge more for a long prompt, and the
 whole request pays the higher prices. The threshold counts every prompt
 token, cache reads and writes included:

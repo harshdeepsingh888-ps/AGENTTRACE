@@ -377,6 +377,25 @@ describe(
         attributes: { "agenttrace.llm.service_tier": "turbo" },
         cost: null,
       },
+      // A model before GPT-5.6 has no cache-write charge: a write pays the input price.
+      // 500 × $2.50 + 200 × $0.25 + 300 × $2.50 + 100 × $15.
+      {
+        name: "writes before GPT-5.6",
+        fields: { model: "gpt-5.4", provider: "openai", inputTokens: 1000, outputTokens: 100 },
+        attributes: { "gen_ai.usage.cache_read.input_tokens": 200, "gen_ai.usage.cache_creation.input_tokens": 300 },
+        cost: 0.00355,
+      },
+      // On Fast: 500 × $5 + 200 × $0.50 + 300 × $5 + 100 × $30.
+      {
+        name: "writes before GPT-5.6, on priority",
+        fields: { model: "gpt-5.4", provider: "openai", inputTokens: 1000, outputTokens: 100 },
+        attributes: {
+          "gen_ai.usage.cache_read.input_tokens": 200,
+          "gen_ai.usage.cache_creation.input_tokens": 300,
+          "agenttrace.llm.service_tier": "priority",
+        },
+        cost: 0.0071,
+      },
     ];
 
     test("/v1/spans: cache writes by lifetime, service tiers and speed; other names are not read", async () => {
