@@ -22,7 +22,12 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, TypeVar
 
-from ._attributes import OUTPUT_SOURCE_ATTRIBUTE, TRUNCATED_FIELDS_ATTRIBUTE
+from ._attributes import (
+    DROPPED_ATTRIBUTES_ATTRIBUTE,
+    MAX_SPAN_ATTRIBUTES,
+    OUTPUT_SOURCE_ATTRIBUTE,
+    TRUNCATED_FIELDS_ATTRIBUTE,
+)
 from ._exporter import Exporter, ExporterConfig, Stats, Transport
 from ._ids import INVALID_SPAN_ID, INVALID_TRACE_ID, RandomBytes, new_span_id, new_trace_id
 from ._report import Logger, Report, create_report
@@ -394,7 +399,13 @@ class RecordingSpan:
                 attributes = payload.value
                 if payload.truncated:
                     truncated.append("attributes")
+        # The server rejects a span with more than 256 keys, and with it the whole batch.
+        dropped = len(attributes) - MAX_SPAN_ATTRIBUTES
+        if dropped > 0:
+            attributes = dict(itertools.islice(attributes.items(), MAX_SPAN_ATTRIBUTES))
         attributes.update(self.sdk_attributes)
+        if dropped > 0:
+            attributes[DROPPED_ATTRIBUTES_ATTRIBUTE] = dropped
         if config.capture_content and self.output_set_by_user:
             attributes[OUTPUT_SOURCE_ATTRIBUTE] = "set_output"
         if truncated:
@@ -818,7 +829,7 @@ def get_default_tracer() -> Tracer | None:
 def _flush_at_exit() -> None:
     for instance in list(_instances):
         try:
-            instance.shutdown(timeout=EXIT_FLUSH_TIMEOUT)
+            instance._shutdown_at_exit()
         except Exception:
             pass
 
@@ -942,6 +953,13 @@ class AgentTrace:
         self._tracer.recording = False
         exporter = self._tracer.exporter
         return True if exporter is None else exporter.shutdown(timeout)
+
+    def _shutdown_at_exit(self) -> bool:
+        """shutdown() for the interpreter-exit hook: a server that cannot be reached
+        gets the queued spans dropped rather than retried."""
+        self._tracer.recording = False
+        exporter = self._tracer.exporter
+        return True if exporter is None else exporter.shutdown(EXIT_FLUSH_TIMEOUT, exiting=True)
 
     def replay(
         self,

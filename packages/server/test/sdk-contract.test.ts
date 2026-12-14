@@ -145,6 +145,14 @@ test("spans the Python SDK sends pass the server's validation", async () => {
   );
   const result = validateSpanBatch(body);
   assert.ok(result.ok, JSON.stringify(result.ok ? [] : result.issues.slice(0, 5)));
-  assert.equal(result.spans.length, 5);
+  assert.equal(result.spans.length, 7);
   assert.ok(Buffer.byteLength(JSON.stringify(body)) <= DEFAULT_INGEST_MAX_BODY_BYTES);
+  // Given 300 attributes: the SDK keeps 224 and counts the rest.
+  const many = result.spans.find((span) => span.name === "many attributes")?.attributes ?? {};
+  assert.equal(many["user.223"], 223);
+  assert.equal(many["user.224"], undefined);
+  assert.equal(many["agenttrace.dropped_attributes"], 77);
+  // Given a 100,000-deep input: the SDK cut it at 64 levels.
+  const deep = result.spans.find((span) => span.name === "deep");
+  assert.ok(JSON.stringify(deep?.input).includes("[Too deep]"));
 });
