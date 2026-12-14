@@ -4,8 +4,9 @@ name: Release
 # pushed, with npm trusted publishing: GitHub's OIDC token proves which
 # workflow is publishing, so no npm token is stored anywhere, and npm adds
 # a provenance attestation. The trusted publisher configured on npmjs.com
-# names this file, so keep it called release.yml. One-time setup:
-# docs/RELEASING.md.
+# names this file and the npm environment, so keep both names. The
+# publish job waits for a required reviewer to approve it in that
+# environment, after the checks pass. One-time setup: docs/RELEASING.md.
 
 on:
   push:
@@ -20,21 +21,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: publish to npm
+  verify:
+    name: check the tag and the packages
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
-      # Trusted publishing needs npm 11.5.1 or later.
       - run: npm install --global npm@11
-      - run: npm --version
       - name: The tag matches both packages' versions
         run: |
           node -e '
@@ -52,5 +47,29 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run test:pack
+
+  publish:
+    name: publish to npm
+    needs: verify
+    runs-on: ubuntu-latest
+    # The environment's required reviewer approves the run before this job
+    # starts, and so before it can get an OIDC token for npm.
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@agenttrace/sdk
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install --global npm@11
+      - run: npm --version
+      - run: npm ci
+      - run: npm run build
       - run: npm publish --provenance -w @agenttrace/sdk
       - run: npm publish --provenance -w @agenttrace/cli
