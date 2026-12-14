@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { compareSpans } from "../../src/modules/tracing/trace-tree";
-import type { TracingRepository } from "../../src/modules/tracing/tracing.repo";
+import { mostCommonCostNote, type TracingRepository } from "../../src/modules/tracing/tracing.repo";
 import type {
   DiffSource,
   DiffSpan,
@@ -42,6 +42,30 @@ function idAttribute(span: IngestSpan | undefined, key: string, pattern: RegExp)
   return typeof value === "string" && pattern.test(value) ? value : null;
 }
 
+/** A call that was made: no replay mode, or "live", as the SQL reads it. */
+function liveCall(span: IngestSpan): boolean {
+  return !Object.hasOwn(span.attributes, "agenttrace.replay.mode") || span.attributes["agenttrace.replay.mode"] === "live";
+}
+
+/** The LLM span counts the SQL works out when it reads a trace. */
+function llmCounts(spans: IngestSpan[]): Pick<TraceSummary, "llmSpanCount" | "unpricedLlmSpanCount" | "unpricedCostNote"> {
+  const llm = spans.filter((span) => span.kind === "llm");
+  const unpriced = llm.filter(
+    (span) => span.costUsd === null && (span.inputTokens !== null || span.outputTokens !== null) && liveCall(span),
+  );
+  const notes: Record<string, number> = {};
+  for (const span of llm) {
+    if (span.costNote !== null) {
+      notes[span.costNote] = (notes[span.costNote] ?? 0) + 1;
+    }
+  }
+  return {
+    llmSpanCount: llm.length,
+    unpricedLlmSpanCount: unpriced.length,
+    unpricedCostNote: mostCommonCostNote(notes),
+  };
+}
+
 function summarize(traceId: TraceId, spans: IngestSpan[]): TraceSummary {
   const root = spans.filter((span) => span.parentSpanId === null).sort(compareSpans)[0];
   const startTime = spans.map((span) => span.startTime).sort()[0] ?? "";
@@ -66,6 +90,7 @@ function summarize(traceId: TraceId, spans: IngestSpan[]): TraceSummary {
       : spans.some((span) => span.costUsd !== null)
         ? "reported"
         : null,
+    ...llmCounts(spans),
     updatedAt: UPDATED_AT,
     replayOf: replayOfRoot(root),
   };

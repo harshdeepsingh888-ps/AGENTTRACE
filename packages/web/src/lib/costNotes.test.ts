@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { cacheWriteSplit, COST_NOTES, costNoteText, costNoteTitle, pricingTerms } from "./costNotes";
+import { cacheWriteSplit, COST_NOTES, costNoteText, costNoteTitle, pricingTerms, unpricedCalls } from "./costNotes";
 
 const TIER = "agenttrace.llm.service_tier";
 const SPEED = "agenttrace.llm.speed";
@@ -89,5 +89,37 @@ describe("cacheWriteSplit", () => {
       cacheWriteSplit({ [WRITES]: 10, [ANTHROPIC_5M]: 5, [ANTHROPIC_1H]: 5, [OPENAI_30M]: 10, [OPENAI_12H]: 0 }),
     ).toBeNull();
     expect(cacheWriteSplit(undefined)).toBeNull();
+  });
+});
+
+describe("unpricedCalls", () => {
+  test("how many LLM calls the total leaves out, and the most common reason", () => {
+    const counts = { llmSpanCount: 27, unpricedLlmSpanCount: 3, unpricedCostNote: "unknown_model" };
+    expect(unpricedCalls(counts)).toEqual({
+      text: "3 of 27 LLM calls unpriced",
+      title:
+        "3 of 27 LLM calls have token counts but no cost, so the total leaves them out. Most often: no list price for this model.",
+    });
+    expect(unpricedCalls(counts, true)?.text).toBe("3 unpriced");
+  });
+
+  test("one call, a reason a newer server added, and calls stored without a note", () => {
+    expect(unpricedCalls({ llmSpanCount: 1, unpricedLlmSpanCount: 1, unpricedCostNote: "tier_unpriced" })).toEqual({
+      text: "1 of 1 LLM call unpriced",
+      title:
+        "1 of 1 LLM call has token counts but no cost, so the total leaves it out. Why: no list price for this tier or speed.",
+    });
+    expect(unpricedCalls({ llmSpanCount: 2, unpricedLlmSpanCount: 2, unpricedCostNote: "a_newer_reason" })?.title).toBe(
+      "2 of 2 LLM calls have token counts but no cost, so the total leaves them out. Most often: no estimate.",
+    );
+    expect(unpricedCalls({ llmSpanCount: 1200, unpricedLlmSpanCount: 1100, unpricedCostNote: null })).toEqual({
+      text: "1,100 of 1,200 LLM calls unpriced",
+      title: "1,100 of 1,200 LLM calls have token counts but no cost, so the total leaves them out.",
+    });
+  });
+
+  test("nothing when every call is priced, or the server does not count them", () => {
+    expect(unpricedCalls({ llmSpanCount: 27, unpricedLlmSpanCount: 0, unpricedCostNote: null })).toBeNull();
+    expect(unpricedCalls({})).toBeNull();
   });
 });

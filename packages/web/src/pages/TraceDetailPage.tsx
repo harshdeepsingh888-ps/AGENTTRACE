@@ -5,7 +5,7 @@ import { isApiError } from "../api/client";
 import { useReplays, useTraceOutline } from "../api/queries";
 import type { ReplayOf, SpanOutlineNode, TraceOutline } from "../api/types";
 import { CopyButton } from "../components/CopyButton";
-import { Cost } from "../components/Cost";
+import { Cost, UnpricedCalls } from "../components/Cost";
 import { ReplayBadge } from "../components/DiffBadges";
 import { ErrorState } from "../components/ErrorState";
 import { SpanPanel } from "../components/SpanPanel";
@@ -298,6 +298,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
           <Stat label="Tokens in / out">{formatTokenPair(trace.inputTokens, trace.outputTokens)}</Stat>
           <Stat label="Cost">
             <Cost usd={trace.costUsd} source={trace.costSource} />
+            <UnpricedCalls trace={trace} />
           </Stat>
           <Stat label="Trace ID">
             <span className="flex items-center gap-2">

@@ -171,6 +171,17 @@ export interface TraceSummary {
   costUsd: number | null;
   /** "estimated" when any span's cost was, else "reported"; null without a cost. */
   costSource: CostSource | null;
+  /** Spans of kind "llm". */
+  llmSpanCount: number;
+  /**
+   * LLM spans that costUsd leaves out: calls that were made (not a replay's
+   * served or blocked step) and report token counts, but have no cost. The
+   * ones stored with estimation on have a costNote; this also counts those
+   * stored before cost notes or with estimation off.
+   */
+  unpricedLlmSpanCount: number;
+  /** The most common costNote among those; null when none has one. */
+  unpricedCostNote: CostNote | null;
   /** When a new span last arrived. Retries of stored spans do not change it. */
   updatedAt: string;
   /**

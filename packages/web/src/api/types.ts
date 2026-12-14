@@ -61,6 +61,12 @@ export interface TraceSummary {
   outputTokens: number | null;
   costUsd: number | null;
   costSource?: CostSource | null;
+  /** Spans of kind "llm". Absent from a server before these counts. */
+  llmSpanCount?: number;
+  /** LLM calls with token counts and no cost, which costUsd leaves out. */
+  unpricedLlmSpanCount?: number;
+  /** The most common costNote among those; null when none has one. */
+  unpricedCostNote?: string | null;
   updatedAt: string;
   /** Set when the trace is a replay recorded by the SDK's at.replay. */
   replayOf: ReplayOf | null;

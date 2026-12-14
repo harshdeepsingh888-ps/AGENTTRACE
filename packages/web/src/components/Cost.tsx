@@ -1,6 +1,13 @@
 import type { CostSource, JsonObject, PricingInfo, SpanBase } from "../api/types";
 import { usePricing } from "../api/queries";
-import { cacheWriteSplit, costNoteText, costNoteTitle, pricingTerms } from "../lib/costNotes";
+import {
+  cacheWriteSplit,
+  costNoteText,
+  costNoteTitle,
+  pricingTerms,
+  unpricedCalls,
+  type LlmCallCounts,
+} from "../lib/costNotes";
 import { formatCost, formatDelta } from "../lib/format";
 
 /**
@@ -81,6 +88,23 @@ export function SpanCost({
         </span>
       ))}
       {split !== null && <span className="block text-xs text-gray-500">{split}</span>}
+    </span>
+  );
+}
+
+/**
+ * " · 3 of 27 LLM calls unpriced" after a trace's cost, " · 3 unpriced"
+ * when `compact`, muted, with the most common reason on hover; nothing
+ * when the total leaves no LLM call out.
+ */
+export function UnpricedCalls({ trace, compact = false }: { trace: LlmCallCounts; compact?: boolean }) {
+  const unpriced = unpricedCalls(trace, compact);
+  if (unpriced === null) {
+    return null;
+  }
+  return (
+    <span className="cursor-help text-gray-500 dark:text-gray-400" title={unpriced.title} data-unpriced-llm-calls="">
+      {` · ${unpriced.text}`}
     </span>
   );
 }

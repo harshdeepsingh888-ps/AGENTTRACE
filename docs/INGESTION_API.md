@@ -465,7 +465,9 @@ given status or name.
 ### Trace summary
 
 Summaries are recomputed from all of the trace's stored spans whenever a
-new span arrives, so they do not depend on arrival order.
+new span arrives, so they do not depend on arrival order. The three LLM
+span counts are worked out from the spans when the trace is read, so
+traces stored before them have them too.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -482,6 +484,9 @@ new span arrives, so they do not depend on arrival order.
 | `outputTokens` | number or null | Sum over the spans. `null` if no span recorded it |
 | `costUsd` | number or null | Sum over the spans. `null` if no span recorded it |
 | `costSource` | string or null | `"estimated"` if any span's cost is an estimate, else `"reported"` if any span has a cost, else `null` |
+| `llmSpanCount` | integer | Spans of kind `"llm"` |
+| `unpricedLlmSpanCount` | integer | LLM spans that `costUsd` leaves out: calls that were made (no `agenttrace.replay.mode`, or `"live"`) and report a token count, but have no cost. Those stored with estimation on have a [`costNote`](#cost-notes); this also counts those stored before cost notes or with estimation off |
+| `unpricedCostNote` | string or null | The [`costNote`](#cost-notes) most of those spans have, a tie going to the code that sorts first. `null` when none has one |
 | `replayOf` | object or null | For a replay recorded by `at.replay`: `{ "traceId", "spanId" }`, the trace it replays and the span it replays from, from its root span's [reserved attributes](#reserved-attributes). `null` otherwise, and until the root arrives |
 | `updatedAt` | string | When a new span last arrived. Retries do not change it |
 
@@ -817,6 +822,9 @@ curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
     "outputTokens": 38,
     "costUsd": 0.001806,
     "costSource": "reported",
+    "llmSpanCount": 1,
+    "unpricedLlmSpanCount": 0,
+    "unpricedCostNote": null,
     "updatedAt": "2026-12-12T10:28:06.753Z"
   },
   "spans": [

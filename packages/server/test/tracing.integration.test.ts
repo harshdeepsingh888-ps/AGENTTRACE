@@ -611,6 +611,9 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       outputTokens: 80,
       costUsd: 0.0123001,
       costSource: "reported",
+      llmSpanCount: 1,
+      unpricedLlmSpanCount: 0,
+      unpricedCostNote: null,
       updatedAt: detail.trace.updatedAt,
       replayOf: null,
     });

@@ -395,3 +395,48 @@ describe("a span's cost", () => {
     expect(within(panel).queryByText("Cost", { selector: "dt" })).toBeNull();
   });
 });
+
+describe("the trace's cost", () => {
+  function withCounts(counts: Partial<TraceOutline["trace"]>): TraceOutline {
+    const outline = exampleOutline();
+    return { ...outline, trace: { ...outline.trace, ...counts } };
+  }
+
+  async function costStat() {
+    const summary = await screen.findByLabelText("Trace summary");
+    return within(summary).getByText("Cost", { selector: "dt" }).nextElementSibling as HTMLElement;
+  }
+
+  test("says how many LLM calls the total leaves out, and the most common reason", async () => {
+    renderApp(`/traces/${TRACE_ID}`, {
+      fetchImpl: traceServer(
+        withCounts({
+          costUsd: 0.55,
+          costSource: "estimated",
+          llmSpanCount: 27,
+          unpricedLlmSpanCount: 3,
+          unpricedCostNote: "unknown_model",
+        }),
+      ),
+      storage: connectedStorage(),
+    });
+
+    const cost = await costStat();
+    expect(cost).toHaveTextContent("≈$0.55 · 3 of 27 LLM calls unpriced");
+    expect(within(cost).getByText("· 3 of 27 LLM calls unpriced")).toHaveAttribute(
+      "title",
+      "3 of 27 LLM calls have token counts but no cost, so the total leaves them out. Most often: no list price for this model.",
+    );
+  });
+
+  test("nothing when every LLM call is priced, or the server does not count them", async () => {
+    for (const counts of [{ llmSpanCount: 2, unpricedLlmSpanCount: 0, unpricedCostNote: null }, {}]) {
+      const view = renderApp(`/traces/${TRACE_ID}`, {
+        fetchImpl: traceServer(withCounts({ costUsd: 0.000085, costSource: "reported", ...counts })),
+        storage: connectedStorage(),
+      });
+      expect(await costStat()).toHaveTextContent(/^\$0\.000085$/);
+      view.unmount();
+    }
+  });
+});

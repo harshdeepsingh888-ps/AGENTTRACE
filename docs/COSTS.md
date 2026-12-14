@@ -220,6 +220,14 @@ dash: "no list price for the priority tier". Like the estimate, the
 note is made once, when the span is stored. The codes are listed in
 [INGESTION_API.md](INGESTION_API.md#cost-notes).
 
+A trace's total leaves out the LLM calls that have no cost, so its
+summary counts them: `llmSpanCount`, `unpricedLlmSpanCount` and the most
+common reason, `unpricedCostNote`. The viewer shows the count next to
+the trace's cost, `≈$0.55 · 3 of 27 LLM calls unpriced` in its header
+and `· 3 unpriced` in the trace list, with the reason on hover, and
+nothing when every call that ran is priced. A replay's served and
+blocked steps made no call, so they are not counted.
+
 ## Your own prices
 
 Set `AGENTTRACE_PRICES_FILE` to a JSON file with the same schema as the
