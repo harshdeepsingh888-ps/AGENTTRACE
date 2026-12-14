@@ -246,7 +246,8 @@ Attribute keys starting with `agenttrace.` belong to AgentTrace. The SDK
 sets them, over an application attribute of the same name. Other clients
 should not send them unless they mean what is listed here. The table also
 lists the OpenTelemetry-style `gen_ai.usage.cache_*` attributes and the
-`anthropic.usage.cache_creation.*` attributes the SDKs set on LLM spans:
+`anthropic.usage.cache_creation.*` and `openai.usage.cache_creation.*`
+attributes the SDKs set on LLM spans:
 send them with the meaning given here.
 
 | Key | On | Value |
@@ -259,12 +260,14 @@ send them with the meaning given here.
 | `agenttrace.replay.mode` | Every span of a replay | `"cached"` (served from the recording), `"live"` or `"blocked"` (a tool call the replay refused to run) |
 | `agenttrace.replay.source_span_id` | Spans of a replay | The recorded span it was matched to |
 | `agenttrace.replay.divergence` | Spans of a replay | Why it differs from the recording: `"input_mismatch"`, `"unexpected_call"`, `"name_mismatch"` |
-| `agenttrace.llm.service_tier` | LLM spans | The service tier the provider says served the call, verbatim: OpenAI `"default"`, `"flex"`, `"priority"`, ...; Anthropic `"standard"`, `"priority"`, `"batch"`. Never the tier requested, and never `"auto"`, which is a request value |
+| `agenttrace.llm.service_tier` | LLM spans | The service tier the provider says served the call, verbatim: OpenAI `"default"`, `"flex"`, `"priority"`, `"fast"`, `"ultrafast"`, `"scale"`; Anthropic `"standard"`, `"priority"`, `"batch"`. OpenAI's `"priority"` and `"fast"` are the same tier, Fast: priority processing was renamed Fast mode on 2026-07-30, and a Fast call to GPT-5.6 or an earlier model still reports `"priority"`. Never the tier requested, and never `"auto"`, which is a request value |
 | `agenttrace.llm.speed` | LLM spans | The speed mode Anthropic says served the call, verbatim: `"standard"` or `"fast"` |
 | `gen_ai.usage.cache_read.input_tokens` | LLM spans | Prompt tokens read from the provider's prompt cache, a non-negative integer. A part of `inputTokens`, not added to it |
 | `gen_ai.usage.cache_creation.input_tokens` | LLM spans | Prompt tokens written to the provider's prompt cache, a non-negative integer. A part of `inputTokens`, not added to it |
 | `anthropic.usage.cache_creation.ephemeral_5m_input_tokens` | LLM spans | The part of `gen_ai.usage.cache_creation.input_tokens` written to a 5-minute cache entry, a non-negative integer |
 | `anthropic.usage.cache_creation.ephemeral_1h_input_tokens` | LLM spans | The part of `gen_ai.usage.cache_creation.input_tokens` written to a 1-hour cache entry, a non-negative integer |
+| `openai.usage.cache_creation.ttl_30m_input_tokens` | LLM spans | The part of `gen_ai.usage.cache_creation.input_tokens` written with a 30-minute retention (OpenAI's default), a non-negative integer |
+| `openai.usage.cache_creation.ttl_12h_input_tokens` | LLM spans | The part of `gen_ai.usage.cache_creation.input_tokens` written with a 12-hour retention, a non-negative integer |
 
 The server reads two of the `agenttrace.` ones: a trace whose root span has both
 `agenttrace.replay.source_trace_id` and `agenttrace.replay.from_span_id`,
@@ -284,12 +287,13 @@ when it reported 0). The SDKs set them from these fields:
 | Attribute | OpenAI | Anthropic | Vercel AI SDK |
 | --- | --- | --- | --- |
 | `gen_ai.usage.cache_read.input_tokens` | `usage.prompt_tokens_details.cached_tokens` (Chat Completions), `usage.input_tokens_details.cached_tokens` (Responses) | `usage.cache_read_input_tokens` | `usage.inputTokens.cacheRead` |
-| `gen_ai.usage.cache_creation.input_tokens` | Not reported | `usage.cache_creation_input_tokens` | `usage.inputTokens.cacheWrite` |
+| `gen_ai.usage.cache_creation.input_tokens` | `usage.prompt_tokens_details.cache_write_tokens` (Chat Completions) or `usage.input_tokens_details.cache_write_tokens` (Responses) | `usage.cache_creation_input_tokens` | `usage.inputTokens.cacheWrite` |
 
 For Anthropic, whose `input_tokens` leaves the cached tokens out, the SDKs
-send `inputTokens` as `input_tokens` plus both cache counts. Other clients
-should send the same: the total in `inputTokens` and the cached parts in
-these attributes.
+send `inputTokens` as `input_tokens` plus both cache counts. OpenAI's input
+count already includes both: it bills each input token at one rate, uncached,
+cached or cache write. Other clients should send the same: the total in
+`inputTokens` and the cache read and write parts in these attributes.
 
 **Details that change the price.** The SDKs also record what the provider
 says about how it served the call, so a cost can use the right rate rather
@@ -300,15 +304,20 @@ than the standard one. Each is present only when the response reports it
 | --- | --- | --- | --- |
 | `anthropic.usage.cache_creation.ephemeral_5m_input_tokens` | Not reported | `usage.cache_creation.ephemeral_5m_input_tokens` | Not recorded |
 | `anthropic.usage.cache_creation.ephemeral_1h_input_tokens` | Not reported | `usage.cache_creation.ephemeral_1h_input_tokens` | Not recorded |
+| `openai.usage.cache_creation.ttl_30m_input_tokens` | `usage.input_tokens_details.cache_write_tokens_details.ttl_30m_tokens` (Responses) | Not reported | Not recorded |
+| `openai.usage.cache_creation.ttl_12h_input_tokens` | `usage.input_tokens_details.cache_write_tokens_details.ttl_12h_tokens` (Responses) | Not reported | Not recorded |
 | `agenttrace.llm.service_tier` | `service_tier` of the Chat Completions response (a stream's last chunk that has it) or of the Responses object | `usage.service_tier` | Not recorded |
 | `agenttrace.llm.speed` | Not reported | `usage.speed` | Not recorded |
 
 For an Anthropic stream these come from `message_start` and are updated
 by `message_delta`; a field a later event leaves out, or sends as `null`,
-keeps its earlier value. The Vercel AI SDK provider packages AgentTrace was
-checked against do not hand these to the application in a documented
-field, so the AI SDK integration records none of them
-([AI_SDK.md](AI_SDK.md)).
+keeps its earlier value, and the same holds for each key inside
+`cache_creation`.
+
+The Vercel AI SDK provider package AgentTrace was checked against does not
+hand these details to the application in a documented field, so the AI SDK
+integration records none of them ([AI_SDK.md](AI_SDK.md)). It does record
+the cache write total, from `inputTokens.cacheWrite`.
 
 A call served in a replay records no tokens, no cache counts and none of
 these details: it spent nothing. The application still gets them back in

@@ -116,7 +116,7 @@ anthropic_client = wrap_anthropic(Anthropic(), agent_trace=at)  # messages.creat
 | Attribute | OpenAI | Anthropic |
 | --- | --- | --- |
 | `gen_ai.usage.cache_read.input_tokens` | `usage.prompt_tokens_details.cached_tokens` (Chat Completions, including a stream's final usage chunk) or `usage.input_tokens_details.cached_tokens` (Responses) | `usage.cache_read_input_tokens` |
-| `gen_ai.usage.cache_creation.input_tokens` | Not reported by OpenAI | `usage.cache_creation_input_tokens` |
+| `gen_ai.usage.cache_creation.input_tokens` | `usage.prompt_tokens_details.cache_write_tokens` (Chat Completions, including a stream's final usage chunk) or `usage.input_tokens_details.cache_write_tokens` (Responses) | `usage.cache_creation_input_tokens` |
 
 For Anthropic, `inputTokens` is `input_tokens` plus both cache counts; OpenAI's input count already includes its cached
 tokens. So that a cost can use the rate the call was actually billed at, the span also keeps what the response says
@@ -126,12 +126,15 @@ about how it was served, each only when reported (0 included):
 | --- | --- | --- |
 | `anthropic.usage.cache_creation.ephemeral_5m_input_tokens` | Not reported by OpenAI | `usage.cache_creation.ephemeral_5m_input_tokens` |
 | `anthropic.usage.cache_creation.ephemeral_1h_input_tokens` | Not reported by OpenAI | `usage.cache_creation.ephemeral_1h_input_tokens` |
-| `agenttrace.llm.service_tier` | `service_tier` of the response (for a stream, the last chunk that has it); `"auto"` is never recorded | `usage.service_tier` |
+| `openai.usage.cache_creation.ttl_30m_input_tokens` | `usage.input_tokens_details.cache_write_tokens_details.ttl_30m_tokens` (Responses) | Not reported by Anthropic |
+| `openai.usage.cache_creation.ttl_12h_input_tokens` | `usage.input_tokens_details.cache_write_tokens_details.ttl_12h_tokens` (Responses) | Not reported by Anthropic |
+| `agenttrace.llm.service_tier` | `service_tier` of the response (for a stream, the last chunk that has it), verbatim: `"priority"` and `"fast"` are both OpenAI's Fast tier; `"auto"` is never recorded | `usage.service_tier` |
 | `agenttrace.llm.speed` | Not reported by OpenAI | `usage.speed` |
 
 For an Anthropic stream these are read from `message_start` and updated by `message_delta`; a field a later event
-leaves out or sends as `None` keeps its earlier value. A call served in a replay hands back these counts and details
-where the response had them, but its own span records no tokens and none of these attributes: nothing was spent.
+leaves out or sends as `None` keeps its earlier value, as does each key inside `cache_creation`. A call served in a
+replay hands back these counts and details where the response had them, but its own span records no tokens and none of
+these attributes: nothing was spent.
 
 ## Replay
 

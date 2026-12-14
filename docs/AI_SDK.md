@@ -63,7 +63,7 @@ the most recently created one.
   | `agenttrace.ai_sdk.response` | `{ id, modelId, timestamp }`, with `timestamp` as an ISO string |
   | `agenttrace.ai_sdk.provider_metadata` | the provider metadata |
 
-  The OpenAI and Anthropic wrappers also record the Anthropic cache write split by TTL, the service tier and Anthropic's speed mode (`anthropic.usage.cache_creation.*`, `agenttrace.llm.service_tier`, `agenttrace.llm.speed`). This integration records none of them: the provider packages it was checked against (`@ai-sdk/openai-compatible` 3.0.105 with `@ai-sdk/provider` 4.0.40) do not report them in the usage or provider metadata. Whatever a provider puts in `usage.raw` is kept, untouched, in `agenttrace.ai_sdk.usage`.
+  The OpenAI and Anthropic wrappers also record the cache write split by TTL, the service tier and Anthropic's speed mode (`anthropic.usage.cache_creation.*`, `openai.usage.cache_creation.*`, `agenttrace.llm.service_tier`, `agenttrace.llm.speed`). This integration records none of them: the provider package it was checked against (`@ai-sdk/openai-compatible` 3.0.105 with `@ai-sdk/provider` 4.0.40) does not report them in the usage or provider metadata. It does map OpenAI's `cache_write_tokens` to `inputTokens.cacheWrite`, so the cache write total is recorded. `@ai-sdk/openai` and `@ai-sdk/anthropic` were not checked: they are not installed here. Whatever a provider puts in `usage.raw` is kept, untouched, in `agenttrace.ai_sdk.usage`.
 
 **A stream passes through unchanged.** It is read only as fast as the caller reads it. Its span ends with the stream:
 - if the stream fails, or the caller cancels it, the span is marked `agenttrace.stream.incomplete`;
