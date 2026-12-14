@@ -32,6 +32,8 @@ export type ReplayPlan =
        * never shown as the total.
        */
       costUsd: number | null;
+      /** Some of that cost is the server's estimate, not a reported one. */
+      costEstimated: boolean;
     }
   | { available: false; reason: string };
 
@@ -62,7 +64,14 @@ export function replayPlan(
   }
 
   const ancestors = new Set(path.slice(0, -1));
-  const plan = { available: true as const, steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 as number | null };
+  const plan = {
+    available: true as const,
+    steps: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    costUsd: 0 as number | null,
+    costEstimated: false,
+  };
   const stack: SpanOutlineNode[] = [root];
   while (stack.length > 0) {
     const span = stack.pop() as SpanOutlineNode;
@@ -99,7 +108,7 @@ function pathTo(root: SpanOutlineNode, spanId: string): SpanOutlineNode[] | null
 }
 
 function addUsage(
-  plan: { inputTokens: number; outputTokens: number; costUsd: number | null },
+  plan: { inputTokens: number; outputTokens: number; costUsd: number | null; costEstimated: boolean },
   top: SpanOutlineNode,
 ): void {
   const stack = [top];
@@ -109,6 +118,7 @@ function addUsage(
     plan.outputTokens += span.outputTokens ?? 0;
     // One span without a cost makes the total unknown.
     plan.costUsd = plan.costUsd === null || span.costUsd === null ? null : plan.costUsd + span.costUsd;
+    plan.costEstimated ||= span.costSource === "estimated";
     stack.push(...span.children);
   }
 }

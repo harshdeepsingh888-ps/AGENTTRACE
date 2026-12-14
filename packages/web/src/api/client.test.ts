@@ -138,6 +138,19 @@ describe("the API client", () => {
     expect(await api.getSpan(traceId, "00f067aa0ba902b7")).toEqual(span);
     expect(fetchImpl.calls[0]?.url.search).toBe("?payloads=false");
   });
+
+  test("the pricing info is checked: booleans, and dates as YYYY-MM-DD", async () => {
+    const pricing = { estimating: true, tableDate: "2026-12-14", overridesTableDate: "2027-01-05" };
+    expect(await client({ "/v1/pricing": () => jsonResponse(pricing) }).api.getPricing()).toEqual(pricing);
+    for (const bad of [
+      { ...pricing, estimating: "yes" },
+      { ...pricing, tableDate: "14 Dec 2026" },
+      { ...pricing, overridesTableDate: undefined },
+    ]) {
+      const { api } = client({ "/v1/pricing": () => jsonResponse(bad) });
+      expect((await failure(api.getPricing())).kind).toBe("invalid_response");
+    }
+  });
 });
 
 describe("normalizeBaseUrl", () => {

@@ -1,5 +1,6 @@
 import type { SpanOutlineNode } from "../api/types";
 import { formatCost, formatTokens } from "../lib/format";
+import { approximate } from "./Cost";
 import { replaySnippet, type ReplayPlan } from "../lib/replay";
 import { CopyButton } from "./CopyButton";
 import { Dialog } from "./Dialog";
@@ -14,11 +15,13 @@ interface ReplayDialogProps {
 /**
  * "3 steps (412 tokens, $0.000085)", or "3 steps (412 tokens)" when a
  * served step recorded no cost: an unknown cost is left out, never "$0".
+ * "≈$0.000085" when the server estimated some of it.
  */
 export function servedSummary(plan: Extract<ReplayPlan, { available: true }>): string {
   const steps = `${plan.steps.toLocaleString("en-US")} ${plan.steps === 1 ? "step" : "steps"}`;
   const tokens = `${formatTokens(plan.inputTokens + plan.outputTokens)} tokens`;
-  return `${steps} (${plan.costUsd === null ? tokens : `${tokens}, ${formatCost(plan.costUsd)}`})`;
+  const cost = plan.costUsd === null ? null : approximate(formatCost(plan.costUsd), plan.costEstimated);
+  return `${steps} (${cost === null ? tokens : `${tokens}, ${cost}`})`;
 }
 
 /**

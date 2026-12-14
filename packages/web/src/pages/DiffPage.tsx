@@ -1,16 +1,17 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { isApiError } from "../api/client";
 import { useDiff } from "../api/queries";
 import type { DiffNumbers, DiffState, TraceDiff, TraceSummary } from "../api/types";
+import { Cost, CostDelta } from "../components/Cost";
 import { DiffStateBadge } from "../components/DiffBadges";
 import { DiffRowPanel } from "../components/DiffRowPanel";
 import { DiffTree, type DiffScrollTarget } from "../components/DiffTree";
 import { ErrorState } from "../components/ErrorState";
 import { StatusBadge } from "../components/StatusBadge";
 import { ancestorKeys, indexDiffRows, visibleDiffRows } from "../lib/diff-tree";
-import { formatCost, formatDelta, formatDuration, formatTimestamp, formatTokens } from "../lib/format";
+import { formatDelta, formatDuration, formatTimestamp, formatTokens } from "../lib/format";
 
 const TRACE_ID = /^[0-9a-f]{32}$/;
 const STATE_ORDER: DiffState[] = ["changed", "added", "removed", "cached", "skipped", "same"];
@@ -85,12 +86,18 @@ function TraceCard({ label, trace }: { label: string; trace: TraceSummary }) {
   );
 }
 
-const TOTALS: Array<{ label: string; key: keyof DiffNumbers; format: (value: number) => string }> = [
+type Amount = "durationMs" | "inputTokens" | "outputTokens";
+
+const TOTALS: Array<{ label: string; key: Amount; format: (value: number) => string }> = [
   { label: "Duration", key: "durationMs", format: formatDuration },
   { label: "Tokens in", key: "inputTokens", format: formatTokens },
   { label: "Tokens out", key: "outputTokens", format: formatTokens },
-  { label: "Cost", key: "costUsd", format: formatCost },
 ];
+
+function amount(numbers: DiffNumbers, key: Amount, format: (value: number) => string): string {
+  const value = numbers[key];
+  return value === null ? "—" : format(value);
+}
 
 function Totals({ diff }: { diff: TraceDiff }) {
   const { totals } = diff.summary;
@@ -116,11 +123,25 @@ function Totals({ diff }: { diff: TraceDiff }) {
             <th scope="row" className="pr-3 text-left font-normal text-gray-500 dark:text-gray-400">
               {label}
             </th>
-            <td className="px-3 text-right">{totals.base[key] === null ? "—" : format(totals.base[key])}</td>
-            <td className="px-3 text-right">{totals.head[key] === null ? "—" : format(totals.head[key])}</td>
+            <td className="px-3 text-right">{amount(totals.base, key, format)}</td>
+            <td className="px-3 text-right">{amount(totals.head, key, format)}</td>
             <td className="px-3 text-right">{formatDelta(totals.delta[key], format)}</td>
           </tr>
         ))}
+        <tr>
+          <th scope="row" className="pr-3 text-left font-normal text-gray-500 dark:text-gray-400">
+            Cost
+          </th>
+          <td className="px-3 text-right">
+            <Cost usd={totals.base.costUsd} source={totals.base.costSource} />
+          </td>
+          <td className="px-3 text-right">
+            <Cost usd={totals.head.costUsd} source={totals.head.costSource} />
+          </td>
+          <td className="px-3 text-right">
+            <CostDelta delta={totals.delta.costUsd} source={totals.delta.costSource} />
+          </td>
+        </tr>
       </tbody>
     </table>
   );
@@ -138,16 +159,27 @@ function Saved({ diff }: { diff: TraceDiff }) {
     saved.inputTokens === null && saved.outputTokens === null
       ? null
       : (saved.inputTokens ?? 0) + (saved.outputTokens ?? 0);
-  const parts = [
-    tokens === null ? null : `${formatTokens(tokens)} tokens`,
-    saved.costUsd === null ? null : formatCost(saved.costUsd),
-    saved.durationMs === null ? null : formatDuration(saved.durationMs),
-  ].filter((part) => part !== null);
-  const amounts =
-    parts.length === 0 ? "" : `, saving ${parts.slice(0, -1).join(", ")}${parts.length > 1 ? " and " : ""}${parts.at(-1)}`;
+  const parts: Array<{ key: string; node: ReactNode }> = [];
+  if (tokens !== null) {
+    parts.push({ key: "tokens", node: `${formatTokens(tokens)} tokens` });
+  }
+  if (saved.costUsd !== null) {
+    parts.push({ key: "cost", node: <Cost usd={saved.costUsd} source={saved.costSource} /> });
+  }
+  if (saved.durationMs !== null) {
+    parts.push({ key: "duration", node: formatDuration(saved.durationMs) });
+  }
   return (
     <p className="text-sm text-sky-900 dark:text-sky-200" data-testid="diff-saved">
-      Served {served.toLocaleString("en-US")} {served === 1 ? "step" : "steps"} from the recording{amounts}.
+      Served {served.toLocaleString("en-US")} {served === 1 ? "step" : "steps"} from the recording
+      {parts.length > 0 && ", saving "}
+      {parts.map((part, index) => (
+        <Fragment key={part.key}>
+          {index === 0 ? "" : index === parts.length - 1 ? " and " : ", "}
+          {part.node}
+        </Fragment>
+      ))}
+      .
     </p>
   );
 }

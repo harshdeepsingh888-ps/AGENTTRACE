@@ -3,13 +3,13 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { TRACE_PAGE_SIZE, useTraceList, useTraceListHead, type TraceListFilter } from "../api/queries";
 import type { SpanStatus, TraceSummary } from "../api/types";
+import { Cost } from "../components/Cost";
 import { ReplayBadge } from "../components/DiffBadges";
 import { describeError, ErrorState } from "../components/ErrorState";
 import { GettingStarted } from "../components/GettingStarted";
 import { StatusBadge } from "../components/StatusBadge";
 import { useConnection } from "../connection/ConnectionProvider";
 import {
-  formatCost,
   formatDuration,
   formatRelativeTime,
   formatTimestamp,
@@ -314,7 +314,9 @@ function TraceTable({ traces, dimmed }: { traces: TraceSummary[]; dimmed: boolea
                 <td className={`${cell} text-right tabular-nums`}>
                   {formatTokenPair(trace.inputTokens, trace.outputTokens)}
                 </td>
-                <td className={`${cell} text-right tabular-nums`}>{formatCost(trace.costUsd)}</td>
+                <td className={`${cell} text-right tabular-nums`}>
+                  <Cost usd={trace.costUsd} source={trace.costSource} />
+                </td>
               </tr>
             );
           })}

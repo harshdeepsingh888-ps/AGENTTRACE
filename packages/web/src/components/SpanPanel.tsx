@@ -2,10 +2,11 @@ import { useId, useState, type ReactNode } from "react";
 
 import { useSpanDetail } from "../api/queries";
 import type { JsonValue, SpanDetail, SpanOutlineNode } from "../api/types";
-import { formatBytes, formatCost, formatDuration, formatTimestamp, formatTokens } from "../lib/format";
+import { formatBytes, formatDuration, formatTimestamp, formatTokens } from "../lib/format";
 import type { ReplayPlan } from "../lib/replay";
 import { FORMAT_LABELS, parseTranscript } from "../lib/transcript";
 import { CopyButton } from "./CopyButton";
+import { Cost } from "./Cost";
 import { describeError } from "./ErrorState";
 import { JsonTree } from "./JsonTree";
 import { KindIcon } from "./KindIcon";
@@ -277,7 +278,11 @@ export function SpanPanel({ traceId, span, replay }: SpanPanelProps) {
             {formatTokens(span.inputTokens)} in / {formatTokens(span.outputTokens)} out
           </Fact>
         )}
-        {span.costUsd !== null && <Fact label="Cost">{formatCost(span.costUsd)}</Fact>}
+        {span.costUsd !== null && (
+          <Fact label="Cost">
+            <Cost usd={span.costUsd} source={span.costSource} />
+          </Fact>
+        )}
         <Fact label="Span ID">
           <span className="flex items-center gap-2">
             <code className="text-xs">{span.spanId}</code>
