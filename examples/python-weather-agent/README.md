@@ -95,12 +95,21 @@ export AGENTTRACE_API_KEY=at_...     # or put it in the root .env
 .venv/bin/python main.py
 ```
 
-It prints the answer and the trace ID:
+It prints the answer, the trace ID, the command that replays it and the trace's page in the web UI:
 
 ```text
 Answer: It's 14°C with light rain in Oslo, so yes, take an umbrella.
 Trace ID: 3f2a... (5 spans sent, 0 dropped)
+
+Replay it from the failed get_weather call, with the weather API fixed:
+  .venv/bin/python replay.py 3f2a...
+
+Or open it in the web UI:
+  http://localhost:4000/traces/3f2a...
 ```
+
+The replay command names the Python that ran `main.py` (`.venv\Scripts\python.exe` on Windows), so you can
+copy it as it is.
 
 ## 4. Replay it from the failed call
 
