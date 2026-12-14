@@ -13,6 +13,13 @@ export type SpanKind = (typeof SPAN_KINDS)[number];
 export const SPAN_STATUSES = ["ok", "error"] as const;
 export type SpanStatus = (typeof SPAN_STATUSES)[number];
 
+/**
+ * Where a cost came from: "reported" by the client, or "estimated" by the
+ * server at ingest from the price table (docs/COSTS.md).
+ */
+export const COST_SOURCES = ["reported", "estimated"] as const;
+export type CostSource = (typeof COST_SOURCES)[number];
+
 export type SpanError = {
   type?: string;
   message: string;
@@ -52,6 +59,12 @@ export interface IngestSpan {
   inputTokens: number | null;
   outputTokens: number | null;
   costUsd: number | null;
+  /**
+   * Set by the server, never by the client: "reported" when the client
+   * sent costUsd, "estimated" when the server worked it out, null when
+   * there is no cost.
+   */
+  costSource: CostSource | null;
   attributes: JsonObject;
 }
 
@@ -130,6 +143,8 @@ export interface TraceSummary {
   inputTokens: number | null;
   outputTokens: number | null;
   costUsd: number | null;
+  /** "estimated" when any span's cost was, else "reported"; null without a cost. */
+  costSource: CostSource | null;
   /** When a new span last arrived. Retries of stored spans do not change it. */
   updatedAt: string;
   /**
@@ -255,6 +270,7 @@ export interface DiffSpan {
   inputTokens: number | null;
   outputTokens: number | null;
   costUsd: number | null;
+  costSource: CostSource | null;
   /** MD5 of the stored input; null when input was not recorded. */
   inputHash: string | null;
   /** MD5 of the stored output; null when output was not recorded. */
@@ -296,6 +312,7 @@ export interface SpanBrief {
   inputTokens: number | null;
   outputTokens: number | null;
   costUsd: number | null;
+  costSource: CostSource | null;
   /** Whether input (output) was recorded: only then is it compared. */
   hasInput: boolean;
   hasOutput: boolean;
@@ -308,6 +325,8 @@ export interface DiffNumbers {
   inputTokens: number | null;
   outputTokens: number | null;
   costUsd: number | null;
+  /** "estimated" when costUsd counts any estimated cost; null when costUsd is. */
+  costSource: CostSource | null;
 }
 
 export interface DiffRow {

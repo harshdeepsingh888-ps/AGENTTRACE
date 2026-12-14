@@ -206,6 +206,51 @@ describe("the diff page", () => {
     );
   });
 
+  test("estimated costs are marked ≈ in the saving, the totals and the row panel, with the price date", async () => {
+    const fixture = diffFixture();
+    const estimated = diffFixture({
+      summary: {
+        ...fixture.summary,
+        totals: {
+          base: { ...fixture.summary.totals.base, costSource: "estimated" },
+          head: { ...fixture.summary.totals.head, costSource: "reported" },
+          delta: { ...fixture.summary.totals.delta, costSource: "estimated" },
+        },
+        saved: { durationMs: 30, inputTokens: 62, outputTokens: 18, costUsd: 0.00004, costSource: "estimated" },
+      },
+      rows: ROWS.map((each) =>
+        each.base?.spanId === "a000000000000002"
+          ? { ...each, base: { ...each.base, costSource: "estimated" as const } }
+          : each,
+      ),
+    });
+    const inner = diffServer(estimated);
+    const fetchImpl = Object.assign(
+      async (input: string, init: RequestInit) =>
+        new URL(input).pathname === "/v1/pricing"
+          ? jsonResponse({ estimating: true, tableDate: "2026-12-14", overridesTableDate: null })
+          : inner(input, init),
+      { calls: inner.calls },
+    );
+    const user = userEvent.setup();
+    renderApp(PATH, { fetchImpl, storage: connectedStorage() });
+
+    const saved = await screen.findByTestId("diff-saved", undefined, { timeout: 5000 });
+    expect(saved).toHaveTextContent("Served 1 step from the recording, saving 80 tokens, ≈$0.00004 and 30 ms.");
+    await waitFor(
+      () => expect(within(saved).getByText("≈$0.00004")).toHaveAttribute("title", "Estimated from list prices dated 2026-12-14"),
+      { timeout: 5000 },
+    );
+    const totals = within(screen.getByRole("table", { name: "Totals" }));
+    expect(totals.getByRole("row", { name: /Cost/ })).toHaveTextContent("≈$0.000085$0.000041≈−$0.000044");
+
+    await user.click(within(tree()).getByRole("treeitem", { name: /^chat, llm, served from recording/ }));
+    const panel = await screen.findByRole("region", { name: "Selected span pair" });
+    // Base estimated; the served head span has no cost.
+    expect(within(panel).getByRole("row", { name: /Cost/ })).toHaveTextContent("≈$0.000039—");
+    expect(within(panel).getByText("≈$0.000039")).toHaveAttribute("title", "Estimated from list prices dated 2026-12-14");
+  });
+
   test("an unrelated comparison says how spans were matched, and shows no savings", async () => {
     renderApp(PATH, {
       fetchImpl: diffServer(diffFixture({ relation: "unrelated", summary: { ...diffFixture().summary, saved: null } })),

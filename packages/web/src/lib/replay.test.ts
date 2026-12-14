@@ -13,6 +13,7 @@ describe("replayPlan", () => {
       inputTokens: 180,
       outputTokens: 20,
       costUsd: 0.000039,
+      costEstimated: false,
     });
   });
 
@@ -48,6 +49,7 @@ describe("replayPlan", () => {
       inputTokens: 17,
       outputTokens: 0,
       costUsd: null,
+      costEstimated: false,
     });
   });
 
@@ -66,6 +68,19 @@ describe("replayPlan", () => {
     expect(replayPlan(spans, "d000000000000005")).toMatchObject({ steps: 3, costUsd: null });
     // Nothing served: nothing spent.
     expect(replayPlan(spans, "d000000000000002")).toMatchObject({ steps: 0, costUsd: 0 });
+  });
+
+  test("a served cost the server estimated marks the total as an estimate", () => {
+    const spans = [
+      outlineSpan({ spanId: "e000000000000001", name: "agent", kind: "agent", sequence: 1 }, [
+        outlineSpan({ spanId: "e000000000000002", name: "chat", kind: "llm", sequence: 2, costUsd: 0.25, costSource: "reported" }),
+        outlineSpan({ spanId: "e000000000000003", name: "chat", kind: "llm", sequence: 3, costUsd: 0.000048, costSource: "estimated" }),
+        outlineSpan({ spanId: "e000000000000004", name: "chat", kind: "llm", sequence: 4 }),
+      ]),
+    ];
+
+    expect(replayPlan(spans, "e000000000000003")).toMatchObject({ costUsd: 0.25, costEstimated: false });
+    expect(replayPlan(spans, "e000000000000004")).toMatchObject({ costUsd: 0.250048, costEstimated: true });
   });
 
   test("is unavailable for a span with no sequence, or one outside the first root", () => {

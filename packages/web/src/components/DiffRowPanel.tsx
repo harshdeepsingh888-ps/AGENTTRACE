@@ -4,8 +4,9 @@ import { Link } from "react-router";
 import { useSpanDetail } from "../api/queries";
 import type { DiffRow, SpanBrief, SpanDetail } from "../api/types";
 import { rowName } from "../lib/diff-tree";
-import { formatCost, formatDelta, formatDuration, formatTokens } from "../lib/format";
+import { formatDelta, formatDuration, formatTokens } from "../lib/format";
 import { prettyJson } from "../lib/line-diff";
+import { Cost, CostDelta } from "./Cost";
 import { DiffStateBadge } from "./DiffBadges";
 import { describeError } from "./ErrorState";
 import { KindIcon } from "./KindIcon";
@@ -30,7 +31,7 @@ function errorText(span: SpanBrief | null): string {
   return [span.error.type, span.error.message].filter((part) => part !== null).join(": ") || "Error";
 }
 
-function Fact({ label, base, head, delta }: { label: string; base: ReactNode; head: ReactNode; delta?: string }) {
+function Fact({ label, base, head, delta }: { label: string; base: ReactNode; head: ReactNode; delta?: ReactNode }) {
   return (
     <tr className="align-top">
       <th scope="row" className="py-1 pr-3 text-left font-normal text-gray-500 dark:text-gray-400">
@@ -133,9 +134,9 @@ export function DiffRowPanel({ row, baseTraceId, headTraceId }: DiffRowPanelProp
           />
           <Fact
             label="Cost"
-            base={formatCost(row.base?.costUsd)}
-            head={formatCost(row.head?.costUsd)}
-            delta={both ? formatDelta(row.deltas.costUsd, formatCost) : undefined}
+            base={<Cost usd={row.base?.costUsd} source={row.base?.costSource} />}
+            head={<Cost usd={row.head?.costUsd} source={row.head?.costSource} />}
+            delta={both ? <CostDelta delta={row.deltas.costUsd} source={row.deltas.costSource} /> : undefined}
           />
           {row.head?.replayMode != null && (
             <Fact

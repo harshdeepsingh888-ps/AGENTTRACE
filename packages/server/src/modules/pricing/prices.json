@@ -1,0 +1,680 @@
+{
+  "tableDate": "2026-12-14",
+  "models": [
+    {
+      "provider": "anthropic",
+      "model": "claude-fable-5-2",
+      "input": 8,
+      "output": 40,
+      "cacheRead": 0.2,
+      "cacheWrite": 16,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "input": 4,
+      "output": 20,
+      "cacheRead": 0.2,
+      "cacheWrite": 8,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "input": 2,
+      "output": 10,
+      "cacheRead": 0.1,
+      "cacheWrite": 4,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "input": 0.1,
+      "output": 0.5,
+      "cacheRead": 0.01,
+      "cacheWrite": 0.2,
+      "longContext": {
+        "fromInputTokens": 100001,
+        "input": 0.5,
+        "output": 2.5,
+        "cacheRead": 0.05,
+        "cacheWrite": 1
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14",
+      "note": "Prompts over 100,000 tokens (cache reads and writes included) pay the higher prices."
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-mythos-5-2",
+      "input": 8,
+      "output": 40,
+      "cacheRead": 0.2,
+      "cacheWrite": 16,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-fable-5-1",
+      "input": 10,
+      "output": 50,
+      "cacheRead": 0.25,
+      "cacheWrite": 20,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-mythos-5-1",
+      "input": 10,
+      "output": 50,
+      "cacheRead": 0.25,
+      "cacheWrite": 20,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-fable-5",
+      "input": 10,
+      "output": 50,
+      "cacheRead": 1,
+      "cacheWrite": 20,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-mythos-5",
+      "input": 10,
+      "output": 50,
+      "cacheRead": 1,
+      "cacheWrite": 20,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-5",
+      "input": 5,
+      "output": 25,
+      "cacheRead": 0.5,
+      "cacheWrite": 10,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-4-8",
+      "input": 5,
+      "output": 25,
+      "cacheRead": 0.5,
+      "cacheWrite": 10,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-4-7",
+      "input": 5,
+      "output": 25,
+      "cacheRead": 0.5,
+      "cacheWrite": 10,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-4-6",
+      "input": 5,
+      "output": 25,
+      "cacheRead": 0.5,
+      "cacheWrite": 10,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-4-5",
+      "input": 5,
+      "output": 25,
+      "cacheRead": 0.5,
+      "cacheWrite": 10,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14",
+      "note": "Alias of claude-opus-4-5-20251101, which matches it once its date is removed."
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-4-1",
+      "input": 15,
+      "output": 75,
+      "cacheRead": 1.5,
+      "cacheWrite": 30,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14",
+      "note": "Claude Opus 4.1. claude-opus-4-1-20250805 matches it once its date is removed; claude-opus-4-1 was also its API alias. Retired on the Claude API; still listed."
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-4",
+      "input": 15,
+      "output": 75,
+      "cacheRead": 1.5,
+      "cacheWrite": 30,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14",
+      "note": "Claude Opus 4. claude-opus-4-20250514 matches it once its date is removed. Retired on the Claude API; still listed."
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-opus-4-0",
+      "input": 15,
+      "output": 75,
+      "cacheRead": 1.5,
+      "cacheWrite": 30,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14",
+      "note": "Claude Opus 4: the API's former alias of claude-opus-4-20250514. Today's model pages no longer list this alias; it has the model's prices. Retired on the Claude API; still listed."
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-5",
+      "input": 2,
+      "output": 10,
+      "cacheRead": 0.2,
+      "cacheWrite": 4,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-4-6",
+      "input": 3,
+      "output": 15,
+      "cacheRead": 0.3,
+      "cacheWrite": 6,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-4-5",
+      "input": 3,
+      "output": 15,
+      "cacheRead": 0.3,
+      "cacheWrite": 6,
+      "longContext": {
+        "fromInputTokens": 200001
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14",
+      "note": "Alias of claude-sonnet-4-5-20250929. Retired on the Claude API; still listed. The page gives a 200K context window and no prices above it, so longer prompts get no estimate."
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-4",
+      "input": 3,
+      "output": 15,
+      "cacheRead": 0.3,
+      "cacheWrite": 6,
+      "longContext": {
+        "fromInputTokens": 200001
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14",
+      "note": "Claude Sonnet 4. claude-sonnet-4-20250514 matches it once its date is removed. Retired on the Claude API; still listed. The page gives a 200K context window and no prices above it, so longer prompts get no estimate."
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-4-0",
+      "input": 3,
+      "output": 15,
+      "cacheRead": 0.3,
+      "cacheWrite": 6,
+      "longContext": {
+        "fromInputTokens": 200001
+      },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14",
+      "note": "Claude Sonnet 4: the API's former alias of claude-sonnet-4-20250514. Today's model pages no longer list this alias; it has the model's prices. Retired on the Claude API; still listed. The page gives a 200K context window and no prices above it, so longer prompts get no estimate."
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-haiku-4-5",
+      "input": 1,
+      "output": 5,
+      "cacheRead": 0.1,
+      "cacheWrite": 2,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "verifiedOn": "2026-12-14",
+      "note": "Alias of claude-haiku-4-5-20251001, which matches it once its date is removed."
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.3-astra",
+      "input": 8,
+      "output": 40,
+      "cacheRead": 0.4,
+      "cacheWrite": 20,
+      "longContext": {
+        "fromInputTokens": 272001,
+        "input": 16,
+        "output": 60,
+        "cacheRead": 0.8,
+        "cacheWrite": 40
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.2-sol",
+      "input": 2,
+      "output": 10,
+      "cacheRead": 0.1,
+      "cacheWrite": 5,
+      "longContext": {
+        "fromInputTokens": 272001,
+        "input": 4,
+        "output": 15,
+        "cacheRead": 0.2,
+        "cacheWrite": 10
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.1-terra",
+      "input": 1,
+      "output": 5,
+      "cacheRead": 0.05,
+      "cacheWrite": 2.5,
+      "longContext": {
+        "fromInputTokens": 272001,
+        "input": 2,
+        "output": 7.5,
+        "cacheRead": 0.1,
+        "cacheWrite": 5
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "input": 0.1,
+      "output": 0.5,
+      "cacheRead": 0.01,
+      "cacheWrite": 0.25,
+      "longContext": {
+        "fromInputTokens": 272001,
+        "input": 0.2,
+        "output": 0.75,
+        "cacheRead": 0.02,
+        "cacheWrite": 0.5
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.2-astra",
+      "input": 8,
+      "output": 40,
+      "cacheRead": 0.4,
+      "cacheWrite": 20,
+      "longContext": {
+        "fromInputTokens": 272001,
+        "input": 16,
+        "output": 60,
+        "cacheRead": 0.8,
+        "cacheWrite": 40
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-astra",
+      "input": 10,
+      "output": 50,
+      "cacheRead": 1,
+      "cacheWrite": 25,
+      "longContext": {
+        "fromInputTokens": 272001,
+        "input": 20,
+        "output": 75,
+        "cacheRead": 2,
+        "cacheWrite": 50
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.1-sol",
+      "input": 2,
+      "output": 10,
+      "cacheRead": 0.1,
+      "cacheWrite": 5,
+      "longContext": {
+        "fromInputTokens": 272001,
+        "input": 4,
+        "output": 15,
+        "cacheRead": 0.2,
+        "cacheWrite": 10
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-sol",
+      "input": 2,
+      "output": 10,
+      "cacheRead": 0.2,
+      "cacheWrite": 5,
+      "longContext": {
+        "fromInputTokens": 272001,
+        "input": 4,
+        "output": 15,
+        "cacheRead": 0.4,
+        "cacheWrite": 10
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.6-sol",
+      "input": 5,
+      "output": 30,
+      "cacheRead": 0.5,
+      "cacheWrite": 12.5,
+      "longContext": {
+        "fromInputTokens": 272001,
+        "input": 10,
+        "output": 45,
+        "cacheRead": 1,
+        "cacheWrite": 25
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.6-terra",
+      "input": 2,
+      "output": 12,
+      "cacheRead": 0.2,
+      "cacheWrite": 5,
+      "longContext": {
+        "fromInputTokens": 272001,
+        "input": 4,
+        "output": 18,
+        "cacheRead": 0.4,
+        "cacheWrite": 10
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.6-luna",
+      "input": 0.2,
+      "output": 1.2,
+      "cacheRead": 0.02,
+      "cacheWrite": 0.5,
+      "longContext": {
+        "fromInputTokens": 272001,
+        "input": 0.4,
+        "output": 1.8,
+        "cacheRead": 0.04,
+        "cacheWrite": 1
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.5",
+      "input": 5,
+      "output": 30,
+      "cacheRead": 0.5,
+      "longContext": {
+        "fromInputTokens": 272001,
+        "input": 10,
+        "output": 45,
+        "cacheRead": 1
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.5-pro",
+      "input": 30,
+      "output": 180,
+      "longContext": {
+        "fromInputTokens": 272001,
+        "input": 60,
+        "output": 270
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.4",
+      "input": 2.5,
+      "output": 15,
+      "cacheRead": 0.25,
+      "longContext": {
+        "fromInputTokens": 272001,
+        "input": 5,
+        "output": 22.5,
+        "cacheRead": 0.5
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.4-pro",
+      "input": 30,
+      "output": 180,
+      "longContext": {
+        "fromInputTokens": 272001,
+        "input": 60,
+        "output": 270
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.4-mini",
+      "input": 0.75,
+      "output": 4.5,
+      "cacheRead": 0.075,
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.4-nano",
+      "input": 0.2,
+      "output": 1.25,
+      "cacheRead": 0.02,
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.2",
+      "input": 1.75,
+      "output": 14,
+      "cacheRead": 0.175,
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.2-pro",
+      "input": 21,
+      "output": 168,
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.1",
+      "input": 1.25,
+      "output": 10,
+      "cacheRead": 0.125,
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4.1",
+      "input": 2,
+      "output": 8,
+      "cacheRead": 0.5,
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4.1-mini",
+      "input": 0.4,
+      "output": 1.6,
+      "cacheRead": 0.1,
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4o",
+      "input": 2.5,
+      "output": 10,
+      "cacheRead": 1.25,
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4o-mini",
+      "input": 0.15,
+      "output": 0.6,
+      "cacheRead": 0.075,
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6-cyber",
+      "input": 20,
+      "output": 100,
+      "cacheRead": 2,
+      "cacheWrite": 50,
+      "longContext": {
+        "fromInputTokens": 272001,
+        "input": 40,
+        "output": 150,
+        "cacheRead": 4,
+        "cacheWrite": 100
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.6-cyber",
+      "input": 12.5,
+      "output": 75,
+      "cacheRead": 1.25,
+      "cacheWrite": 31.25,
+      "longContext": {
+        "fromInputTokens": 272001
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14",
+      "note": "The page lists no long-context prices, so prompts over 272K tokens get no estimate."
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.5-cyber-preview",
+      "input": 12.5,
+      "output": 75,
+      "cacheRead": 1.25,
+      "longContext": {
+        "fromInputTokens": 272001
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14",
+      "note": "The page lists no long-context prices, so prompts over 272K tokens get no estimate."
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-rosalind-research",
+      "input": 5,
+      "output": 25,
+      "cacheRead": 0.5,
+      "longContext": {
+        "fromInputTokens": 272001
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14",
+      "note": "The page lists no long-context prices, so prompts over 272K tokens get no estimate."
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-rosalind-discovery",
+      "input": 5,
+      "output": 25,
+      "cacheRead": 0.5,
+      "longContext": {
+        "fromInputTokens": 272001
+      },
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14",
+      "note": "The page lists no long-context prices, so prompts over 272K tokens get no estimate."
+    },
+    {
+      "provider": "openai",
+      "model": "chat-latest",
+      "input": 5,
+      "output": 30,
+      "cacheRead": 0.5,
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.3-codex",
+      "input": 1.75,
+      "output": 14,
+      "cacheRead": 0.175,
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5-search-api",
+      "input": 1.25,
+      "output": 10,
+      "cacheRead": 0.125,
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "verifiedOn": "2026-12-14"
+    }
+  ]
+}

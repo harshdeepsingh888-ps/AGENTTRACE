@@ -99,7 +99,7 @@ This follows the mapping in `packages/server/migrations/002_create_tracing_table
 | `input` | Tools: `gen_ai.tool.call.arguments`, else `ai.toolCall.args`. Other spans: `gen_ai.input.messages`, else `ai.prompt.messages`, else `ai.prompt`. JSON text is parsed |
 | `output` | Tools: `gen_ai.tool.call.result`, else `ai.toolCall.result`. Other spans: `gen_ai.output.messages`, else `ai.response.object`, `ai.response.text` or `ai.response.toolCalls`. JSON text is parsed |
 | `attributes` | Every other span attribute, plus the resource's `service.name` |
-| `costUsd` | None: there is no standard attribute |
+| `costUsd` | None: there is no standard attribute. For an `llm` span the server estimates it from the model's list price, counting `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens` when present. See [COSTS.md](COSTS.md) |
 
 Attribute values are converted to JSON:
 - An `intValue` too large for a JSON number stays a string.

@@ -67,6 +67,7 @@ test("a minimal span is accepted and normalized with explicit defaults", () => {
     inputTokens: null,
     outputTokens: null,
     costUsd: null,
+    costSource: null,
     attributes: {},
   });
 });
@@ -101,6 +102,12 @@ test("a full span keeps every field", () => {
   assert.equal(span.outputTokens, 0);
   assert.equal(span.costUsd, 0.00012);
   assert.deepEqual(span.attributes, { temperature: 0.2, tags: ["a"] });
+});
+
+test("costSource is the server's: a cost is reported, and a costSource in the request is not read", () => {
+  assert.equal(acceptOne(validSpan({ costUsd: 0.25, costSource: "estimated" })).costSource, "reported");
+  assert.equal(acceptOne(validSpan({ costUsd: 0 })).costSource, "reported");
+  assert.equal(acceptOne(validSpan({ costSource: "reported" })).costSource, null);
 });
 
 test("input and output: absent means not recorded, null is a recorded value", () => {

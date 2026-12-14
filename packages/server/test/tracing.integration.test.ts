@@ -610,6 +610,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       inputTokens: 1205,
       outputTokens: 80,
       costUsd: 0.0123001,
+      costSource: "reported",
       updatedAt: detail.trace.updatedAt,
       replayOf: null,
     });
@@ -628,6 +629,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     assert.deepEqual(llmNode?.input, [{ role: "user", content: "hi" }]);
     assert.equal(Object.prototype.hasOwnProperty.call(llmNode, "output"), false);
     assert.equal(llmNode?.costUsd, 0.0123);
+    assert.equal(llmNode?.costSource, "reported");
     assert.equal(llmNode?.inputTokens, 1200);
     assert.equal(llmNode?.model, "m");
     assert.equal(Object.prototype.hasOwnProperty.call(toolNode, "input"), false);

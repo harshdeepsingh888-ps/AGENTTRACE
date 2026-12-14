@@ -1,5 +1,6 @@
 import type {
   ListTracesParams,
+  PricingInfo,
   SpanDetail,
   TraceDiff,
   TraceOutline,
@@ -49,6 +50,7 @@ export interface ApiClient {
   getTraceOutline(traceId: string, signal?: AbortSignal): Promise<TraceOutline>;
   getSpan(traceId: string, spanId: string, signal?: AbortSignal): Promise<SpanDetail>;
   getDiff(baseTraceId: string, headTraceId: string, signal?: AbortSignal): Promise<TraceDiff>;
+  getPricing(signal?: AbortSignal): Promise<PricingInfo>;
 }
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -117,6 +119,19 @@ function isTraceDiff(value: unknown): value is TraceDiff {
     isObject(value.head) &&
     isObject(value.summary) &&
     Array.isArray(value.rows)
+  );
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isPricingInfo(value: unknown): value is PricingInfo {
+  return (
+    isObject(value) &&
+    typeof value.estimating === "boolean" &&
+    typeof value.tableDate === "string" &&
+    DATE.test(value.tableDate) &&
+    (value.overridesTableDate === null ||
+      (typeof value.overridesTableDate === "string" && DATE.test(value.overridesTableDate)))
   );
 }
 
@@ -235,6 +250,14 @@ export function createApiClient(
       const query = new URLSearchParams({ base: baseTraceId, head: headTraceId });
       const body = await getJson(`/v1/diff?${query.toString()}`, signal);
       if (!isTraceDiff(body)) {
+        throw invalid();
+      }
+      return body;
+    },
+
+    async getPricing(signal) {
+      const body = await getJson("/v1/pricing", signal);
+      if (!isPricingInfo(body)) {
         throw invalid();
       }
       return body;

@@ -1,4 +1,5 @@
 import { pool } from "../../config/db";
+import type { CostEstimator } from "../pricing/estimate";
 import { buildCassette } from "./cassette";
 import { encodeCursor } from "./cursor";
 import { diffTraces } from "./diff";
@@ -21,6 +22,11 @@ import type {
 
 export interface TracingServiceDeps {
   repository: TracingRepository;
+  /**
+   * Fills in estimated costs before the spans are stored (docs/COSTS.md).
+   * Absent or null: spans keep the costs they report.
+   */
+  estimateCosts?: CostEstimator | null;
 }
 
 const defaultDeps: TracingServiceDeps = {
@@ -28,16 +34,17 @@ const defaultDeps: TracingServiceDeps = {
 };
 
 /**
- * Stores a validated batch for `projectId`. Idempotent: spans already
- * stored are counted as duplicates and left unchanged, so SDK retries are
- * safe.
+ * Stores a validated batch for `projectId`, with estimated costs filled in
+ * when `deps.estimateCosts` is set. Idempotent: spans already stored are
+ * counted as duplicates and left unchanged, so SDK retries are safe.
  */
 export async function ingestSpans(
   projectId: ProjectId,
   spans: readonly IngestSpan[],
   deps: TracingServiceDeps = defaultDeps,
 ): Promise<IngestResult> {
-  return deps.repository.ingestSpans(projectId, spans);
+  const { estimateCosts } = deps;
+  return deps.repository.ingestSpans(projectId, estimateCosts ? estimateCosts(spans) : spans);
 }
 
 /**

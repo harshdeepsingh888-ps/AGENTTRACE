@@ -1,5 +1,6 @@
 import { compareSpans } from "./trace-tree";
 import type {
+  CostSource,
   DiffChange,
   DiffNumbers,
   DiffRelation,
@@ -152,6 +153,7 @@ function brief(span: DiffSpan): SpanBrief {
     inputTokens: span.inputTokens,
     outputTokens: span.outputTokens,
     costUsd: span.costUsd,
+    costSource: span.costSource,
     hasInput: span.inputHash !== null,
     hasOutput: span.outputHash !== null,
     replayMode: span.replayMode,
@@ -197,14 +199,30 @@ function difference(head: number | null, base: number | null, cost = false): num
   return cost ? roundCost(head - base) : head - base;
 }
 
-const NO_NUMBERS: DiffNumbers = { durationMs: null, inputTokens: null, outputTokens: null, costUsd: null };
+const NO_NUMBERS: DiffNumbers = {
+  durationMs: null,
+  inputTokens: null,
+  outputTokens: null,
+  costUsd: null,
+  costSource: null,
+};
+
+/** A cost worked out from `sources`: estimated when any of them is; null with no cost. */
+function sourceOf(costUsd: number | null, ...sources: Array<CostSource | null>): CostSource | null {
+  if (costUsd === null) {
+    return null;
+  }
+  return sources.includes("estimated") ? "estimated" : "reported";
+}
 
 function deltas(base: DiffSpan, head: DiffSpan): DiffNumbers {
+  const costUsd = difference(head.costUsd, base.costUsd, true);
   return {
     durationMs: head.durationMs - base.durationMs,
     inputTokens: difference(head.inputTokens, base.inputTokens),
     outputTokens: difference(head.outputTokens, base.outputTokens),
-    costUsd: difference(head.costUsd, base.costUsd, true),
+    costUsd,
+    costSource: sourceOf(costUsd, base.costSource, head.costSource),
   };
 }
 
@@ -215,6 +233,7 @@ function traceNumbers(source: DiffSource): DiffNumbers {
     inputTokens: trace.inputTokens,
     outputTokens: trace.outputTokens,
     costUsd: trace.costUsd,
+    costSource: trace.costSource,
   };
 }
 
@@ -345,6 +364,7 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
   let savedInputTokens: number | null = null;
   let savedOutputTokens: number | null = null;
   let savedCostUsd: number | null = null;
+  const savedCostSources: Array<CostSource | null> = [];
   const rows: DiffRow[] = [];
   const parentIndex: number[] = [];
 
@@ -377,6 +397,7 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
       savedInputTokens = plusRecorded(savedInputTokens, baseSpan.inputTokens);
       savedOutputTokens = plusRecorded(savedOutputTokens, baseSpan.outputTokens);
       savedCostUsd = plusRecorded(savedCostUsd, baseSpan.costUsd);
+      savedCostSources.push(baseSpan.costSource);
     }
 
     const index = rows.length;
@@ -413,6 +434,8 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
 
   const baseTotals = traceNumbers(base);
   const headTotals = traceNumbers(head);
+  const deltaCostUsd = difference(headTotals.costUsd, baseTotals.costUsd, true);
+  const savedCost = savedCostUsd === null ? null : roundCost(savedCostUsd);
   const summary: DiffSummary = {
     counts,
     totals: {
@@ -422,7 +445,8 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
         durationMs: difference(headTotals.durationMs, baseTotals.durationMs),
         inputTokens: difference(headTotals.inputTokens, baseTotals.inputTokens),
         outputTokens: difference(headTotals.outputTokens, baseTotals.outputTokens),
-        costUsd: difference(headTotals.costUsd, baseTotals.costUsd, true),
+        costUsd: deltaCostUsd,
+        costSource: sourceOf(deltaCostUsd, baseTotals.costSource, headTotals.costSource),
       },
     },
     saved:
@@ -431,7 +455,8 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
             durationMs: savedDurationMs,
             inputTokens: savedInputTokens,
             outputTokens: savedOutputTokens,
-            costUsd: savedCostUsd === null ? null : roundCost(savedCostUsd),
+            costUsd: savedCost,
+            costSource: sourceOf(savedCost, ...savedCostSources),
           }
         : null,
     firstDivergence: first === -1 ? null : (rows[first] as DiffRow).key,

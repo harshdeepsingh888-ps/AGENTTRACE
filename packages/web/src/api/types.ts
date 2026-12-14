@@ -24,6 +24,23 @@ export interface SpanError {
   stack?: string;
 }
 
+/**
+ * Where a cost came from: sent with the span ("reported"), or worked out by
+ * the server from the model's list prices ("estimated"). A total that
+ * counts any estimate is "estimated". Servers from before cost estimates
+ * leave the field out: read that as reported.
+ */
+export type CostSource = "reported" | "estimated";
+
+/** GET /v1/pricing: whether the server estimates costs, and from which prices. */
+export interface PricingInfo {
+  estimating: boolean;
+  /** When the built-in list prices were checked, YYYY-MM-DD. */
+  tableDate: string;
+  /** The date of the server's own prices file (AGENTTRACE_PRICES_FILE), if it has one. */
+  overridesTableDate: string | null;
+}
+
 /** Where a replay came from: the trace it replays and the span it replayed from. */
 export interface ReplayOf {
   traceId: string;
@@ -43,6 +60,7 @@ export interface TraceSummary {
   inputTokens: number | null;
   outputTokens: number | null;
   costUsd: number | null;
+  costSource?: CostSource | null;
   updatedAt: string;
   /** Set when the trace is a replay recorded by the SDK's at.replay. */
   replayOf: ReplayOf | null;
@@ -70,6 +88,7 @@ export interface SpanBase {
   inputTokens: number | null;
   outputTokens: number | null;
   costUsd: number | null;
+  costSource?: CostSource | null;
   durationMs: number;
 }
 
@@ -129,6 +148,7 @@ export interface SpanBrief {
   inputTokens: number | null;
   outputTokens: number | null;
   costUsd: number | null;
+  costSource?: CostSource | null;
   hasInput: boolean;
   hasOutput: boolean;
   replayMode: string | null;
@@ -139,6 +159,7 @@ export interface DiffNumbers {
   inputTokens: number | null;
   outputTokens: number | null;
   costUsd: number | null;
+  costSource?: CostSource | null;
 }
 
 export interface DiffRow {

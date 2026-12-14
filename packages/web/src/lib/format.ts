@@ -65,8 +65,9 @@ export function formatTokenPair(input: number | null, output: number | null): st
 }
 
 /**
- * $12.34 from a dollar up; two significant digits below ($0.0018), since
- * per-call costs are small and their order of magnitude is what matters.
+ * $12.34 from a dollar up; two significant digits below ($0.0018,
+ * $0.000043), since per-call costs are small and their order of magnitude
+ * is what matters. Down to $0.00000001, the precision costs are stored to.
  */
 export function formatCost(usd: number | null | undefined): string {
   if (usd === null || usd === undefined || !Number.isFinite(usd) || usd < 0) {
@@ -79,8 +80,8 @@ export function formatCost(usd: number | null | undefined): string {
     const [whole = "0", cents = "00"] = usd.toFixed(2).split(".");
     return `$${group(Number(whole))}.${cents}`;
   }
-  if (usd < 0.000001) {
-    return "<$0.000001";
+  if (usd < 0.00000001) {
+    return "<$0.00000001";
   }
   // toPrecision can produce exponent notation; fixed-point with enough
   // decimals for two significant digits avoids it. Zeros past the second

@@ -5,12 +5,13 @@ import { isApiError } from "../api/client";
 import { useReplays, useTraceOutline } from "../api/queries";
 import type { ReplayOf, SpanOutlineNode, TraceOutline } from "../api/types";
 import { CopyButton } from "../components/CopyButton";
+import { Cost } from "../components/Cost";
 import { ReplayBadge } from "../components/DiffBadges";
 import { ErrorState } from "../components/ErrorState";
 import { SpanPanel } from "../components/SpanPanel";
 import { SpanTree, type ScrollTarget } from "../components/SpanTree";
 import { StatusBadge } from "../components/StatusBadge";
-import { formatCost, formatDuration, formatTimestamp, formatTokenPair } from "../lib/format";
+import { formatDuration, formatTimestamp, formatTokenPair } from "../lib/format";
 import { replayPlan } from "../lib/replay";
 import { ancestorIds, firstError, flattenTree, indexSpans } from "../lib/tree";
 import { timeWindow } from "../lib/waterfall";
@@ -295,7 +296,9 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
             </span>
           </Stat>
           <Stat label="Tokens in / out">{formatTokenPair(trace.inputTokens, trace.outputTokens)}</Stat>
-          <Stat label="Cost">{trace.costUsd === null ? "—" : formatCost(trace.costUsd)}</Stat>
+          <Stat label="Cost">
+            <Cost usd={trace.costUsd} source={trace.costSource} />
+          </Stat>
           <Stat label="Trace ID">
             <span className="flex items-center gap-2">
               <code className="text-xs">{trace.traceId}</code>

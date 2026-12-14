@@ -204,6 +204,7 @@ server URL defaults to the page's own address.
   tokens and cost. Filter by status or name; both stay in the URL, so a
   filtered list can be shared. **Live** polls for new runs every 3
   seconds while the tab is visible.
+- **Costs** a call does not report are estimated from OpenAI's and Anthropic's list prices and shown with `≈`: see [docs/COSTS.md](docs/COSTS.md).
 - **A trace** shows its span tree next to a timeline. Failed spans are
   red; **Jump to first error** goes to the earliest one. Select a span (or
   use the arrow keys and Enter) to see its error and stack, its input and

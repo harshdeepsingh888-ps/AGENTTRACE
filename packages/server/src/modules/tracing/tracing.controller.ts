@@ -3,6 +3,8 @@ import type { Request, Response } from "express";
 import { ValidationError } from "../../shared/errors";
 import { parseListLimit } from "../../shared/validation";
 import { requireProjectId } from "../auth/auth.middleware";
+import { BUILT_IN_PRICES } from "../pricing/price-table";
+import type { PricingInfo } from "../pricing/pricing.config";
 import { decodeCursor, traceFilterKey } from "./cursor";
 import type { DiffResult } from "./tracing.service";
 import { isSpanId, isTraceId, validateSpanBatch } from "./span-validation";
@@ -33,6 +35,11 @@ export interface TracingControllerDeps {
   getSpan: (projectId: ProjectId, traceId: TraceId, spanId: SpanId) => Promise<SpanDetail | null>;
   getCassette: (projectId: ProjectId, traceId: TraceId) => Promise<Cassette | null>;
   getDiff: (projectId: ProjectId, baseTraceId: TraceId, headTraceId: TraceId) => Promise<DiffResult>;
+  /**
+   * How the server estimates costs, for GET /v1/pricing. Absent: no
+   * estimation (an app built for a test without it).
+   */
+  pricing?: PricingInfo;
 }
 
 interface TraceParams {
@@ -221,6 +228,19 @@ export function createTracingController(deps: TracingControllerDeps) {
      * trace this project does not have, another project's included, is a
      * 404 naming it.
      */
+    /**
+     * GET /v1/pricing: whether costs are estimated, and the date of the
+     * prices used, which the UI shows next to an estimated cost.
+     */
+    getPricing(_request: Request, response: Response): void {
+      const pricing: PricingInfo = deps.pricing ?? {
+        estimating: false,
+        tableDate: BUILT_IN_PRICES.tableDate,
+        overridesTableDate: null,
+      };
+      response.status(200).set("Cache-Control", "no-cache").json(pricing);
+    },
+
     async getDiff(request: Request, response: Response): Promise<void> {
       const projectId = requireProjectId(request);
       const base = parseDiffTraceParam(request.query.base, "base");

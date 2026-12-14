@@ -62,6 +62,8 @@ What happens on start:
 | `MIGRATE_ON_START` | unset | `1` applies pending migrations before listening, and refuses to start if they fail. Migrations hold an advisory lock, so several replicas starting at once are safe |
 | `INGEST_MAX_BODY_BYTES` | `5242880` (5 MiB) | The largest `POST /v1/spans` body |
 | `AGENTTRACE_UI_DIR` | the built UI in the image | Serve the web UI from another folder |
+| `AGENTTRACE_ESTIMATE_COSTS` | `true` | `false` stops estimating the cost of LLM calls that report none. See [COSTS.md](COSTS.md) |
+| `AGENTTRACE_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [COSTS.md](COSTS.md#your-own-prices) |
 
 `docker-compose.full.yml` reads two more variables:
 - `POSTGRES_PASSWORD`, default `agenttrace`. Change it.

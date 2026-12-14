@@ -23,6 +23,7 @@ export const queryKeys = {
     ["traces", baseUrl, "span", traceId, spanId] as const,
   replays: (baseUrl: string, traceId: string) => ["traces", baseUrl, "replays", traceId] as const,
   diff: (baseUrl: string, base: string, head: string) => ["traces", baseUrl, "diff", base, head] as const,
+  pricing: (baseUrl: string) => ["pricing", baseUrl] as const,
 };
 
 /** At most this many of a trace's replays are listed on its page. */
@@ -104,5 +105,20 @@ export function useSpanDetail(traceId: string, spanId: string | null) {
     queryFn: ({ signal }) => client.getSpan(traceId, spanId ?? "", signal),
     enabled: spanId !== null,
     staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
+/**
+ * Which prices the server estimates costs from, for the tooltip of an
+ * estimated cost. Fetched only where one is shown. A server from before
+ * cost estimates answers 404: the tooltip then names no date.
+ */
+export function usePricing() {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.pricing(client.baseUrl),
+    queryFn: ({ signal }) => client.getPricing(signal),
+    staleTime: 5 * 60_000,
+    retry: false,
   });
 }
