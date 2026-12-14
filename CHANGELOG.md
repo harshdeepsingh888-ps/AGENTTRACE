@@ -40,6 +40,7 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - Service tier and speed pricing from `agenttrace.llm.service_tier` and `agenttrace.llm.speed`: OpenAI `priority`/`fast`, `ultrafast` and `flex`, and Anthropic fast mode. A tier or speed with no price gives no estimate. Prices files accept `tiers`. (#20)
 - Cache writes on OpenAI models before GPT-5.6 (gpt-5.5, gpt-5.4, gpt-4o and others) are priced at the input rate of the tier the call ran on, as OpenAI bills them. (#20)
 - `costNote` on spans (migration 008): why an LLM span that reports token counts got no estimate, one of 11 codes (`no_model`, `no_token_count`, `cache_count_invalid`, `cache_exceeds_input`, `unknown_model`, `tier_invalid`, `tier_unpriced`, `long_context_unpriced`, `cache_read_unpriced`, `cache_write_unpriced`, `too_large`), checked in that order. Set by the server only; null when the span has a cost, for spans not estimated, and when estimation is off. No backfill. See [docs/INGESTION_API.md](docs/INGESTION_API.md#cost-notes). (#22)
+- Trace summaries count the LLM calls their cost leaves out: `llmSpanCount`, `unpricedLlmSpanCount` (calls that were made, with token counts and no cost, including those stored before cost notes or with estimation off) and `unpricedCostNote`, the most common reason. Worked out when the trace is read, so older traces have them too, with no schema change. (#24)
 
 #### Changed
 
@@ -71,6 +72,7 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - A `/diff` page comparing two traces: an aligned span tree, a side-by-side payload diff, and **Jump to first divergence**. (#5)
 - Estimated costs are marked `≈` in the trace list, trace stats, span panel, diff totals, diff row panel, the diff's saved sentence and the replay dialog, with a tooltip giving the price date. (#17)
 - The span panel says why a span has no estimate ("no list price for the priority tier"), and next to an estimate the tier or speed it was priced at ("≈$0.012 · fast") and the cache writes by lifetime ("writes: 600 × 5m, 400 × 1h"). (#22)
+- The trace header says how many LLM calls its cost leaves out ("≈$0.55 · 3 of 27 LLM calls unpriced") and the trace list shows "· 3 unpriced", both with the most common reason on hover. (#24)
 
 #### Changed
 
