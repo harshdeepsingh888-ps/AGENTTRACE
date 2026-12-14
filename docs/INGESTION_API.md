@@ -243,7 +243,9 @@ The error's `field` gives the path, for example `input.messages[1].content`.
 
 Attribute keys starting with `agenttrace.` belong to AgentTrace. The SDK
 sets them, over an application attribute of the same name. Other clients
-should not send them unless they mean what is listed here.
+should not send them unless they mean what is listed here. The table also
+lists the OpenTelemetry-style `gen_ai.usage.cache_*` attributes the SDKs
+set on LLM spans: send them with the meaning given here.
 
 | Key | On | Value |
 | --- | --- | --- |
@@ -255,8 +257,10 @@ should not send them unless they mean what is listed here.
 | `agenttrace.replay.mode` | Every span of a replay | `"cached"` (served from the recording), `"live"` or `"blocked"` (a tool call the replay refused to run) |
 | `agenttrace.replay.source_span_id` | Spans of a replay | The recorded span it was matched to |
 | `agenttrace.replay.divergence` | Spans of a replay | Why it differs from the recording: `"input_mismatch"`, `"unexpected_call"`, `"name_mismatch"` |
+| `gen_ai.usage.cache_read.input_tokens` | LLM spans | Prompt tokens read from the provider's prompt cache, a non-negative integer. A part of `inputTokens`, not added to it |
+| `gen_ai.usage.cache_creation.input_tokens` | LLM spans | Prompt tokens written to the provider's prompt cache, a non-negative integer. A part of `inputTokens`, not added to it |
 
-The server reads two of them: a trace whose root span has both
+The server reads two of the `agenttrace.` ones: a trace whose root span has both
 `agenttrace.replay.source_trace_id` and `agenttrace.replay.from_span_id`,
 each a well-formed ID, is a replay of that trace from that span
 ([`replayOf`](#trace-summary)). A malformed value is kept in the span's
@@ -264,6 +268,23 @@ attributes and otherwise ignored; it never rejects the span. The diff pairs
 a replay's spans with recorded ones through `agenttrace.replay.source_span_id`
 and marks served ones by `agenttrace.replay.mode`. See
 [REPLAY.md](REPLAY.md).
+
+**Token usage on LLM spans.** `inputTokens` is every prompt token of the
+call, cached ones included, and `provider` is `"openai"` or `"anthropic"`
+for those vendors. The two `gen_ai.usage.cache_*` attributes split out the
+cached part, and are present only when the provider reported the count (0
+when it reported 0). The SDKs set them from these fields:
+
+| Attribute | OpenAI | Anthropic | Vercel AI SDK |
+| --- | --- | --- | --- |
+| `gen_ai.usage.cache_read.input_tokens` | `usage.prompt_tokens_details.cached_tokens` (Chat Completions), `usage.input_tokens_details.cached_tokens` (Responses) | `usage.cache_read_input_tokens` | `usage.inputTokens.cacheRead` |
+| `gen_ai.usage.cache_creation.input_tokens` | Not reported | `usage.cache_creation_input_tokens` | `usage.inputTokens.cacheWrite` |
+
+For Anthropic, whose `input_tokens` leaves the cached tokens out, the SDKs
+send `inputTokens` as `input_tokens` plus both cache counts. Other clients
+should send the same: the total in `inputTokens` and the cached parts in
+these attributes. A call served in a replay records no tokens and no cache
+counts.
 
 ### Responses
 

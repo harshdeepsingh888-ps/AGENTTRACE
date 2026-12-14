@@ -1,0 +1,417 @@
+{
+  "description": "Provider responses and the llm span both SDKs record for them: inputTokens is every prompt token, cached ones included; the cached parts are attributes. packages/sdk/test/contract-llm-usage.test.ts and python/tests/test_contract_llm_usage.py send each reply through the real provider client, compare the span with `expected`, then replay it and check the served usage carries `servedUsage` (and none of `servedUsageAbsent`).",
+  "cases": [
+    {
+      "name": "chat completion, cached_tokens 0",
+      "api": "openai.chat",
+      "request": { "model": "gpt-4o-mini", "messages": [{ "role": "user", "content": "Weather in Paris?" }] },
+      "reply": {
+        "json": {
+          "id": "chatcmpl-usage-0",
+          "object": "chat.completion",
+          "created": 1767225600,
+          "model": "gpt-4o-mini-2024-07-18",
+          "choices": [
+            {
+              "index": 0,
+              "message": { "role": "assistant", "content": "Sunny." },
+              "finish_reason": "stop",
+              "logprobs": null
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 12,
+            "completion_tokens": 3,
+            "total_tokens": 15,
+            "prompt_tokens_details": { "cached_tokens": 0, "audio_tokens": 0 },
+            "completion_tokens_details": { "reasoning_tokens": 0 }
+          }
+        }
+      },
+      "expected": {
+        "provider": "openai",
+        "model": "gpt-4o-mini-2024-07-18",
+        "inputTokens": 12,
+        "outputTokens": 3,
+        "attributes": {
+          "gen_ai.response.id": "chatcmpl-usage-0",
+          "gen_ai.response.finish_reasons": ["stop"],
+          "gen_ai.usage.cache_read.input_tokens": 0
+        }
+      },
+      "servedUsage": { "prompt_tokens": 12, "completion_tokens": 3, "prompt_tokens_details": { "cached_tokens": 0 } },
+      "servedUsageAbsent": []
+    },
+    {
+      "name": "chat completion, cached_tokens > 0",
+      "api": "openai.chat",
+      "request": { "model": "gpt-4o", "messages": [{ "role": "user", "content": "Summarize the report." }] },
+      "reply": {
+        "json": {
+          "id": "chatcmpl-usage-1",
+          "object": "chat.completion",
+          "created": 1767225600,
+          "model": "gpt-4o-2024-08-06",
+          "choices": [
+            {
+              "index": 0,
+              "message": { "role": "assistant", "content": "The report says sales rose." },
+              "finish_reason": "stop",
+              "logprobs": null
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 2006,
+            "completion_tokens": 300,
+            "total_tokens": 2306,
+            "prompt_tokens_details": { "cached_tokens": 1920, "audio_tokens": 0 },
+            "completion_tokens_details": { "reasoning_tokens": 0 }
+          }
+        }
+      },
+      "expected": {
+        "provider": "openai",
+        "model": "gpt-4o-2024-08-06",
+        "inputTokens": 2006,
+        "outputTokens": 300,
+        "attributes": {
+          "gen_ai.response.id": "chatcmpl-usage-1",
+          "gen_ai.response.finish_reasons": ["stop"],
+          "gen_ai.usage.cache_read.input_tokens": 1920
+        }
+      },
+      "servedUsage": { "prompt_tokens": 2006, "completion_tokens": 300, "prompt_tokens_details": { "cached_tokens": 1920 } },
+      "servedUsageAbsent": []
+    },
+    {
+      "name": "chat completion without usage details: no cache attribute",
+      "api": "openai.chat",
+      "request": { "model": "gpt-4o-mini", "messages": [{ "role": "user", "content": "Hi" }] },
+      "reply": {
+        "json": {
+          "id": "chatcmpl-usage-2",
+          "object": "chat.completion",
+          "created": 1767225600,
+          "model": "gpt-4o-mini",
+          "choices": [
+            {
+              "index": 0,
+              "message": { "role": "assistant", "content": "Hello!" },
+              "finish_reason": "stop",
+              "logprobs": null
+            }
+          ],
+          "usage": { "prompt_tokens": 8, "completion_tokens": 2, "total_tokens": 10 }
+        }
+      },
+      "expected": {
+        "provider": "openai",
+        "model": "gpt-4o-mini",
+        "inputTokens": 8,
+        "outputTokens": 2,
+        "attributes": {
+          "gen_ai.response.id": "chatcmpl-usage-2",
+          "gen_ai.response.finish_reasons": ["stop"]
+        }
+      },
+      "servedUsage": { "prompt_tokens": 8, "completion_tokens": 2 },
+      "servedUsageAbsent": ["prompt_tokens_details"]
+    },
+    {
+      "name": "chat completion stream with include_usage, cached_tokens > 0",
+      "api": "openai.chat",
+      "request": {
+        "model": "gpt-4o-mini",
+        "messages": [{ "role": "user", "content": "Weather in Oslo?" }],
+        "stream": true,
+        "stream_options": { "include_usage": true }
+      },
+      "reply": {
+        "sse": [
+          {
+            "id": "chatcmpl-usage-3",
+            "object": "chat.completion.chunk",
+            "created": 1767225600,
+            "model": "gpt-4o-mini-2024-07-18",
+            "choices": [
+              { "index": 0, "delta": { "role": "assistant", "content": "" }, "finish_reason": null, "logprobs": null }
+            ],
+            "usage": null
+          },
+          {
+            "id": "chatcmpl-usage-3",
+            "object": "chat.completion.chunk",
+            "created": 1767225600,
+            "model": "gpt-4o-mini-2024-07-18",
+            "choices": [{ "index": 0, "delta": { "content": "Rainy." }, "finish_reason": null, "logprobs": null }],
+            "usage": null
+          },
+          {
+            "id": "chatcmpl-usage-3",
+            "object": "chat.completion.chunk",
+            "created": 1767225600,
+            "model": "gpt-4o-mini-2024-07-18",
+            "choices": [{ "index": 0, "delta": {}, "finish_reason": "stop", "logprobs": null }],
+            "usage": null
+          },
+          {
+            "id": "chatcmpl-usage-3",
+            "object": "chat.completion.chunk",
+            "created": 1767225600,
+            "model": "gpt-4o-mini-2024-07-18",
+            "choices": [],
+            "usage": {
+              "prompt_tokens": 1100,
+              "completion_tokens": 4,
+              "total_tokens": 1104,
+              "prompt_tokens_details": { "cached_tokens": 1024, "audio_tokens": 0 },
+              "completion_tokens_details": { "reasoning_tokens": 0 }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "provider": "openai",
+        "model": "gpt-4o-mini-2024-07-18",
+        "inputTokens": 1100,
+        "outputTokens": 4,
+        "attributes": {
+          "gen_ai.response.id": "chatcmpl-usage-3",
+          "gen_ai.response.finish_reasons": ["stop"],
+          "gen_ai.usage.cache_read.input_tokens": 1024
+        }
+      },
+      "servedUsage": { "prompt_tokens": 1100, "completion_tokens": 4, "prompt_tokens_details": { "cached_tokens": 1024 } },
+      "servedUsageAbsent": []
+    },
+    {
+      "name": "responses API, cached_tokens > 0",
+      "api": "openai.responses",
+      "request": { "model": "gpt-4.1", "input": "Summarize the report." },
+      "reply": {
+        "json": {
+          "id": "resp_usage_1",
+          "object": "response",
+          "created_at": 1767225600,
+          "status": "completed",
+          "model": "gpt-4.1-2025-04-14",
+          "output": [
+            {
+              "type": "message",
+              "id": "msg_usage_1",
+              "status": "completed",
+              "role": "assistant",
+              "content": [{ "type": "output_text", "text": "Sales rose.", "annotations": [] }]
+            }
+          ],
+          "usage": {
+            "input_tokens": 1500,
+            "output_tokens": 5,
+            "total_tokens": 1505,
+            "input_tokens_details": { "cached_tokens": 1280 },
+            "output_tokens_details": { "reasoning_tokens": 0 }
+          },
+          "error": null,
+          "incomplete_details": null,
+          "parallel_tool_calls": true,
+          "tool_choice": "auto",
+          "tools": []
+        }
+      },
+      "expected": {
+        "provider": "openai",
+        "model": "gpt-4.1-2025-04-14",
+        "inputTokens": 1500,
+        "outputTokens": 5,
+        "attributes": {
+          "gen_ai.response.id": "resp_usage_1",
+          "gen_ai.response.finish_reasons": ["completed"],
+          "gen_ai.usage.cache_read.input_tokens": 1280
+        }
+      },
+      "servedUsage": { "input_tokens": 1500, "output_tokens": 5, "input_tokens_details": { "cached_tokens": 1280 } },
+      "servedUsageAbsent": []
+    },
+    {
+      "name": "responses API stream, cached_tokens 0",
+      "api": "openai.responses",
+      "request": { "model": "gpt-4.1", "input": "Say hi", "stream": true },
+      "reply": {
+        "sse": [
+          {
+            "type": "response.created",
+            "sequence_number": 0,
+            "response": {
+              "id": "resp_usage_2",
+              "object": "response",
+              "created_at": 1767225600,
+              "status": "in_progress",
+              "model": "gpt-4.1-2025-04-14",
+              "output": [],
+              "usage": null,
+              "error": null,
+              "incomplete_details": null,
+              "parallel_tool_calls": true,
+              "tool_choice": "auto",
+              "tools": []
+            }
+          },
+          {
+            "type": "response.output_text.delta",
+            "sequence_number": 1,
+            "item_id": "msg_usage_2",
+            "output_index": 0,
+            "content_index": 0,
+            "delta": "Hi!",
+            "logprobs": []
+          },
+          {
+            "type": "response.completed",
+            "sequence_number": 2,
+            "response": {
+              "id": "resp_usage_2",
+              "object": "response",
+              "created_at": 1767225600,
+              "status": "completed",
+              "model": "gpt-4.1-2025-04-14",
+              "output": [
+                {
+                  "type": "message",
+                  "id": "msg_usage_2",
+                  "status": "completed",
+                  "role": "assistant",
+                  "content": [{ "type": "output_text", "text": "Hi!", "annotations": [] }]
+                }
+              ],
+              "usage": {
+                "input_tokens": 9,
+                "output_tokens": 2,
+                "total_tokens": 11,
+                "input_tokens_details": { "cached_tokens": 0 },
+                "output_tokens_details": { "reasoning_tokens": 0 }
+              },
+              "error": null,
+              "incomplete_details": null,
+              "parallel_tool_calls": true,
+              "tool_choice": "auto",
+              "tools": []
+            }
+          }
+        ]
+      },
+      "expected": {
+        "provider": "openai",
+        "model": "gpt-4.1-2025-04-14",
+        "inputTokens": 9,
+        "outputTokens": 2,
+        "attributes": {
+          "gen_ai.response.id": "resp_usage_2",
+          "gen_ai.response.finish_reasons": ["completed"],
+          "gen_ai.usage.cache_read.input_tokens": 0
+        }
+      },
+      "servedUsage": { "input_tokens": 9, "output_tokens": 2, "input_tokens_details": { "cached_tokens": 0 } },
+      "servedUsageAbsent": []
+    },
+    {
+      "name": "anthropic message with cache read and creation",
+      "api": "anthropic.messages",
+      "request": {
+        "model": "claude-sonnet-4-5",
+        "max_tokens": 100,
+        "messages": [{ "role": "user", "content": "Summarize the report." }]
+      },
+      "reply": {
+        "json": {
+          "id": "msg_usage_1",
+          "type": "message",
+          "role": "assistant",
+          "model": "claude-sonnet-4-5-20250929",
+          "content": [{ "type": "text", "text": "Sales rose." }],
+          "stop_reason": "end_turn",
+          "stop_sequence": null,
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 6,
+            "cache_read_input_tokens": 100,
+            "cache_creation_input_tokens": 3
+          }
+        }
+      },
+      "expected": {
+        "provider": "anthropic",
+        "model": "claude-sonnet-4-5-20250929",
+        "inputTokens": 113,
+        "outputTokens": 6,
+        "attributes": {
+          "gen_ai.response.id": "msg_usage_1",
+          "gen_ai.response.finish_reasons": ["end_turn"],
+          "gen_ai.usage.cache_read.input_tokens": 100,
+          "gen_ai.usage.cache_creation.input_tokens": 3
+        }
+      },
+      "servedUsage": {
+        "input_tokens": 10,
+        "output_tokens": 6,
+        "cache_read_input_tokens": 100,
+        "cache_creation_input_tokens": 3
+      },
+      "servedUsageAbsent": []
+    },
+    {
+      "name": "anthropic stream with a cache read",
+      "api": "anthropic.messages",
+      "request": {
+        "model": "claude-sonnet-4-5",
+        "max_tokens": 100,
+        "messages": [{ "role": "user", "content": "Weather in Oslo?" }],
+        "stream": true
+      },
+      "reply": {
+        "sse": [
+          {
+            "type": "message_start",
+            "message": {
+              "id": "msg_usage_2",
+              "type": "message",
+              "role": "assistant",
+              "model": "claude-sonnet-4-5-20250929",
+              "content": [],
+              "stop_reason": null,
+              "stop_sequence": null,
+              "usage": {
+                "input_tokens": 5,
+                "output_tokens": 1,
+                "cache_read_input_tokens": 200,
+                "cache_creation_input_tokens": 0
+              }
+            }
+          },
+          { "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } },
+          { "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "Rainy." } },
+          { "type": "content_block_stop", "index": 0 },
+          {
+            "type": "message_delta",
+            "delta": { "stop_reason": "end_turn", "stop_sequence": null },
+            "usage": { "output_tokens": 4 }
+          },
+          { "type": "message_stop" }
+        ]
+      },
+      "expected": {
+        "provider": "anthropic",
+        "model": "claude-sonnet-4-5-20250929",
+        "inputTokens": 205,
+        "outputTokens": 4,
+        "attributes": {
+          "gen_ai.response.id": "msg_usage_2",
+          "gen_ai.response.finish_reasons": ["end_turn"],
+          "gen_ai.usage.cache_read.input_tokens": 200,
+          "gen_ai.usage.cache_creation.input_tokens": 0
+        }
+      },
+      "servedUsage": { "input_tokens": 5, "cache_read_input_tokens": 200, "cache_creation_input_tokens": 0 },
+      "servedUsageAbsent": []
+    }
+  ]
+}

@@ -9,6 +9,8 @@ from .._json import canonical_json, dumps
 from .._serialize import UNDEFINED, to_json_value
 from .._tracer import RecordingSpan
 from ._common import (
+    CACHE_CREATION_TOKENS_ATTRIBUTE,
+    CACHE_READ_TOKENS_ATTRIBUTE,
     FINISH_REASONS_ATTRIBUTE,
     RESPONSE_ID_ATTRIBUTE,
     as_list,
@@ -20,8 +22,8 @@ from ._common import (
 )
 from ._recorded import RecordedLlmCall, recorded_finish_reasons, recorded_id, recorded_model, recorded_number
 
-CACHE_READ_TOKENS = "gen_ai.usage.cache_read.input_tokens"
-CACHE_CREATION_TOKENS = "gen_ai.usage.cache_creation.input_tokens"
+CACHE_READ_TOKENS = CACHE_READ_TOKENS_ATTRIBUTE
+CACHE_CREATION_TOKENS = CACHE_CREATION_TOKENS_ATTRIBUTE
 #: Reserved key on a recorded tool_use (server_tool_use, mcp_tool_use) block of a streamed
 #: message: the input JSON text exactly as the model streamed it. `input` holds the parsed value,
 #: which has lost the text's spacing, number forms (1.0) and key order; a replayed stream sends

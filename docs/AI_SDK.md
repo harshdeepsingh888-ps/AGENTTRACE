@@ -51,11 +51,13 @@ the most recently created one.
 - **Output:** the call's content parts (text, reasoning, tool calls, tool results, sources).
   - Each tool call's `input` is kept as the exact text the model sent.
 - **Model:** the response's model id.
-- **Token usage:** the input and output totals.
+- **Token usage:** the input and output totals. The input total (`inputTokens.total`) counts every prompt token, cached ones included.
 - **SDK attributes:**
 
   | Attribute | Value |
   | --- | --- |
+  | `gen_ai.usage.cache_read.input_tokens` | `inputTokens.cacheRead`, the prompt tokens read from the provider's cache, when the provider reports it |
+  | `gen_ai.usage.cache_creation.input_tokens` | `inputTokens.cacheWrite`, the prompt tokens written to the provider's cache, when the provider reports it |
   | `agenttrace.ai_sdk.finish_reason` | `{ unified, raw }` |
   | `agenttrace.ai_sdk.usage` | the full usage, nested as the AI SDK reports it |
   | `agenttrace.ai_sdk.response` | `{ id, modelId, timestamp }`, with `timestamp` as an ISO string |

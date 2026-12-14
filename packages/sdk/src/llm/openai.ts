@@ -7,6 +7,8 @@ import {
   patchMethod,
   readNumber,
   readString,
+  recordOpenAIUsage,
+  replayCachedDetails,
   resourceAt,
   RESPONSE_ID_ATTRIBUTE,
   type LlmAdapter,
@@ -30,13 +32,10 @@ export interface OpenAIClientLike {
 }
 
 function recordUsage(span: RecordingSpan, usage: unknown): void {
-  if (!isRecord(usage)) {
-    return;
-  }
-  // prompt_tokens already includes cached prompt tokens.
-  span.setUsage({
-    inputTokens: readNumber(usage, "prompt_tokens"),
-    outputTokens: readNumber(usage, "completion_tokens"),
+  recordOpenAIUsage(span, usage, {
+    input: "prompt_tokens",
+    output: "completion_tokens",
+    details: "prompt_tokens_details",
   });
 }
 
@@ -187,10 +186,19 @@ function isWholeCompletion(output: unknown): boolean {
   return isRecord(output) && Array.isArray(safeGet(output, "choices"));
 }
 
-function replayUsage(call: RecordedLlmCall) {
+function replayUsage(call: RecordedLlmCall): Record<string, unknown> {
   const prompt = call.usage.inputTokens ?? 0;
   const completion = call.usage.outputTokens ?? 0;
-  return { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion };
+  const usage: Record<string, unknown> = {
+    prompt_tokens: prompt,
+    completion_tokens: completion,
+    total_tokens: prompt + completion,
+  };
+  const details = replayCachedDetails(call);
+  if (details !== undefined) {
+    usage.prompt_tokens_details = details;
+  }
+  return usage;
 }
 
 /** A chat.completion rebuilt from a recorded call. */

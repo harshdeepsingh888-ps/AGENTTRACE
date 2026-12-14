@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 
 import {
+  CACHE_CREATION_TOKENS_ATTRIBUTE,
+  CACHE_READ_TOKENS_ATTRIBUTE,
   FINISH_REASONS_ATTRIBUTE,
   RESPONSE_ID_ATTRIBUTE,
   STREAM_INCOMPLETE_ATTRIBUTE,
@@ -303,10 +305,22 @@ function recordResult(
   span.setModel(typeof responseModel === "string" ? responseModel : modelIdOf(model), providerName(model));
 
   const usage = result.usage;
+  const inputTokens = read(usage, "inputTokens");
+  // inputTokens.total counts every prompt token, cached ones included; the
+  // cache parts are kept as attributes, as the OpenAI and Anthropic wrappers do.
   span.setUsage({
-    inputTokens: read(read(usage, "inputTokens"), "total"),
+    inputTokens: read(inputTokens, "total"),
     outputTokens: read(read(usage, "outputTokens"), "total"),
   });
+  for (const [key, attribute] of [
+    ["cacheRead", CACHE_READ_TOKENS_ATTRIBUTE],
+    ["cacheWrite", CACHE_CREATION_TOKENS_ATTRIBUTE],
+  ] as const) {
+    const count = read(inputTokens, key);
+    if (typeof count === "number" && Number.isFinite(count)) {
+      span.setSdkAttribute(attribute, count);
+    }
+  }
   const usageJson = toJsonValue(usage);
   if (usageJson !== undefined) {
     span.setSdkAttribute(AI_SDK_USAGE_ATTRIBUTE, usageJson);

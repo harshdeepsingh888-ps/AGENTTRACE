@@ -20,6 +20,10 @@ from .._tracer import RecordingSpan, StartSpanRequest, Tracer, get_default_trace
 STREAM_INCOMPLETE_ATTRIBUTE = "agenttrace.stream.incomplete"
 RESPONSE_ID_ATTRIBUTE = "gen_ai.response.id"
 FINISH_REASONS_ATTRIBUTE = "gen_ai.response.finish_reasons"
+#: Prompt tokens read from the provider's prompt cache: a part of the span's inputTokens.
+CACHE_READ_TOKENS_ATTRIBUTE = "gen_ai.usage.cache_read.input_tokens"
+#: Prompt tokens written to the provider's prompt cache: a part of the span's inputTokens.
+CACHE_CREATION_TOKENS_ATTRIBUTE = "gen_ai.usage.cache_creation.input_tokens"
 
 _WRAPPED_MARK = "__agenttrace_wrapped__"
 

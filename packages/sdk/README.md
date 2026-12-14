@@ -166,8 +166,19 @@ active span.
 | model | From the response (`gpt-4o-mini-2024-07-18`), else from the request |
 | input | The request parameters, minus any `AbortSignal`. The second argument (headers, timeouts) is never recorded |
 | output | Chat Completions: the assistant message, `choices[].message` (an array when `n > 1`). Responses: the response's `output` items. Anthropic: `{ role, content }` |
-| tokens | From `usage`: `prompt_tokens` and `completion_tokens`, or `input_tokens` and `output_tokens` for Responses and Anthropic. For Anthropic, `inputTokens` includes cache reads and cache writes, which are also kept as attributes |
-| attributes | `gen_ai.response.id` and `gen_ai.response.finish_reasons`. For Responses, the finish reason is `incomplete_details.reason` if there is one, else `status` |
+| tokens | From `usage`: `prompt_tokens` and `completion_tokens`, or `input_tokens` and `output_tokens` for Responses and Anthropic. `inputTokens` is every prompt token, cached ones included: for Anthropic, it adds the cache reads and cache writes to `input_tokens` |
+| attributes | `gen_ai.response.id` and `gen_ai.response.finish_reasons`. For Responses, the finish reason is `incomplete_details.reason` if there is one, else `status`. The cache counts below, when the response reports them |
+
+The cached part of `inputTokens` is kept in two attributes, set only when the
+response reports the count (0 included):
+
+| Attribute | OpenAI | Anthropic |
+| --- | --- | --- |
+| `gen_ai.usage.cache_read.input_tokens` | `usage.prompt_tokens_details.cached_tokens` (Chat Completions, including a stream's final usage chunk) or `usage.input_tokens_details.cached_tokens` (Responses) | `usage.cache_read_input_tokens` |
+| `gen_ai.usage.cache_creation.input_tokens` | Not reported by OpenAI | `usage.cache_creation_input_tokens` |
+
+A call served in a replay hands back these counts where the response had them,
+but its own span records no tokens: nothing was spent.
 
 A Responses API response with `status: "failed"` reaches you as the API
 returned it, and its span is marked `error` with the response's `error.code`
