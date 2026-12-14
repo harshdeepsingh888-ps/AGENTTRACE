@@ -78,7 +78,7 @@ def build_spans() -> list[dict[str, Any]]:
             pass
         root.set_attributes({"late": [NASTY, 1.0, -0.0]})
     assert at.flush(10)
-    spans = transport.spans + many_attributes_spans()
+    spans = transport.spans + large_spans()
     for span in spans:
         # The traceback names files on this machine.
         if "error" in span:
@@ -86,11 +86,22 @@ def build_spans() -> list[dict[str, Any]]:
     return spans
 
 
-def many_attributes_spans() -> list[dict[str, Any]]:
-    """A span with more attributes than the server takes: the SDK must cut them.
+def deep_list(levels: int) -> list[Any]:
+    root: list[Any] = []
+    cursor = root
+    for _ in range(levels):
+        child: list[Any] = []
+        cursor.append(child)
+        cursor = child
+    return root
 
-    Its own AgentTrace, so max_payload_bytes leaves the 300 attributes whole, and
-    ids that follow the first trace's.
+
+def large_spans() -> list[dict[str, Any]]:
+    """Spans past the server's limits unless the SDK cuts them: 300 attributes (the server
+    takes 256) and a 100,000-deep input (it takes 128 levels; the SDK keeps 64).
+
+    Their own AgentTrace, so max_payload_bytes leaves them whole, and ids that follow
+    the first trace's.
     """
     ids = itertools.count(1000)
     wall = itertools.count(1_767_225_700_000, 7)
@@ -105,14 +116,16 @@ def many_attributes_spans() -> list[dict[str, Any]]:
     many = {f"user.{index}": index for index in range(300)}
     with at.trace("many attributes", attributes=many) as root:
         root.set_attributes({"user.late": True})
+        with at.span("deep", kind="tool", input=deep_list(100_000)):
+            pass
     assert at.flush(10)
     return transport.spans
 
 
 def test_python_spans_fixture_is_up_to_date() -> None:
     spans = build_spans()
-    assert len(spans) == 6
-    many = spans[-1]["attributes"]
+    assert len(spans) == 7
+    many = next(span for span in spans if span["name"] == "many attributes")["attributes"]
     assert many["agenttrace.dropped_attributes"] == 77 and len(many) == 225
     text = json.dumps({"spans": spans}, indent=2, ensure_ascii=True) + "\n"
     if os.environ.get("AGENTTRACE_UPDATE_FIXTURES") == "1":
