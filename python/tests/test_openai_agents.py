@@ -7,7 +7,6 @@ not installed (it is in the dev extra).
 
 from __future__ import annotations
 
-from importlib.metadata import version
 from typing import Any
 
 import pytest
@@ -16,6 +15,7 @@ agents = pytest.importorskip("agents")
 
 from agents import (  # noqa: E402
     Agent,
+    ModelSettings,
     OpenAIResponsesModel,
     Runner,
     function_tool,
@@ -29,7 +29,6 @@ from agenttrace.testing import acassette_test  # noqa: E402
 from helpers import make_trace  # noqa: E402
 from llm_helpers import MockLlm, response_object  # noqa: E402
 
-AGENTS_VERSION = version("openai-agents")
 QUESTION = "Umbrella in Oslo?"
 ANSWER = "It's 14°C with light rain in Oslo: take an umbrella."
 
@@ -126,8 +125,8 @@ def assert_recorded(spans: list[dict[str, Any]]) -> None:
     assert {ask["parentSpanId"], tool["parentSpanId"], answer["parentSpanId"]} == {root["spanId"]}
     assert ask["provider"] == "openai" and ask["model"] == "gpt-4.1"
     assert ask["input"]["model"] == "gpt-4.1" and ask["input"]["input"][0]["content"] == QUESTION
-    # Streamed through with_streaming_response, whose raw-response header is not part of the input.
-    assert ask["input"]["extra_headers"] == {"User-Agent": f"Agents/Python {AGENTS_VERSION}"}
+    # The Agents SDK's User-Agent, and the raw-response header of a streamed call, are transport options.
+    assert "extra_headers" not in ask["input"]
     assert ask["output"] == [{"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "get_weather",
                               "arguments": '{"city":"Oslo"}', "status": "completed"}]
     assert (ask["inputTokens"], ask["outputTokens"]) == (50, 10)
@@ -211,15 +210,12 @@ async def test_a_cassette_test_of_a_run_passes_offline(streamed: bool, tmp_path)
     assert offline.mock.requests == [] and offline.tool_ran == []
 
 
-async def test_a_recording_from_another_openai_agents_version_does_not_match() -> None:
-    """The Agents SDK names its version in the User-Agent it passes as extra_headers, part of the recorded input:
-    after an upgrade, the model calls replay with input_mismatch (python/README.md says to record again)."""
+async def test_a_recording_from_another_openai_agents_version_still_matches() -> None:
+    """The Agents SDK names its version in the User-Agent it sends; headers are not recorded, so a cassette
+    survives an upgrade (as long as what it sends the model stays the same)."""
     at, cassette = await record(False)
-    for span in cassette["spans"]:
-        if span["kind"] == "llm":
-            span["input"]["extra_headers"]["User-Agent"] = "Agents/Python 0.0.1"
     offline = WeatherAgent(at, MockLlm("openai"))
+    offline.agent.model_settings = ModelSettings(extra_headers={"User-Agent": "Agents/Python 0.0.1"})
     result = await at.areplay(offline.run(False), cassette=cassette)
-    assert not result.outcome.ok
-    assert result.divergences[0].kind == "input_mismatch"
-    assert offline.mock.requests == []
+    assert result.outcome.value == ANSWER and result.divergences == []
+    assert result.calls["cached"] == 3 and offline.mock.requests == []

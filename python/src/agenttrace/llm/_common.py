@@ -104,18 +104,18 @@ def _is_not_given(value: Any) -> bool:
     return type(value).__name__ in ("NotGiven", "Omit")
 
 
+#: Keyword arguments that say how to send a call, not what to ask: never recorded, as the TypeScript SDK never
+#: records its transport options. A User-Agent (which the OpenAI Agents SDK sets per version), the raw-response
+#: header of with_raw_response and with_streaming_response, or a timeout then leave the recorded input, and its
+#: hash, unchanged. extra_body is kept: its fields go into the request body the model receives.
+TRANSPORT_OPTIONS = frozenset({"extra_headers", "extra_query", "timeout"})
+
+
 def request_input(params: dict[str, Any]) -> dict[str, Any]:
-    """The call's keyword arguments, without the providers' "not given" sentinels, and without the raw-response
-    header: the same call made through with_raw_response or with_streaming_response records the same input."""
-    recorded = {key: value for key, value in params.items() if not _is_not_given(value)}
-    headers = recorded.get("extra_headers")
-    if isinstance(headers, Mapping) and RAW_RESPONSE_HEADER in headers:
-        rest = {key: value for key, value in headers.items() if key != RAW_RESPONSE_HEADER}
-        if rest:
-            recorded["extra_headers"] = rest
-        else:
-            del recorded["extra_headers"]
-    return recorded
+    """The call's keyword arguments, without the providers' "not given" sentinels and the transport options."""
+    return {
+        key: value for key, value in params.items() if key not in TRANSPORT_OPTIONS and not _is_not_given(value)
+    }
 
 
 def raw_response_mode(params: dict[str, Any]) -> str | None:

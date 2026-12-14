@@ -100,7 +100,8 @@ anthropic_client = wrap_anthropic(Anthropic(), agent_trace=at)  # messages.creat
 ```
 
 - **What is recorded:** each call is an `llm` span with the request as its input, and the reply as its output
-  (messages, tool calls, content blocks). It also carries:
+  (messages, tool calls, content blocks). The input leaves out how the call was sent (`extra_headers`, `extra_query`,
+  `timeout`), as the TypeScript SDK does; `extra_body`, which the model receives, stays. It also carries:
   - the model and token usage. `inputTokens` is every prompt token, cached ones included;
   - the response ID;
   - the finish reasons;
@@ -237,9 +238,9 @@ answer = await ask("Umbrella in Oslo?")
   served, and a cassette test of the run calls no model.
 - **The Agents SDK's own tracing** is separate, and on by default: it sends its traces to OpenAI's platform. AgentTrace
   neither needs nor changes it; turn it off with `set_tracing_disabled(True)` if you do not want it.
-- **Upgrading openai-agents** changes the `User-Agent` it sends in `extra_headers`, which is part of each call's
-  recorded input. A recording made with another version then replays with `input_mismatch` on its model calls;
-  record the cassettes again after an upgrade.
+- **Upgrading openai-agents** keeps your recordings: the `User-Agent` it sends with its version is a header, and
+  headers are not recorded. A change in what it sends the model (its instructions, tool schemas or request fields)
+  still makes the model calls replay with `input_mismatch`; record the cassettes again then.
 - **Not covered:** the Agents SDK's `OpenAIChatCompletionsModel` goes through `chat.completions.create`, which is
   traced, but only the Responses API is tested here. The Responses WebSocket transport and the Realtime and voice
   pipelines make no call the wrapper sees. Hosted tools (web search, file search) run inside the model call: they show

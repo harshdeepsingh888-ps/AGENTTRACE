@@ -47,15 +47,21 @@ def test_with_raw_response_records_the_parsed_response_and_the_plain_input() -> 
     assert span["inputTokens"] == 12 and span["outputTokens"] == 5
 
 
-def test_other_extra_headers_stay_in_the_input() -> None:
+def test_transport_options_are_not_recorded_and_extra_body_is() -> None:
     at, transport = make_trace()
-    client = wrap_openai(MockLlm("openai").json(chat_completion()).client(), agent_trace=at)
+    mock = MockLlm("openai").json(chat_completion())
+    client = wrap_openai(mock.client(), agent_trace=at)
     with at.trace("agent"):
         client.chat.completions.with_raw_response.create(
-            model="gpt-4o-mini", messages=MESSAGES, extra_headers={"X-Team": "weather"}
+            model="gpt-4o-mini", messages=MESSAGES, extra_headers={"X-Team": "weather"},
+            extra_query={"debug": "1"}, timeout=30, extra_body={"metadata": {"team": "weather"}},
         ).parse()
     (span,) = llm_spans(at, transport)
-    assert span["input"]["extra_headers"] == {"X-Team": "weather"}
+    # How the call was sent is not recorded, as in the TypeScript SDK; what the model receives is.
+    assert span["input"] == {
+        "model": "gpt-4o-mini", "messages": MESSAGES, "extra_body": {"metadata": {"team": "weather"}}
+    }
+    assert "debug=1" in mock.requests[0]["url"]
 
 
 def test_a_raw_response_never_parsed_sends_no_span() -> None:
