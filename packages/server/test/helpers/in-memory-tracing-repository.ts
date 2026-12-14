@@ -181,7 +181,14 @@ function toOutline(span: IngestSpan): SpanOutline {
     hasOutput,
     payloadBytes:
       (hasInput ? jsonBytes(input) : 0) + (hasOutput ? jsonBytes(output) : 0) + jsonBytes(attributes),
+    replayMode: textAttribute(span, "agenttrace.replay.mode"),
   };
+}
+
+/** An attribute as the outline sends it: a string as is, any other value as its JSON text ("null" too), null without one. */
+function textAttribute(span: IngestSpan, key: string): string | null {
+  const value = span.attributes[key];
+  return value === undefined ? null : typeof value === "string" ? value : JSON.stringify(value);
 }
 
 /** Newest first: startTime DESC, then traceId DESC. */

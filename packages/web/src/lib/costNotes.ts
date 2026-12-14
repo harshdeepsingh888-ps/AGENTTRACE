@@ -1,4 +1,4 @@
-import type { JsonObject } from "../api/types";
+import type { JsonObject, SpanBase } from "../api/types";
 
 /**
  * What a span's estimate was based on, and why a span has none, in words.
@@ -213,4 +213,43 @@ export function unpricedCalls(
   const note = trace.unpricedCostNote ?? null;
   const reason = note === null ? "" : ` ${one ? "Why" : "Most often"}: ${costNoteText(note)}.`;
   return { text, title: `${sentence}${reason}` };
+}
+
+/** What a span outline carries to tell whether its trace's cost leaves it out. */
+export type CallCost = Pick<SpanBase, "kind" | "costUsd" | "inputTokens" | "outputTokens"> & {
+  costNote?: string | null | undefined;
+  replayMode?: string | null | undefined;
+};
+
+/**
+ * Whether the trace's cost leaves this span out: an LLM call that was
+ * made (not a replay's served or blocked step) and reports token counts,
+ * but has no cost. The rule unpricedLlmSpanCount counts by, so it also
+ * finds calls stored before cost notes or with estimation off. A server
+ * that does not send replayMode cannot tell a served step apart; there
+ * only the spans with a cost note count, which are all calls that were made.
+ */
+export function isUnpricedCall(span: CallCost): boolean {
+  if ((span.costNote ?? null) !== null) {
+    return true;
+  }
+  if (span.replayMode === undefined) {
+    return false;
+  }
+  return (
+    span.kind === "llm" &&
+    span.costUsd === null &&
+    (span.inputTokens !== null || span.outputTokens !== null) &&
+    (span.replayMode === null || span.replayMode === "live")
+  );
+}
+
+/**
+ * Why an unpriced call has no cost, in the span panel's short words; "no
+ * cost recorded" for one with no note, stored before cost notes or with
+ * estimation off, where the panel shows only "—".
+ */
+export function unpricedReason(span: Pick<CallCost, "costNote">): string {
+  const note = span.costNote ?? null;
+  return note === null ? "no cost recorded" : costNoteText(note);
 }

@@ -1,6 +1,16 @@
 import { describe, expect, test } from "vitest";
 
-import { cacheWriteSplit, COST_NOTES, costNoteText, costNoteTitle, pricingTerms, unpricedCalls } from "./costNotes";
+import {
+  cacheWriteSplit,
+  COST_NOTES,
+  costNoteText,
+  costNoteTitle,
+  isUnpricedCall,
+  pricingTerms,
+  unpricedCalls,
+  unpricedReason,
+  type CallCost,
+} from "./costNotes";
 
 const TIER = "agenttrace.llm.service_tier";
 const SPEED = "agenttrace.llm.speed";
@@ -121,5 +131,42 @@ describe("unpricedCalls", () => {
   test("nothing when every call is priced, or the server does not count them", () => {
     expect(unpricedCalls({ llmSpanCount: 27, unpricedLlmSpanCount: 0, unpricedCostNote: null })).toBeNull();
     expect(unpricedCalls({})).toBeNull();
+  });
+});
+
+describe("isUnpricedCall", () => {
+  const call: CallCost = { kind: "llm", costUsd: null, inputTokens: 120, outputTokens: 30, costNote: null, replayMode: null };
+
+  test("a call the trace's cost leaves out: with a note, or stored before notes or with estimation off", () => {
+    expect(isUnpricedCall({ ...call, costNote: "unknown_model" })).toBe(true);
+    expect(isUnpricedCall(call)).toBe(true);
+    expect(isUnpricedCall({ ...call, replayMode: "live" })).toBe(true);
+    expect(isUnpricedCall({ ...call, inputTokens: null })).toBe(true);
+  });
+
+  test("not a priced call, a call with no token counts, another kind of span, or a replay step that made no call", () => {
+    expect(isUnpricedCall({ ...call, costUsd: 0.0012 })).toBe(false);
+    expect(isUnpricedCall({ ...call, costUsd: 0 })).toBe(false);
+    expect(isUnpricedCall({ ...call, inputTokens: null, outputTokens: null })).toBe(false);
+    expect(isUnpricedCall({ ...call, kind: "tool" })).toBe(false);
+    expect(isUnpricedCall({ ...call, replayMode: "cached" })).toBe(false);
+    expect(isUnpricedCall({ ...call, replayMode: "blocked" })).toBe(false);
+    // Any replay mode but "live" is a step that made no call, a JSON null (sent as "null") included.
+    expect(isUnpricedCall({ ...call, replayMode: "null" })).toBe(false);
+  });
+
+  test("a server that does not send replayMode: only the spans with a note", () => {
+    const { replayMode: _replayMode, ...older } = call;
+    expect(isUnpricedCall(older)).toBe(false);
+    expect(isUnpricedCall({ ...older, costNote: "tier_unpriced" })).toBe(true);
+    expect(isUnpricedCall({ ...older, costNote: undefined })).toBe(false);
+  });
+
+  test("its reason, in the span panel's short words", () => {
+    expect(unpricedReason({ costNote: "unknown_model" })).toBe("no list price for this model");
+    expect(unpricedReason({ costNote: "tier_unpriced" })).toBe("no list price for this tier or speed");
+    expect(unpricedReason({ costNote: "a_newer_reason" })).toBe("no estimate");
+    expect(unpricedReason({ costNote: null })).toBe("no cost recorded");
+    expect(unpricedReason({})).toBe("no cost recorded");
   });
 });

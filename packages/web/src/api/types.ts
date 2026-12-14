@@ -108,6 +108,12 @@ export interface SpanOutlineNode extends SpanBase {
   hasInput: boolean;
   hasOutput: boolean;
   payloadBytes: number;
+  /**
+   * The span's agenttrace.replay.mode attribute: "cached", "live" or
+   * "blocked" in a replay, any other value as its JSON text, null without
+   * one. Absent from a server before it.
+   */
+  replayMode?: string | null;
   children: SpanOutlineNode[];
 }
 

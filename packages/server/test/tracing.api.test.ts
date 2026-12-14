@@ -992,7 +992,7 @@ test("payloads=false returns the same tree without input, output and attributes"
         startTime: "2026-01-01T00:00:02.500Z",
         endTime: "2026-01-01T00:00:02.600Z",
         input: null,
-        attributes: { "gen_ai.request.temperature": 0.2 },
+        attributes: { "gen_ai.request.temperature": 0.2, "agenttrace.replay.mode": "cached" },
       }),
     ],
   });
@@ -1017,8 +1017,10 @@ test("payloads=false returns the same tree without input, output and attributes"
     }
     // Every other field is unchanged.
     const { input, output, attributes, children, ...rest } = original;
-    const { hasInput, hasOutput, payloadBytes, children: outlineChildren, ...outlineRest } = node;
+    const { hasInput, hasOutput, payloadBytes, replayMode, children: outlineChildren, ...outlineRest } = node;
     assert.deepEqual(outlineRest, rest);
+    // The one attribute an outline keeps.
+    assert.equal(replayMode, (attributes as Record<string, unknown>)["agenttrace.replay.mode"] ?? null);
     assert.equal(hasInput, "input" in original);
     assert.equal(hasOutput, "output" in original);
     assert.equal(

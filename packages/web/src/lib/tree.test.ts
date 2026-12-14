@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { outlineSpan } from "../test/spans";
-import { ancestorIds, compareSpans, firstError, flattenTree, indexSpans, type SpanRow } from "./tree";
+import { ancestorIds, compareSpans, firstError, firstInTreeOrder, flattenTree, indexSpans, type SpanRow } from "./tree";
 
 function names(rows: ReturnType<typeof flattenTree>): string[] {
   return rows.map((row) => (row.type === "span" ? `${"  ".repeat(row.depth)}${row.span.name}` : "--orphans--"));
@@ -107,5 +107,32 @@ describe("compareSpans and firstError", () => {
     expect(firstError(indexSpans([root], [early]))?.spanId).toBe("early");
     expect(firstError(indexSpans([root], []))?.spanId).toBe("late");
     expect(firstError(indexSpans([outlineSpan({ name: "fine" })], []))).toBeNull();
+  });
+});
+
+describe("firstInTreeOrder", () => {
+  const named = (...names: string[]) => (span: { name: string }) => names.includes(span.name);
+
+  it("goes top to bottom as the tree lists spans: each before its children, orphans last", () => {
+    const { roots, orphans } = sample();
+    expect(firstInTreeOrder(roots, orphans, named("child 2", "grandchild"))?.spanId).toBe("c1");
+    expect(firstInTreeOrder(roots, orphans, named("orphan child", "child 2"))?.spanId).toBe("b2");
+    expect(firstInTreeOrder(roots, orphans, named("orphan child"))?.spanId).toBe("o2");
+    expect(firstInTreeOrder(roots, orphans, named("nothing"))).toBeNull();
+  });
+
+  it("is the tree's order, not start time: a deep span listed first wins over a later root that started earlier", () => {
+    const late = outlineSpan({ spanId: "b1", name: "late child", startTime: "2026-01-01T00:00:09.000Z" });
+    const first = outlineSpan({ spanId: "a1", name: "first", startTime: "2026-01-01T00:00:00.000Z" }, [late]);
+    const second = outlineSpan({ spanId: "a2", name: "second", startTime: "2026-01-01T00:00:05.000Z" });
+    expect(firstInTreeOrder([first, second], [], named("late child", "second"))?.spanId).toBe("b1");
+  });
+
+  it("does not overflow the stack on a 5,000-span chain", () => {
+    let chain = outlineSpan({ spanId: "z", name: "bottom" });
+    for (let depth = 0; depth < 5000; depth += 1) {
+      chain = outlineSpan({ spanId: `s${depth}`, name: "link" }, [chain]);
+    }
+    expect(firstInTreeOrder([chain], [], named("bottom"))?.spanId).toBe("z");
   });
 });

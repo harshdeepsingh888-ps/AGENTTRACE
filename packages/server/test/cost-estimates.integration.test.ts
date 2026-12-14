@@ -33,6 +33,42 @@ interface SpanJson {
   children: SpanJson[];
 }
 
+/** What an outline span carries to tell an unpriced LLM call. */
+interface OutlineSpanJson {
+  spanId: string;
+  kind: string;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+  replayMode: string | null;
+  children: OutlineSpanJson[];
+}
+
+/**
+ * The outline spans the trace's unpricedLlmSpanCount counts, by the rule
+ * the web UI marks them with (isUnpricedCall in packages/web), in span ID order.
+ */
+function unpricedInOutline(spans: OutlineSpanJson[]): string[] {
+  const found: string[] = [];
+  const stack = [...spans];
+  for (let span = stack.pop(); span !== undefined; span = stack.pop()) {
+    if (
+      span.kind === "llm" &&
+      span.costUsd === null &&
+      (span.inputTokens !== null || span.outputTokens !== null) &&
+      (span.replayMode === null || span.replayMode === "live")
+    ) {
+      found.push(span.spanId);
+    }
+    stack.push(...span.children);
+  }
+  return found.sort();
+}
+
+function flattenOutline(spans: OutlineSpanJson[]): OutlineSpanJson[] {
+  return spans.flatMap((span) => [span, ...flattenOutline(span.children)]);
+}
+
 interface CoverageJson {
   llmSpanCount: number;
   unpricedLlmSpanCount: number;
@@ -695,7 +731,15 @@ describe(
         unpricedCostNote,
       });
       assert.deepEqual(coverage((await api.get<TraceJson>(`/v1/traces/${traceId}`)).trace), expected);
-      assert.deepEqual(coverage((await api.get<TraceJson>(`/v1/traces/${traceId}?payloads=false`)).trace), expected);
+      const outline = await api.get<{ trace: CoverageJson; spans: OutlineSpanJson[] }>(`/v1/traces/${traceId}?payloads=false`);
+      assert.deepEqual(coverage(outline.trace), expected);
+      // The outline has what it takes to find the same spans, the one stored before cost notes included.
+      assert.deepEqual(unpricedInOutline(outline.spans), [
+        "a000000000000004",
+        "a000000000000005",
+        "a000000000000006",
+        "a000000000000009",
+      ]);
       const page = await api.get<{ traces: Array<CoverageJson & { traceId: string }> }>(
         `/v1/traces?q=${encodeURIComponent(root)}`,
       );
@@ -720,6 +764,26 @@ describe(
         unpricedCostNote: "tier_unpriced",
       });
 
+      // A replay mode that is there but not a string is still a replay step, as the
+      // estimator reads it: not counted, and the outline sends its JSON text.
+      const odd = newTraceId();
+      await api.postSpans([
+        span(odd, "a000000000000001", { kind: "agent" }),
+        span(odd, "a000000000000002", { ...MINI, model: "gpt-9", attributes: { "agenttrace.replay.mode": null } }),
+        span(odd, "a000000000000003", { ...MINI, model: "gpt-9", attributes: { "agenttrace.replay.mode": 5 } }),
+      ]);
+      const oddOutline = await api.get<{ trace: CoverageJson; spans: OutlineSpanJson[] }>(
+        `/v1/traces/${odd}?payloads=false`,
+      );
+      assert.deepEqual(coverage(oddOutline.trace), { llmSpanCount: 2, unpricedLlmSpanCount: 0, unpricedCostNote: null });
+      const oddSpans = [...flattenOutline(oddOutline.spans)].map((item) => [item.spanId, item.replayMode]);
+      assert.deepEqual(oddSpans.sort(), [
+        ["a000000000000001", null],
+        ["a000000000000002", "null"],
+        ["a000000000000003", "5"],
+      ]);
+      assert.deepEqual(unpricedInOutline(oddOutline.spans), []);
+
       // No LLM spans at all.
       const tools = newTraceId();
       await api.postSpans([span(tools, "a000000000000001", { kind: "tool" })]);
@@ -740,6 +804,8 @@ describe(
       ]);
       const { trace } = await api.get<TraceJson>(`/v1/traces/${traceId}`);
       assert.deepEqual([trace.llmSpanCount, trace.unpricedLlmSpanCount, trace.unpricedCostNote], [2, 1, null]);
+      const outline = await api.get<{ spans: OutlineSpanJson[] }>(`/v1/traces/${traceId}?payloads=false`);
+      assert.deepEqual(unpricedInOutline(outline.spans), ["a000000000000002"]);
     });
 
     test("rows stored before migration 007 have no source; a cost among them reads as reported", async () => {

@@ -13,7 +13,8 @@ import { SpanTree, type ScrollTarget } from "../components/SpanTree";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatDuration, formatTimestamp, formatTokenPair } from "../lib/format";
 import { replayPlan } from "../lib/replay";
-import { ancestorIds, firstError, flattenTree, indexSpans } from "../lib/tree";
+import { isUnpricedCall } from "../lib/costNotes";
+import { ancestorIds, firstError, firstInTreeOrder, flattenTree, indexSpans } from "../lib/tree";
 import { timeWindow } from "../lib/waterfall";
 
 function Stat({ label, children }: { label: string; children: ReactNode }) {
@@ -194,6 +195,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
   const rows = useMemo(() => flattenTree(spans, orphans, collapsed), [spans, orphans, collapsed]);
   const timeline = useMemo(() => timeWindow(trace.startTime, trace.endTime), [trace.startTime, trace.endTime]);
   const failed = useMemo(() => firstError(index), [index]);
+  const unpriced = useMemo(() => firstInTreeOrder(spans, orphans, isUnpricedCall), [spans, orphans]);
   const selected = selectedId === null ? null : (index.get(selectedId)?.span ?? null);
   const replay = useMemo(
     () => (selected === null ? undefined : replayPlan(spans, selected.spanId)),
@@ -298,7 +300,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
           <Stat label="Tokens in / out">{formatTokenPair(trace.inputTokens, trace.outputTokens)}</Stat>
           <Stat label="Cost">
             <Cost usd={trace.costUsd} source={trace.costSource} />
-            <UnpricedCalls trace={trace} />
+            <UnpricedCalls trace={trace} onJump={unpriced === null ? undefined : () => reveal(unpriced.spanId)} />
           </Stat>
           <Stat label="Trace ID">
             <span className="flex items-center gap-2">

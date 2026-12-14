@@ -128,3 +128,28 @@ export function firstError(index: ReadonlyMap<string, SpanIndexEntry>): SpanOutl
   }
   return first;
 }
+
+/**
+ * The first span that `matches`, top to bottom as the tree lists them
+ * with every branch open: each span before its children, orphans last.
+ * Iterative, like flattenTree.
+ */
+export function firstInTreeOrder(
+  roots: readonly SpanOutlineNode[],
+  orphans: readonly SpanOutlineNode[],
+  matches: (span: SpanOutlineNode) => boolean,
+): SpanOutlineNode | null {
+  const stack = [...roots, ...orphans].reverse();
+  for (let span = stack.pop(); span !== undefined; span = stack.pop()) {
+    if (matches(span)) {
+      return span;
+    }
+    for (let index = span.children.length - 1; index >= 0; index -= 1) {
+      const child = span.children[index];
+      if (child !== undefined) {
+        stack.push(child);
+      }
+    }
+  }
+  return null;
+}

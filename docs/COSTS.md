@@ -228,6 +228,12 @@ and `· 3 unpriced` in the trace list, with the reason on hover, and
 nothing when every call that ran is priced. A replay's served and
 blocked steps made no call, so they are not counted.
 
+In the span tree, each of those calls has a small `no $` marker, with
+its reason on hover and in the row's accessible name ("no cost recorded"
+for one stored before cost notes or with estimation off). Clicking the
+header's count selects the first of them in tree order, opening its
+parents.
+
 ## Your own prices
 
 Set `AGENTTRACE_PRICES_FILE` to a JSON file with the same schema as the
