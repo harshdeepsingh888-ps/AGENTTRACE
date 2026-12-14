@@ -207,6 +207,19 @@ over it for the date of the prices: "Estimated from list prices dated
 estimate is made once, when the span is stored, and does not change when
 the table does, so an older estimate may come from an older table.
 
+Next to an estimate, the span panel names the tier or speed it was
+priced at, `≈$0.012 · fast`, and under it the cache writes by lifetime
+that the span reports, `writes: 600 × 5m, 400 × 1h`. A standard tier,
+and a split that does not add up to the writes (which the estimate then
+does not use), show nothing.
+
+When an LLM span reports token counts and gets no estimate, the server
+says why in the span's `costNote`, for example `"unknown_model"` or
+`"tier_unpriced"`, and the span panel shows the reason in place of a
+dash: "no list price for the priority tier". Like the estimate, the
+note is made once, when the span is stored. The codes are listed in
+[INGESTION_API.md](INGESTION_API.md#cost-notes).
+
 ## Your own prices
 
 Set `AGENTTRACE_PRICES_FILE` to a JSON file with the same schema as the
@@ -300,7 +313,8 @@ the server after changing it.
 ## Turning it off
 
 `AGENTTRACE_ESTIMATE_COSTS=false` (or `0`) turns estimation off: spans
-keep the costs they report, and the rest have none. `true`, `1` or unset
+keep the costs they report, and the rest have neither a cost nor a
+`costNote`. `true`, `1` or unset
 turns it on. Any other value stops the server at startup. A prices file
 is still checked when estimation is off.
 
@@ -309,7 +323,7 @@ is still checked when estimation is off.
 Estimates are made when spans arrive. Spans stored before this version
 are not updated, and there is no backfill: their cost stays as it was
 (`null` for most LLM calls), and a cost they have reads as
-`"reported"`.
+`"reported"`. Spans stored before cost notes have no `costNote`.
 
 ## Limits
 

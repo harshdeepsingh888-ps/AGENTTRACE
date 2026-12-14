@@ -525,6 +525,15 @@ The API never confirms that a trace exists outside the caller's project.
     server only: a `costSource` in a request is ignored. Spans stored
     before cost estimates existed have none recorded, and a cost they have
     reads as `"reported"`.
+  - `costNote` (string or null): why an LLM span that reports token
+    counts has no cost, as one of the [cost notes](#cost-notes) below.
+    `null` whenever the span has a cost, and for every span the server
+    did not try to estimate: one that is not `"llm"`, reports a cost or
+    no token counts, is a replay step that made no call
+    (`agenttrace.replay.mode` `"cached"` or `"blocked"`), or arrived
+    while estimation was off. Set by the server only, when it stores the
+    span, like an estimate: a `costNote` in a request is ignored, and
+    spans stored before cost notes existed have none.
   - `children` (array of span nodes).
 - Children, roots and orphans are each sorted by `startTime`, then
   `sequence` (spans without one come after those with one), then
@@ -535,6 +544,28 @@ The API never confirms that a trace exists outside the caller's project.
 **Size:** v1 returns the whole trace in one response, with no pagination
 of spans inside a trace. Add `?payloads=false` for a response without
 the prompts and responses, and fetch those one span at a time.
+
+### Cost notes
+
+Why an LLM span with token counts got no estimate. The server checks in
+this order and gives the first that applies: what the span itself gets
+wrong before what the price table lacks. A newer server may add codes:
+read one you do not know as "no estimate". See [docs/COSTS.md](COSTS.md)
+for the prices behind them.
+
+| `costNote` | The span |
+| --- | --- |
+| `no_model` | Names no `model` |
+| `no_token_count` | Has `inputTokens` or `outputTokens`, not both |
+| `cache_count_invalid` | Has a `gen_ai.usage.cache_read.input_tokens` or `gen_ai.usage.cache_creation.input_tokens` that is not a whole number of tokens, 0 or more |
+| `cache_exceeds_input` | Reports cache reads and writes that add up to more than `inputTokens`, which includes them |
+| `unknown_model` | Names a model the price table has no entry for, with that provider. Also a model id two providers share, sent without a provider |
+| `tier_invalid` | Has an `agenttrace.llm.service_tier` or `agenttrace.llm.speed` that is not text |
+| `tier_unpriced` | Names a tier or speed the table has no prices for, for this model: for example Anthropic's Priority Tier, an unknown speed, or another tier at fast speed |
+| `long_context_unpriced` | Has a prompt long enough for long-context prices the table does not have, for this model and tier |
+| `cache_read_unpriced` | Read from the cache, and the table has no cache-read price for the model |
+| `cache_write_unpriced` | Wrote to the cache, and the table has no cache-write price for the model |
+| `too_large` | Would cost $1,000,000 or more, which `costUsd` cannot hold |
 
 ### payloads=false
 
@@ -806,6 +837,7 @@ curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
       "outputTokens": null,
       "costUsd": null,
       "costSource": null,
+      "costNote": null,
       "attributes": {},
       "input": { "question": "Do I need an umbrella in Oslo today?" },
       "output": { "answer": "I couldn't reach the weather service, so I can't say for sure." },
@@ -828,6 +860,7 @@ curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
           "outputTokens": 38,
           "costUsd": 0.001806,
           "costSource": "reported",
+          "costNote": null,
           "attributes": { "gen_ai.request.temperature": 0.2 },
           "input": [{ "role": "user", "content": "Do I need an umbrella in Oslo today?" }],
           "output": [
@@ -852,6 +885,7 @@ curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
               "outputTokens": null,
               "costUsd": null,
               "costSource": null,
+              "costNote": null,
               "attributes": {},
               "input": { "city": "Oslo" },
               "durationMs": 5000,

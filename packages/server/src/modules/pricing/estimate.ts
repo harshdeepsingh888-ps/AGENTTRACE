@@ -1,4 +1,4 @@
-import type { IngestSpan } from "../tracing/types";
+import type { CostNote, IngestSpan } from "../tracing/types";
 import { priceKey, type PriceEntry, type TierPrices, type TokenPrices } from "./price-table";
 
 /** OpenTelemetry GenAI semantic-convention names; the SDKs and OTLP exporters use them. */
@@ -121,27 +121,32 @@ function tierPrices(entry: PriceEntry, tier: string | null): TierPrices | null {
   return tiers !== undefined && Object.hasOwn(tiers, tier) ? (tiers[tier] as TierPrices) : null;
 }
 
+/** A cost, or why there is none. */
+type Priced = { costUsd: number; costNote: null } | { costUsd: null; costNote: CostNote };
+
+const noCost = (costNote: CostNote): Priced => ({ costUsd: null, costNote });
+
 /**
  * The prices a prompt of `inputTokens` pays on `tier`: the tier's own
  * long-context prices above its threshold. A tier without long-context
  * prices of its own has none above the entry's threshold: the page does
- * not say what they are. Null when the table has no price.
+ * not say what they are. A CostNote when the table has no price.
  */
-function pricesFor(entry: PriceEntry, tier: string | null, inputTokens: number): TokenPrices | null {
+function pricesFor(entry: PriceEntry, tier: string | null, inputTokens: number): TokenPrices | CostNote {
   const base = tierPrices(entry, tier);
   if (base === null) {
-    return null;
+    return "tier_unpriced";
   }
   const long = base.longContext;
   if (long === undefined) {
     const entryLong = entry.longContext;
-    return entryLong !== undefined && inputTokens >= entryLong.fromInputTokens ? null : base;
+    return entryLong !== undefined && inputTokens >= entryLong.fromInputTokens ? "long_context_unpriced" : base;
   }
   if (inputTokens < long.fromInputTokens) {
     return base;
   }
   if (long.input === undefined || long.output === undefined) {
-    return null;
+    return "long_context_unpriced";
   }
   const prices: TokenPrices = { input: long.input, output: long.output };
   if (long.cacheRead !== undefined) prices.cacheRead = long.cacheRead;
@@ -188,21 +193,26 @@ function cacheWriteCost(prices: TokenPrices, writes: number, shortWrites: number
  * when the result would not fit cost_usd.
  */
 export function computeCost(entry: PriceEntry, usage: TokenUsage, tier: string | null = null): number | null {
-  const prices = pricesFor(entry, tier, usage.inputTokens);
-  if (prices === null) {
-    return null;
-  }
+  return priceUsage(entry, usage, tier).costUsd;
+}
+
+/** computeCost, with the reason when there is no cost. */
+function priceUsage(entry: PriceEntry, usage: TokenUsage, tier: string | null): Priced {
   const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens } = usage;
+  const uncached = inputTokens - cacheReadTokens - cacheWriteTokens;
+  if (uncached < 0) {
+    return noCost("cache_exceeds_input");
+  }
+  const prices = pricesFor(entry, tier, inputTokens);
+  if (typeof prices === "string") {
+    return noCost(prices);
+  }
   if (cacheReadTokens > 0 && prices.cacheRead === undefined) {
-    return null;
+    return noCost("cache_read_unpriced");
   }
   const writeCost = cacheWriteCost(prices, cacheWriteTokens, usage.cacheWriteShortTokens);
   if (writeCost === null) {
-    return null;
-  }
-  const uncached = inputTokens - cacheReadTokens - cacheWriteTokens;
-  if (uncached < 0) {
-    return null;
+    return noCost("cache_write_unpriced");
   }
 
   // Tokens × USD per million tokens; × 100 gives units of $0.00000001,
@@ -210,7 +220,7 @@ export function computeCost(entry: PriceEntry, usage: TokenUsage, tier: string |
   const perMillion =
     uncached * prices.input + cacheReadTokens * (prices.cacheRead ?? 0) + writeCost + outputTokens * prices.output;
   const cost = Math.round(perMillion * 100) / 1e8;
-  return Number.isFinite(cost) && cost < COST_LIMIT ? cost : null;
+  return Number.isFinite(cost) && cost < COST_LIMIT ? { costUsd: cost, costNote: null } : noCost("too_large");
 }
 
 /** A token-count attribute: 0 when absent, null when present but not a count. */
@@ -280,30 +290,52 @@ function shortCacheWrites(span: IngestSpan, writes: number): number | undefined 
  * recording and a "blocked" one never ran, so neither costs anything.
  */
 export function estimateSpanCost(index: PriceIndex, span: IngestSpan): number | null {
+  return explainSpanCost(index, span).costUsd;
+}
+
+/**
+ * estimateSpanCost, with the reason when an LLM span that reports token
+ * counts gets no estimate. The checks run in COST_NOTES order, so a span
+ * that fails several ways gets the first: what the span itself gets wrong
+ * before what the table lacks. No reason (null) for a span the estimator
+ * does not apply to: not an LLM call, a reported cost, no token counts at
+ * all, or a replay step that made no call.
+ */
+export function explainSpanCost(index: PriceIndex, span: IngestSpan): { costUsd: number | null; costNote: CostNote | null } {
+  const none = { costUsd: null, costNote: null };
   if (span.kind !== "llm" || span.costUsd !== null) {
-    return null;
+    return none;
   }
-  if (span.model === null || span.inputTokens === null || span.outputTokens === null) {
-    return null;
+  if (span.inputTokens === null && span.outputTokens === null) {
+    return none;
   }
   if (
     Object.prototype.hasOwnProperty.call(span.attributes, REPLAY_MODE_ATTRIBUTE) &&
     span.attributes[REPLAY_MODE_ATTRIBUTE] !== "live"
   ) {
-    return null;
+    return none;
   }
-  const tier = pricingTier(span);
-  if (tier === undefined) {
-    return null;
+  if (span.model === null) {
+    return noCost("no_model");
+  }
+  if (span.inputTokens === null || span.outputTokens === null) {
+    return noCost("no_token_count");
   }
   const cacheReadTokens = tokenAttribute(span, CACHE_READ_ATTRIBUTE);
   const cacheWriteTokens = tokenAttribute(span, CACHE_CREATION_ATTRIBUTE);
   if (cacheReadTokens === null || cacheWriteTokens === null) {
-    return null;
+    return noCost("cache_count_invalid");
+  }
+  if (cacheReadTokens + cacheWriteTokens > span.inputTokens) {
+    return noCost("cache_exceeds_input");
   }
   const entry = index.find(normalizeProvider(span.provider), span.model);
   if (entry === null) {
-    return null;
+    return noCost("unknown_model");
+  }
+  const tier = pricingTier(span);
+  if (tier === undefined) {
+    return noCost(tierIsText(span) ? "tier_unpriced" : "tier_invalid");
   }
   const usage: TokenUsage = {
     inputTokens: span.inputTokens,
@@ -315,17 +347,30 @@ export function estimateSpanCost(index: PriceIndex, span: IngestSpan): number | 
   if (shortWrites !== undefined) {
     usage.cacheWriteShortTokens = shortWrites;
   }
-  return computeCost(entry, usage, tier);
+  return priceUsage(entry, usage, tier);
+}
+
+/** Whether the span's tier and speed, where present, are text. */
+function tierIsText(span: IngestSpan): boolean {
+  return [SERVICE_TIER_ATTRIBUTE, SPEED_ATTRIBUTE].every(
+    (key) => !Object.prototype.hasOwnProperty.call(span.attributes, key) || typeof span.attributes[key] === "string",
+  );
 }
 
 export type CostEstimator = (spans: readonly IngestSpan[]) => IngestSpan[];
 
-/** Fills in costUsd, marked "estimated", wherever estimateSpanCost has one. */
+/**
+ * Fills in costUsd, marked "estimated", wherever explainSpanCost has one,
+ * and costNote wherever it says why there is none.
+ */
 export function createCostEstimator(entries: readonly PriceEntry[]): CostEstimator {
   const index = createPriceIndex(entries);
   return (spans) =>
     spans.map((span) => {
-      const costUsd = estimateSpanCost(index, span);
-      return costUsd === null ? span : { ...span, costUsd, costSource: "estimated" };
+      const { costUsd, costNote } = explainSpanCost(index, span);
+      if (costUsd !== null) {
+        return { ...span, costUsd, costSource: "estimated" };
+      }
+      return costNote === null ? span : { ...span, costNote };
     });
 }

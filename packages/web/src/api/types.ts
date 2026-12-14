@@ -89,6 +89,11 @@ export interface SpanBase {
   outputTokens: number | null;
   costUsd: number | null;
   costSource?: CostSource | null;
+  /**
+   * Why an LLM span with token counts has no estimate: one of COST_NOTES,
+   * or a code a newer server added. Absent from a server before cost notes.
+   */
+  costNote?: string | null;
   durationMs: number;
 }
 
