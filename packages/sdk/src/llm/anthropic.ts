@@ -105,6 +105,25 @@ function reportedFields(usage: Record<string, unknown>): Record<string, unknown>
   return reported;
 }
 
+/**
+ * A message_delta's usage merged over the usage so far: what it reports
+ * replaces, what it omits or sends as null is kept. cache_creation is
+ * merged the same way one level down, so a delta that reports only one
+ * of its TTL parts keeps the other.
+ */
+function mergeUsage(
+  earlier: Record<string, unknown> | undefined,
+  delta: Record<string, unknown>,
+): Record<string, unknown> {
+  const merged = { ...earlier, ...reportedFields(delta) };
+  const earlierSplit = earlier === undefined ? undefined : safeGet(earlier, "cache_creation");
+  const deltaSplit = safeGet(delta, "cache_creation");
+  if (isRecord(earlierSplit) && isRecord(deltaSplit)) {
+    merged.cache_creation = { ...earlierSplit, ...reportedFields(deltaSplit) };
+  }
+  return merged;
+}
+
 function recordMessageFields(span: RecordingSpan, message: Record<string, unknown>): void {
   span.setModel(readString(message, "model"));
   const id = readString(message, "id");
@@ -181,7 +200,7 @@ function createAccumulator(): StreamAccumulator {
         if (isRecord(usage)) {
           // Cumulative: the last message_delta has the final count.
           outputTokens = readNumber(usage, "output_tokens") ?? outputTokens;
-          inputUsage = { ...inputUsage, ...reportedFields(usage) };
+          inputUsage = mergeUsage(inputUsage, usage);
         }
       }
     },

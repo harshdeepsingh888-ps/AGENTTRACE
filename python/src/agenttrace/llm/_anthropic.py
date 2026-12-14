@@ -80,6 +80,18 @@ def _reported_fields(usage: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in usage.items() if value is not None}
 
 
+def _merge_usage(earlier: dict[str, Any] | None, delta: dict[str, Any]) -> dict[str, Any]:
+    """A message_delta's usage merged over the usage so far: what it reports replaces, what it omits
+    or sends as None is kept. cache_creation is merged the same way one level down, so a delta that
+    reports only one of its TTL parts keeps the other."""
+    merged = {**(earlier or {}), **_reported_fields(delta)}
+    earlier_split = (earlier or {}).get("cache_creation")
+    delta_split = delta.get("cache_creation")
+    if isinstance(earlier_split, dict) and isinstance(delta_split, dict):
+        merged["cache_creation"] = {**earlier_split, **_reported_fields(delta_split)}
+    return merged
+
+
 def _record_message_fields(span: RecordingSpan, message: dict[str, Any]) -> None:
     span.set_model(read_string(message, "model"))
     message_id = read_string(message, "id")
@@ -141,7 +153,7 @@ class _Accumulator:
             if isinstance(usage, dict):
                 tokens = read_number(usage, "output_tokens")
                 self.output_tokens = tokens if tokens is not None else self.output_tokens
-                self.input_usage = {**(self.input_usage or {}), **_reported_fields(usage)}
+                self.input_usage = _merge_usage(self.input_usage, usage)
 
     def finish(self, span: RecordingSpan) -> BaseException | None:
         if self.message is not None:
