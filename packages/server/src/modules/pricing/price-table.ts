@@ -1,13 +1,23 @@
 import builtInPriceData from "./prices.json";
 
-/** USD per million tokens for one price tier. */
+/** USD per million tokens. */
 export interface TokenPrices {
   input: number;
   output: number;
   /** Cached prompt tokens read. Absent: the provider lists no price. */
   cacheRead?: number;
-  /** Prompt tokens written to the cache. Absent: the provider lists no price. */
+  /**
+   * Prompt tokens written to the cache, at the longest-lived write's price
+   * (Anthropic's 1-hour write, OpenAI's 12-hour write). Absent: the provider
+   * lists no price.
+   */
   cacheWrite?: number;
+  /**
+   * Prompt tokens written to the shorter-lived cache (Anthropic's 5-minute
+   * write, OpenAI's 30-minute write). Used only for a span that splits its
+   * writes by lifetime; every other write pays cacheWrite.
+   */
+  cacheWriteShort?: number;
 }
 
 /**
@@ -20,6 +30,16 @@ export interface LongContextPrices extends Partial<TokenPrices> {
   fromInputTokens: number;
 }
 
+/**
+ * Prices for a call the provider served on another tier or at another speed
+ * (priority, flex, fast, ...): the same fields as the entry's own prices.
+ * The tier's longContext replaces the entry's; when the entry has one and
+ * the tier does not, prompts above the entry's threshold get no estimate.
+ */
+export interface TierPrices extends TokenPrices {
+  longContext?: LongContextPrices;
+}
+
 export interface PriceEntry extends TokenPrices {
   /**
    * As the span names it, lowercased up to the first ".": "openai",
@@ -29,6 +49,12 @@ export interface PriceEntry extends TokenPrices {
   /** The model id, matched exactly (after removing one date suffix). */
   model: string;
   longContext?: LongContextPrices;
+  /**
+   * Keyed by the tier the span reports (agenttrace.llm.service_tier), or
+   * "fast" for agenttrace.llm.speed "fast". A call on a tier not listed
+   * here gets no estimate: it is never priced at the standard rates.
+   */
+  tiers?: Record<string, TierPrices>;
   /** Where the prices come from. Every built-in entry has one. */
   source?: string;
   /** When they were last checked there (YYYY-MM-DD). */
@@ -58,13 +84,20 @@ const ENTRY_KEYS = new Set([
   "output",
   "cacheRead",
   "cacheWrite",
+  "cacheWriteShort",
   "longContext",
+  "tiers",
   "source",
   "verifiedOn",
   "note",
 ]);
-const LONG_CONTEXT_KEYS = new Set(["fromInputTokens", "input", "output", "cacheRead", "cacheWrite"]);
+const LONG_CONTEXT_KEYS = new Set(["fromInputTokens", "input", "output", "cacheRead", "cacheWrite", "cacheWriteShort"]);
+const TIER_KEYS = new Set(["input", "output", "cacheRead", "cacheWrite", "cacheWriteShort", "longContext"]);
 const PROVIDER_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
+/** A tier as a span names it; "default" and "standard" mean the entry's own prices. */
+const TIER_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
+const STANDARD_TIER_NAMES = new Set(["default", "standard"]);
+const MAX_TIER_NAME_LENGTH = 64;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 /** model and provider share the span's 256-character label limit. */
 const MAX_ID_LENGTH = 256;
@@ -127,6 +160,27 @@ class Problems {
   }
 }
 
+interface CachePrices {
+  cacheRead?: number;
+  cacheWrite?: number;
+  cacheWriteShort?: number;
+}
+
+/** cacheRead, cacheWrite and cacheWriteShort; cacheWriteShort only next to cacheWrite. */
+function readCachePrices(record: Record<string, unknown>, path: string, problems: Problems): CachePrices {
+  const prices: CachePrices = {};
+  const cacheRead = problems.price(record, "cacheRead", path, false);
+  const cacheWrite = problems.price(record, "cacheWrite", path, false);
+  const cacheWriteShort = problems.price(record, "cacheWriteShort", path, false);
+  if (record.cacheWriteShort !== undefined && record.cacheWrite === undefined) {
+    problems.add(`${path}.cacheWriteShort`, "needs cacheWrite, the longest-lived write's price, next to it");
+  }
+  if (cacheRead !== undefined) prices.cacheRead = cacheRead;
+  if (cacheWrite !== undefined) prices.cacheWrite = cacheWrite;
+  if (cacheWriteShort !== undefined) prices.cacheWriteShort = cacheWriteShort;
+  return prices;
+}
+
 function readLongContext(value: unknown, path: string, problems: Problems): LongContextPrices | undefined {
   if (!isRecord(value)) {
     problems.add(path, "must be an object");
@@ -140,18 +194,56 @@ function readLongContext(value: unknown, path: string, problems: Problems): Long
   const hasPrices = value.input !== undefined || value.output !== undefined;
   const input = problems.price(value, "input", path, hasPrices);
   const output = problems.price(value, "output", path, hasPrices);
-  const cacheRead = problems.price(value, "cacheRead", path, false);
-  const cacheWrite = problems.price(value, "cacheWrite", path, false);
-  if (!hasPrices && (value.cacheRead !== undefined || value.cacheWrite !== undefined)) {
+  const cache = readCachePrices(value, path, problems);
+  if (!hasPrices && (value.cacheRead !== undefined || value.cacheWrite !== undefined || value.cacheWriteShort !== undefined)) {
     problems.add(path, "has cache prices but no input and output prices");
   }
 
   const long: LongContextPrices = { fromInputTokens: typeof from === "number" ? from : 0 };
   if (input !== undefined) long.input = input;
   if (output !== undefined) long.output = output;
-  if (cacheRead !== undefined) long.cacheRead = cacheRead;
-  if (cacheWrite !== undefined) long.cacheWrite = cacheWrite;
-  return long;
+  return { ...long, ...cache };
+}
+
+function readTier(value: unknown, path: string, problems: Problems): TierPrices | undefined {
+  if (!isRecord(value)) {
+    problems.add(path, "must be an object of prices");
+    return undefined;
+  }
+  problems.unknownKeys(value, TIER_KEYS, path);
+  const input = problems.price(value, "input", path, true);
+  const output = problems.price(value, "output", path, true);
+  const cache = readCachePrices(value, path, problems);
+  const longContext = value.longContext === undefined ? undefined : readLongContext(value.longContext, `${path}.longContext`, problems);
+  if (input === undefined || output === undefined) {
+    return undefined;
+  }
+  const tier: TierPrices = { input, output, ...cache };
+  if (longContext !== undefined) tier.longContext = longContext;
+  return tier;
+}
+
+function readTiers(value: unknown, path: string, problems: Problems): Record<string, TierPrices> | undefined {
+  if (!isRecord(value)) {
+    problems.add(path, 'must be an object of tiers, e.g. { "priority": { "input": 1, "output": 2 } }');
+    return undefined;
+  }
+  const tiers: Record<string, TierPrices> = {};
+  for (const [name, prices] of Object.entries(value)) {
+    if (STANDARD_TIER_NAMES.has(name)) {
+      problems.add(`${path}.${name}`, "is the entry's own prices: put them on the entry, not under tiers");
+      continue;
+    }
+    if (!TIER_NAME_PATTERN.test(name) || name.length > MAX_TIER_NAME_LENGTH) {
+      problems.add(`${path}.${name}`, `is not a tier name: lowercase, as the provider reports it, ${MAX_TIER_NAME_LENGTH} characters at most`);
+      continue;
+    }
+    const tier = readTier(prices, `${path}.${name}`, problems);
+    if (tier !== undefined) {
+      tiers[name] = tier;
+    }
+  }
+  return tiers;
 }
 
 function readEntry(value: unknown, path: string, problems: Problems): PriceEntry | null {
@@ -174,9 +266,9 @@ function readEntry(value: unknown, path: string, problems: Problems): PriceEntry
   }
   const input = problems.price(value, "input", path, true);
   const output = problems.price(value, "output", path, true);
-  const cacheRead = problems.price(value, "cacheRead", path, false);
-  const cacheWrite = problems.price(value, "cacheWrite", path, false);
+  const cache = readCachePrices(value, path, problems);
   const longContext = value.longContext === undefined ? undefined : readLongContext(value.longContext, `${path}.longContext`, problems);
+  const tiers = value.tiers === undefined ? undefined : readTiers(value.tiers, `${path}.tiers`, problems);
   const source = problems.text(value, "source", path);
   const note = problems.text(value, "note", path);
   if (value.verifiedOn !== undefined && !isDate(value.verifiedOn)) {
@@ -186,10 +278,9 @@ function readEntry(value: unknown, path: string, problems: Problems): PriceEntry
   if (problems.list.length > before || input === undefined || output === undefined) {
     return null;
   }
-  const entry: PriceEntry = { provider: provider as string, model: model as string, input, output };
-  if (cacheRead !== undefined) entry.cacheRead = cacheRead;
-  if (cacheWrite !== undefined) entry.cacheWrite = cacheWrite;
+  const entry: PriceEntry = { provider: provider as string, model: model as string, input, output, ...cache };
   if (longContext !== undefined) entry.longContext = longContext;
+  if (tiers !== undefined) entry.tiers = tiers;
   if (source !== undefined) entry.source = source;
   if (typeof value.verifiedOn === "string") entry.verifiedOn = value.verifiedOn;
   if (note !== undefined) entry.note = note;

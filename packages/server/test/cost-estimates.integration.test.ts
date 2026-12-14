@@ -309,6 +309,182 @@ describe(
       assert.deepEqual([spans.get("b000000000000003")?.costUsd, spans.get("b000000000000003")?.costSource], [null, null]);
     });
 
+    /**
+     * One case per rule, sent over both paths. Prices: claude-sonnet-4-5 $3 in,
+     * $15 out, $0.30 cache read, $3.75 5-minute and $6 1-hour write;
+     * gpt-6.1-sol $2, $10, $0.10, $2.50 30-minute and $5 12-hour write;
+     * gpt-6.3-astra on Fast $16 and $80; gpt-5.4-mini on Flex $0.375 and $2.25;
+     * claude-opus-5-5 in fast mode $8 and $40.
+     */
+    const SONNET = { model: "claude-sonnet-4-5", provider: "anthropic", inputTokens: 1000, outputTokens: 100 };
+    const CASES: Array<{ name: string; fields: Record<string, unknown>; attributes: Record<string, string | number>; cost: number | null }> = [
+      // (600 × $3 + 400 × $6 + 100 × $15) / 1e6: every write at the longest-lived price.
+      { name: "cache writes", fields: SONNET, attributes: { "gen_ai.usage.cache_creation.input_tokens": 400 }, cost: 0.0057 },
+      // 600 × $3 + 300 × $3.75 + 100 × $6 + 100 × $15.
+      {
+        name: "a 5m/1h split",
+        fields: SONNET,
+        attributes: {
+          "gen_ai.usage.cache_creation.input_tokens": 400,
+          "anthropic.usage.cache_creation.ephemeral_5m_input_tokens": 300,
+          "anthropic.usage.cache_creation.ephemeral_1h_input_tokens": 100,
+        },
+        cost: 0.005025,
+      },
+      // 5000 × $2 + 2000 × $0.10 + 3000 × $2.50 + 100 × $10.
+      {
+        name: "a 30m/12h split on the default tier",
+        fields: { model: "gpt-6.1-sol", provider: "openai", inputTokens: 10_000, outputTokens: 100 },
+        attributes: {
+          "gen_ai.usage.cache_read.input_tokens": 2000,
+          "gen_ai.usage.cache_creation.input_tokens": 3000,
+          "openai.usage.cache_creation.ttl_30m_input_tokens": 3000,
+          "openai.usage.cache_creation.ttl_12h_input_tokens": 0,
+          "agenttrace.llm.service_tier": "default",
+        },
+        cost: 0.0187,
+      },
+      // 1000 × $16 + 100 × $80.
+      {
+        name: "priority, priced",
+        fields: { model: "gpt-6.3-astra", provider: "openai", inputTokens: 1000, outputTokens: 100 },
+        attributes: { "agenttrace.llm.service_tier": "priority" },
+        cost: 0.024,
+      },
+      {
+        name: "priority, no price",
+        fields: { model: "claude-opus-5-5", provider: "anthropic", inputTokens: 1000, outputTokens: 100 },
+        attributes: { "agenttrace.llm.service_tier": "priority" },
+        cost: null,
+      },
+      // 1000 × $8 + 100 × $40.
+      {
+        name: "fast",
+        fields: { model: "claude-opus-5-5", provider: "anthropic", inputTokens: 1000, outputTokens: 100 },
+        attributes: { "agenttrace.llm.service_tier": "standard", "agenttrace.llm.speed": "fast" },
+        cost: 0.012,
+      },
+      // 1000 × $0.375 + 100 × $2.25.
+      {
+        name: "flex",
+        fields: { model: "gpt-5.4-mini", provider: "openai", inputTokens: 1000, outputTokens: 100 },
+        attributes: { "agenttrace.llm.service_tier": "flex" },
+        cost: 0.0006,
+      },
+      {
+        name: "an unknown tier",
+        fields: { model: "gpt-6.3-astra", provider: "openai", inputTokens: 1000, outputTokens: 100 },
+        attributes: { "agenttrace.llm.service_tier": "turbo" },
+        cost: null,
+      },
+      // A model before GPT-5.6 has no cache-write charge: a write pays the input price.
+      // 500 × $2.50 + 200 × $0.25 + 300 × $2.50 + 100 × $15.
+      {
+        name: "writes before GPT-5.6",
+        fields: { model: "gpt-5.4", provider: "openai", inputTokens: 1000, outputTokens: 100 },
+        attributes: { "gen_ai.usage.cache_read.input_tokens": 200, "gen_ai.usage.cache_creation.input_tokens": 300 },
+        cost: 0.00355,
+      },
+      // On Fast: 500 × $5 + 200 × $0.50 + 300 × $5 + 100 × $30.
+      {
+        name: "writes before GPT-5.6, on priority",
+        fields: { model: "gpt-5.4", provider: "openai", inputTokens: 1000, outputTokens: 100 },
+        attributes: {
+          "gen_ai.usage.cache_read.input_tokens": 200,
+          "gen_ai.usage.cache_creation.input_tokens": 300,
+          "agenttrace.llm.service_tier": "priority",
+        },
+        cost: 0.0071,
+      },
+    ];
+
+    test("/v1/spans: cache writes by lifetime, service tiers and speed; other names are not read", async () => {
+      const api = await startServer({});
+      const traceId = newTraceId();
+      const ids = CASES.map((_, index) => `a0000000000001${String(index).padStart(2, "0")}`);
+      await api.postSpans([
+        span(traceId, "a000000000000001", { kind: "agent", endTime: "2026-03-01T10:00:05.000Z" }),
+        ...CASES.map(({ fields, attributes }, index) => span(traceId, ids[index] as string, { ...fields, attributes })),
+        // /v1/spans reads our names only: Anthropic's own name for the writes is not one.
+        span(traceId, "a000000000000201", { ...SONNET, attributes: { "gen_ai.usage.cache_write.input_tokens": 400 } }),
+      ]);
+      const spans = flatten((await api.get<TraceJson>(`/v1/traces/${traceId}`)).spans);
+      CASES.forEach(({ name, cost }, index) => {
+        const found = spans.get(ids[index] as string);
+        assert.deepEqual([found?.costUsd, found?.costSource], cost === null ? [null, null] : [cost, "estimated"], name);
+      });
+      // 1000 × $3 + 100 × $15.
+      assert.equal(spans.get("a000000000000201")?.costUsd, 0.0045);
+    });
+
+    test("OTLP: the same rules, plus other names for the cache writes and the served tier", async () => {
+      const api = await startServer({});
+      const traceId = newTraceId();
+      const value = (item: string | number) => (typeof item === "number" ? { intValue: String(item) } : { stringValue: item });
+      const chat = (spanId: string, fields: Record<string, unknown>, attributes: Record<string, string | number>) => ({
+        traceId,
+        spanId,
+        name: `chat ${spanId}`,
+        kind: 3,
+        startTimeUnixNano: "1772359200000000000",
+        endTimeUnixNano: "1772359201000000000",
+        attributes: Object.entries({
+          "gen_ai.operation.name": "chat",
+          "gen_ai.provider.name": fields.provider as string,
+          "gen_ai.request.model": fields.model as string,
+          "gen_ai.usage.input_tokens": fields.inputTokens as number,
+          "gen_ai.usage.output_tokens": fields.outputTokens as number,
+          ...attributes,
+        }).map(([key, item]) => ({ key, value: value(item) })),
+        status: {},
+      });
+      const ids = CASES.map((_, index) => `b0000000000001${String(index).padStart(2, "0")}`);
+      await api.postOtlp({
+        resourceSpans: [
+          {
+            resource: { attributes: [] },
+            scopeSpans: [
+              {
+                scope: { name: "test" },
+                spans: [
+                  ...CASES.map(({ fields, attributes }, index) => chat(ids[index] as string, fields, attributes)),
+                  // The repro: Anthropic's own spans name the writes cache_write.
+                  chat("b000000000000201", SONNET, { "gen_ai.usage.cache_write.input_tokens": 400 }),
+                  // The registry's served-tier attribute.
+                  chat("b000000000000202", { ...SONNET, model: "gpt-6.3-astra", provider: "openai" }, {
+                    "openai.response.service_tier": "priority",
+                  }),
+                ],
+              },
+              {
+                // input_tokens without the cache parts: 100 × $3 + 600 × $0.30 + 300 × $6 + 100 × $15.
+                scope: { name: "@traceloop/instrumentation-anthropic", version: "0.27.0" },
+                spans: [
+                  chat("b000000000000203", { ...SONNET, inputTokens: 100 }, {
+                    "gen_ai.usage.cache_read.input_tokens": 600,
+                    "gen_ai.usage.cache_creation.input_tokens": 300,
+                  }),
+                ],
+              },
+            ],
+          },
+        ],
+      });
+      const spans = flatten((await api.get<TraceJson>(`/v1/traces/${traceId}`)).spans);
+      CASES.forEach(({ name, cost }, index) => {
+        const found = spans.get(ids[index] as string);
+        assert.deepEqual([found?.costUsd, found?.costSource], cost === null ? [null, null] : [cost, "estimated"], name);
+      });
+      assert.deepEqual([spans.get("b000000000000201")?.costUsd, spans.get("b000000000000201")?.costSource], [0.0057, "estimated"]);
+      assert.equal(spans.get("b000000000000202")?.costUsd, 0.024);
+      assert.equal(spans.get("b000000000000203")?.costUsd, 0.00378);
+      const detail = await api.get<{ span: { inputTokens: number; attributes: Record<string, unknown> } }>(
+        `/v1/traces/${traceId}/spans/b000000000000203`,
+      );
+      assert.equal(detail.span.inputTokens, 1000);
+      assert.equal(detail.span.attributes["gen_ai.usage.input_tokens"], 100);
+    });
+
     test("AGENTTRACE_ESTIMATE_COSTS=false: nothing is estimated, on either path; reported costs still are stored", async () => {
       const api = await startServer({ AGENTTRACE_ESTIMATE_COSTS: "false" });
       const traceId = newTraceId();

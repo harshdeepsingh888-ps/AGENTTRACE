@@ -5,12 +5,16 @@ import { test } from "node:test";
 import {
   CACHE_CREATION_ATTRIBUTE,
   CACHE_READ_ATTRIBUTE,
+  CACHE_WRITE_SPLITS,
   REPLAY_MODE_ATTRIBUTE,
+  SERVICE_TIER_ATTRIBUTE,
+  SPEED_ATTRIBUTE,
   computeCost,
   createCostEstimator,
   createPriceIndex,
   estimateSpanCost,
   normalizeProvider,
+  pricingTier,
   type TokenUsage,
 } from "../src/modules/pricing/estimate";
 import {
@@ -79,7 +83,8 @@ test("the built-in table: official sources, a check date on every entry, and the
 test("the built-in table has the models the examples use, at their list prices", () => {
   assert.deepEqual(
     [entry("openai", "gpt-4o-mini")].map(({ input, output, cacheRead, cacheWrite }) => ({ input, output, cacheRead, cacheWrite })),
-    [{ input: 0.15, output: 0.6, cacheRead: 0.075, cacheWrite: undefined }],
+    // A cache write pays the input price: gpt-4o-mini has no cache-write charge.
+    [{ input: 0.15, output: 0.6, cacheRead: 0.075, cacheWrite: 0.15 }],
   );
   assert.equal(entry("openai", "gpt-4o").input, 2.5);
   assert.equal(entry("anthropic", "claude-opus-5-5").output, 20);
@@ -174,10 +179,11 @@ test("cost: inputTokens includes the cache parts, which pay their own prices", (
 });
 
 test("cost: cache tokens the entry has no price for give no estimate; zero of them is fine", () => {
-  // gpt-4o lists no cache-write price; gpt-5.5-pro no cached-input price.
-  assert.equal(computeCost(entry("openai", "gpt-4o"), usage(1000, 10, 0, 100)), null);
+  // gpt-5.5-cyber-preview lists no cache-write price; gpt-5.5-pro no cached-input price.
+  assert.equal(computeCost(entry("openai", "gpt-5.5-cyber-preview"), usage(1000, 10, 0, 100)), null);
   assert.equal(computeCost(entry("openai", "gpt-5.5-pro"), usage(1000, 10, 100)), null);
-  assert.equal(computeCost(entry("openai", "gpt-4o"), usage(1000, 10, 0, 0)), 0.0026);
+  // 1000 × $12.50 + 10 × $75.
+  assert.equal(computeCost(entry("openai", "gpt-5.5-cyber-preview"), usage(1000, 10, 0, 0)), 0.01325);
 });
 
 test("cost: cache parts larger than the whole prompt break the contract, so no estimate", () => {
@@ -414,3 +420,355 @@ test("loadPricing: built-in prices by default, a prices file laid over them, or 
 function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+
+// Cache writes by lifetime
+
+const [ANTHROPIC_SPLIT, OPENAI_SPLIT] = CACHE_WRITE_SPLITS as [{ short: string; long: string }, { short: string; long: string }];
+
+test("split writes: each part pays its own price when they add up to the cache-write total", () => {
+  const sonnet = entry("anthropic", "claude-sonnet-4-5");
+  // Every write at the 1-hour price, today's rule: 600 × $3 + 400 × $6 + 100 × $15.
+  assert.equal(computeCost(sonnet, usage(1000, 100, 0, 400)), 0.0057);
+  // 300 at the 5-minute price, 100 at the 1-hour one: 600 × $3 + 300 × $3.75 + 100 × $6 + 100 × $15.
+  assert.equal(computeCost(sonnet, { ...usage(1000, 100, 0, 400), cacheWriteShortTokens: 300 }), 0.005025);
+  // All of them 5-minute writes: 600 × $3 + 400 × $3.75 + 100 × $15.
+  assert.equal(computeCost(sonnet, { ...usage(1000, 100, 0, 400), cacheWriteShortTokens: 400 }), 0.0048);
+  // gpt-6.3-astra's 30-minute ($10) and 12-hour ($20) writes: 600 × $8 + 300 × $10 + 100 × $20 + 100 × $40.
+  const astra = entry("openai", "gpt-6.3-astra");
+  assert.equal(computeCost(astra, usage(1000, 100, 0, 400)), 0.0168);
+  assert.equal(computeCost(astra, { ...usage(1000, 100, 0, 400), cacheWriteShortTokens: 300 }), 0.0138);
+  // Above Haiku 5.5's 100,000-token threshold the long-context write prices apply:
+  // 100,000 × $0.50 + 50,000 × $0.625 + 50,000 × $1 + 1,000 × $2.50.
+  const haiku = entry("anthropic", "claude-haiku-5-5");
+  assert.equal(computeCost(haiku, { ...usage(200_000, 1000, 0, 100_000), cacheWriteShortTokens: 50_000 }), 0.13375);
+});
+
+test("split writes: without a short-lived price the longest-lived one pays for all of them", () => {
+  // An override that lists only the longest-lived write.
+  const onePrice: PriceEntry = { provider: "acme", model: "m", input: 3, output: 15, cacheWrite: 6 };
+  assert.equal(computeCost(onePrice, { ...usage(1000, 100, 0, 400), cacheWriteShortTokens: 300 }), 0.0057);
+  // Only short-lived writes and a price for them: priced, even though one
+  // without the split would pay cacheWrite.
+  const both: PriceEntry = { ...onePrice, cacheWriteShort: 3.75 };
+  assert.equal(computeCost(both, { ...usage(1000, 100, 0, 400), cacheWriteShortTokens: 400 }), 0.0048);
+  // No write price at all: no estimate, split or not.
+  const none: PriceEntry = { provider: "acme", model: "n", input: 3, output: 15 };
+  assert.equal(computeCost(none, { ...usage(1000, 100, 0, 400), cacheWriteShortTokens: 300 }), null);
+  assert.equal(computeCost(none, { ...usage(1000, 100, 0, 0), cacheWriteShortTokens: 0 }), 0.0045);
+});
+
+test("split attributes: used only when both are counts that add up to the cache-write total", () => {
+  const sonnet = { model: "claude-sonnet-4-5", provider: "anthropic", inputTokens: 1000, outputTokens: 100 };
+  const writes = { [CACHE_CREATION_ATTRIBUTE]: 400 };
+  const split = (short: unknown, long: unknown, names = ANTHROPIC_SPLIT): JsonObject => ({
+    ...writes,
+    ...(short === undefined ? {} : { [names.short]: short as number }),
+    ...(long === undefined ? {} : { [names.long]: long as number }),
+  });
+  assert.equal(estimateSpanCost(index, llmSpan(sonnet, split(300, 100))), 0.005025);
+  assert.equal(estimateSpanCost(index, llmSpan(sonnet, split(400, 0))), 0.0048);
+  // Anything else: every write at the 1-hour price, as before.
+  for (const [short, long] of [
+    [300, 101], // more than the total
+    [300, 99], // less
+    [300, undefined], // one of the two
+    [undefined, 100],
+    ["300", 100], // not counts
+    [300.5, 99.5],
+    [-100, 500],
+    [null, 400],
+  ]) {
+    assert.equal(estimateSpanCost(index, llmSpan(sonnet, split(short, long))), 0.0057, JSON.stringify([short, long]));
+  }
+  // Without the total, the parts have nothing to add up to: no writes at all.
+  assert.equal(estimateSpanCost(index, llmSpan(sonnet, { [ANTHROPIC_SPLIT.short]: 0, [ANTHROPIC_SPLIT.long]: 0 })), 0.0045);
+  // OpenAI's names on an OpenAI call: 600 × $8 + 300 × $10 + 100 × $20 + 100 × $40.
+  const astra = { model: "gpt-6.3-astra", provider: "openai", inputTokens: 1000, outputTokens: 100 };
+  assert.equal(estimateSpanCost(index, llmSpan(astra, split(300, 100, OPENAI_SPLIT))), 0.0138);
+  // Both providers' pairs at once: which one counts is a guess, so neither does.
+  assert.equal(
+    estimateSpanCost(index, llmSpan(sonnet, { ...split(300, 100), ...split(100, 300, OPENAI_SPLIT) })),
+    0.0057,
+  );
+});
+
+// Service tiers and speed
+
+test("the pricing tier: standard unless the span says otherwise; nothing a page has no price for", () => {
+  const tierOf = (attributes: JsonObject) => pricingTier(llmSpan({}, attributes));
+  assert.equal(tierOf({}), null);
+  assert.equal(tierOf({ [SERVICE_TIER_ATTRIBUTE]: "default" }), null);
+  assert.equal(tierOf({ [SERVICE_TIER_ATTRIBUTE]: "standard" }), null);
+  assert.equal(tierOf({ [SPEED_ATTRIBUTE]: "standard" }), null);
+  assert.equal(tierOf({ [SERVICE_TIER_ATTRIBUTE]: "standard", [SPEED_ATTRIBUTE]: "standard" }), null);
+  assert.equal(tierOf({ [SERVICE_TIER_ATTRIBUTE]: "priority" }), "priority");
+  assert.equal(tierOf({ [SERVICE_TIER_ATTRIBUTE]: "flex", [SPEED_ATTRIBUTE]: "standard" }), "flex");
+  assert.equal(tierOf({ [SPEED_ATTRIBUTE]: "fast" }), "fast");
+  assert.equal(tierOf({ [SERVICE_TIER_ATTRIBUTE]: "standard", [SPEED_ATTRIBUTE]: "fast" }), "fast");
+  // Verbatim: "Priority" is not "priority", and it has no price.
+  assert.equal(tierOf({ [SERVICE_TIER_ATTRIBUTE]: "Priority" }), "Priority");
+  // No page prices a non-standard tier at fast speed; an unknown speed or a
+  // tier or speed that is not text cannot be priced.
+  assert.equal(tierOf({ [SERVICE_TIER_ATTRIBUTE]: "priority", [SPEED_ATTRIBUTE]: "fast" }), undefined);
+  assert.equal(tierOf({ [SPEED_ATTRIBUTE]: "turbo" }), undefined);
+  for (const bad of [null, 1, true, ["priority"], { tier: "priority" }]) {
+    assert.equal(tierOf({ [SERVICE_TIER_ATTRIBUTE]: bad }), undefined, JSON.stringify(bad));
+    assert.equal(tierOf({ [SPEED_ATTRIBUTE]: bad }), undefined, JSON.stringify(bad));
+  }
+});
+
+test("tiers: a call on another tier pays that tier's prices, and never the standard ones", () => {
+  const call = (model: string, provider: string, attributes: JsonObject, inputTokens = 1000) =>
+    estimateSpanCost(index, llmSpan({ model, provider, inputTokens, outputTokens: 100 }, attributes));
+  const tier = (value: string): JsonObject => ({ [SERVICE_TIER_ATTRIBUTE]: value });
+
+  // Standard: 1000 × $8 + 100 × $40.
+  assert.equal(call("gpt-6.3-astra", "openai", {}), 0.012);
+  assert.equal(call("gpt-6.3-astra", "openai", tier("default")), 0.012);
+  // Fast mode, reported as "priority" by GPT-5.6 and earlier: 1000 × $16 + 100 × $80.
+  assert.equal(call("gpt-6.3-astra", "openai", tier("priority")), 0.024);
+  assert.equal(call("gpt-6.3-astra", "openai", tier("fast")), 0.024);
+  // Ultrafast: 1000 × $60 + 100 × $300.
+  assert.equal(call("gpt-6-astra", "openai", tier("ultrafast")), 0.09);
+  // Flex: 1000 × $0.375 + 100 × $2.25.
+  assert.equal(call("gpt-5.4-mini", "openai", tier("flex")), 0.0006);
+  // No price on the page: flex on a model without Flex, Ultrafast on one
+  // without it, Fast on a model with no Fast row, Scale Tier, Batch, auto.
+  assert.equal(call("gpt-6.3-astra", "openai", tier("flex")), null);
+  assert.equal(call("gpt-6.3-astra", "openai", tier("ultrafast")), null);
+  assert.equal(call("gpt-5.5-pro", "openai", tier("priority")), null);
+  for (const value of ["scale", "batch", "auto", "turbo", "", "Priority"]) {
+    assert.equal(call("gpt-6.3-astra", "openai", tier(value)), null, value);
+  }
+
+  // Anthropic fast mode on Opus 5.5: 1000 × $8 + 100 × $40.
+  const fast: JsonObject = { [SPEED_ATTRIBUTE]: "fast" };
+  assert.equal(call("claude-opus-5-5", "anthropic", fast), 0.012);
+  assert.equal(call("claude-opus-5-5", "anthropic", { ...fast, [SERVICE_TIER_ATTRIBUTE]: "standard" }), 0.012);
+  // With cache parts, at the page's multipliers on the fast input price:
+  // 300 × $8 + 500 × $0.40 (0.05×) + 200 × $16 (1-hour, 2×) + 100 × $40.
+  assert.equal(call("claude-opus-5-5", "anthropic", { ...fast, [CACHE_READ_ATTRIBUTE]: 500, [CACHE_CREATION_ATTRIBUTE]: 200 }), 0.0098);
+  // ... and 5-minute writes at 1.25×: 300 × $8 + 500 × $0.40 + 200 × $10 + 100 × $40.
+  assert.equal(
+    call("claude-opus-5-5", "anthropic", {
+      ...fast,
+      [CACHE_READ_ATTRIBUTE]: 500,
+      [CACHE_CREATION_ATTRIBUTE]: 200,
+      [ANTHROPIC_SPLIT.short]: 200,
+      [ANTHROPIC_SPLIT.long]: 0,
+    }),
+    0.0086,
+  );
+  // Fast mode applies across the full context window: 500,000 × $8.
+  assert.equal(call("claude-opus-5-5", "anthropic", fast, 500_000), 4.004);
+  // No fast mode for the model, no Priority Tier price, no batch tier, and
+  // no page for a non-standard tier at fast speed.
+  assert.equal(call("claude-sonnet-4-6", "anthropic", fast), null);
+  assert.equal(call("claude-opus-5-5", "anthropic", tier("priority")), null);
+  assert.equal(call("claude-opus-5-5", "anthropic", tier("batch")), null);
+  assert.equal(call("claude-opus-5-5", "anthropic", { ...fast, [SERVICE_TIER_ATTRIBUTE]: "priority" }), null);
+});
+
+test("tiers: long context on a tier pays the tier's long-context prices; a '-' on the page is no estimate", () => {
+  const call = (model: string, value: string, inputTokens: number) =>
+    estimateSpanCost(index, llmSpan({ model, provider: "openai", inputTokens, outputTokens: 100 }, { [SERVICE_TIER_ATTRIBUTE]: value }));
+  // gpt-6.3-astra on Fast: 272,000 × $16 + 100 × $80; over it, 272,001 × $32 + 100 × $120.
+  assert.equal(call("gpt-6.3-astra", "priority", 272_000), 4.36);
+  assert.equal(call("gpt-6.3-astra", "priority", 272_001), 8.716032);
+  // Flex over 272K: 272,001 × $5 + 100 × $22.50.
+  assert.equal(call("gpt-5.5", "flex", 272_001), 1.362255);
+  // The Fast table's long-context cells for gpt-5.5 are "-".
+  assert.equal(call("gpt-5.5", "priority", 272_000), 3.4075);
+  assert.equal(call("gpt-5.5", "priority", 272_001), null);
+
+  // A tier with no long-context prices of its own on an entry that has a
+  // threshold: no price above it. A tier can have its own threshold too.
+  const custom: PriceEntry = {
+    provider: "acme",
+    model: "m",
+    input: 1,
+    output: 1,
+    longContext: { fromInputTokens: 1000, input: 2, output: 2 },
+    tiers: {
+      quick: { input: 3, output: 3 },
+      slow: { input: 0.5, output: 0.5, longContext: { fromInputTokens: 500, input: 0.25, output: 0.25 } },
+    },
+  };
+  assert.equal(computeCost(custom, usage(999, 0), "quick"), 0.002997);
+  assert.equal(computeCost(custom, usage(1000, 0), "quick"), null);
+  assert.equal(computeCost(custom, usage(499, 0), "slow"), 0.0002495);
+  assert.equal(computeCost(custom, usage(1000, 0), "slow"), 0.00025);
+  // An Object.prototype member is not a tier.
+  for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    assert.equal(computeCost(custom, usage(10, 0), name), null, name);
+  }
+});
+
+test("OpenAI models before GPT-5.6: a cache write pays the input price of the tier the call ran on", () => {
+  const call = (attributes: JsonObject, inputTokens = 1000, model = "gpt-5.4") =>
+    estimateSpanCost(
+      index,
+      llmSpan(
+        { model, provider: "openai", inputTokens, outputTokens: 100 },
+        { [CACHE_READ_ATTRIBUTE]: 200, [CACHE_CREATION_ATTRIBUTE]: 300, ...attributes },
+      ),
+    );
+  // 500 × $2.50 + 200 × $0.25 + 300 × $2.50 + 100 × $15.
+  assert.equal(call({}), 0.00355);
+  // Fast: 500 × $5 + 200 × $0.50 + 300 × $5 + 100 × $30.
+  assert.equal(call({ [SERVICE_TIER_ATTRIBUTE]: "priority" }), 0.0071);
+  // Flex: 500 × $1.25 + 200 × $0.13 + 300 × $1.25 + 100 × $7.50.
+  assert.equal(call({ [SERVICE_TIER_ATTRIBUTE]: "flex" }), 0.001776);
+  // Over 272K: 299,500 × $5 + 200 × $0.50 + 300 × $5 + 100 × $22.50.
+  assert.equal(call({}, 300_000), 1.50135);
+  // A 30m/12h split changes nothing: there is no shorter-lived price.
+  assert.equal(
+    call({ [OPENAI_SPLIT.short]: 100, [OPENAI_SPLIT.long]: 200 }),
+    0.00355,
+  );
+  // gpt-4o: 500 × $2.50 + 200 × $1.25 + 300 × $2.50 + 100 × $10; on Fast, at $4.25, $2.125 and $17.
+  assert.equal(call({}, 1000, "gpt-4o"), 0.00325);
+  assert.equal(call({ [SERVICE_TIER_ATTRIBUTE]: "priority" }, 1000, "gpt-4o"), 0.005525);
+  // The guide does not say whether these specialized models count as earlier ones.
+  for (const model of ["gpt-5.5-cyber-preview", "gpt-rosalind-research", "gpt-rosalind-discovery"]) {
+    assert.equal(call({}, 1000, model), null, model);
+  }
+
+  const atInput = (prices: { input?: number; cacheWrite?: number; cacheWriteShort?: number }, where: string) => {
+    if (prices.input === undefined) return; // a "-" long-context cell
+    assert.equal(prices.cacheWrite, prices.input, where);
+    assert.equal(prices.cacheWriteShort, undefined, where);
+  };
+  const openai = BUILT_IN_PRICES.models.filter((item) => item.provider === "openai");
+  for (const item of openai.filter((candidate) => candidate.cacheWriteShort === undefined && candidate.cacheWrite !== undefined)) {
+    atInput(item, item.model);
+    if (item.longContext !== undefined) atInput(item.longContext, `${item.model} long context`);
+    for (const [name, tier] of Object.entries(item.tiers ?? {})) {
+      atInput(tier, `${item.model} ${name}`);
+      if (tier.longContext !== undefined) atInput(tier.longContext, `${item.model} ${name} long context`);
+    }
+    assert.match(item.note ?? "", /no additional cache-write charge/, item.model);
+  }
+  assert.deepEqual(
+    openai.filter((item) => item.cacheWrite === undefined).map((item) => item.model).sort(),
+    ["gpt-5.5-cyber-preview", "gpt-rosalind-discovery", "gpt-rosalind-research"],
+  );
+});
+
+test("the built-in tiers: from the pages, Fast and Priority alike, no tier a page has no per-token price for", () => {
+  const allowed: Record<string, string[]> = { openai: ["priority", "fast", "ultrafast", "flex"], anthropic: ["fast"] };
+  for (const item of BUILT_IN_PRICES.models) {
+    if (item.cacheWriteShort !== undefined) {
+      assert.ok(item.cacheWrite !== undefined && item.cacheWriteShort < item.cacheWrite, `${item.model} short write`);
+    }
+    if (item.tiers === undefined) continue;
+    for (const [name, prices] of Object.entries(item.tiers)) {
+      assert.ok(allowed[item.provider]?.includes(name), `${item.provider} ${item.model} ${name}`);
+      // A tier of a model with long-context prices says what it does above the threshold.
+      assert.equal(prices.longContext?.fromInputTokens, item.longContext?.fromInputTokens, `${item.model} ${name}`);
+    }
+    if (item.tiers.fast !== undefined && item.provider === "openai") {
+      assert.deepEqual(item.tiers.priority, item.tiers.fast, item.model);
+    }
+  }
+  // Anthropic's fast mode: the page's input and output prices, its cache prices
+  // from the page's multipliers on the fast input price.
+  const fastMode: Record<string, [number, number, number]> = {
+    "claude-fable-5-2": [16, 80, 0.025],
+    "claude-mythos-5-2": [16, 80, 0.025],
+    "claude-opus-5-5": [8, 40, 0.05],
+    "claude-opus-5": [10, 50, 0.1],
+  };
+  const withFast = BUILT_IN_PRICES.models.filter((item) => item.provider === "anthropic" && item.tiers?.fast !== undefined);
+  assert.deepEqual(withFast.map((item) => item.model).sort(), Object.keys(fastMode).sort());
+  for (const [model, [input, output, hit]] of Object.entries(fastMode)) {
+    assert.deepEqual(entry("anthropic", model).tiers?.fast, {
+      input,
+      output,
+      cacheRead: Math.round(input * hit * 1e6) / 1e6,
+      cacheWrite: input * 2,
+      cacheWriteShort: input * 1.25,
+    });
+  }
+  // The pages' Flex exclusions.
+  for (const model of ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol"]) {
+    assert.equal(entry("openai", model).tiers?.flex, undefined, model);
+  }
+});
+
+// Prices files: cacheWriteShort and tiers
+
+test("a prices file can set short-lived write prices and tiers, checked like the rest", () => {
+  const table = parsePriceTable(
+    {
+      tableDate: "2027-01-05",
+      models: [
+        {
+          provider: "acme",
+          model: "m",
+          input: 1,
+          output: 2,
+          cacheWrite: 2,
+          cacheWriteShort: 1.25,
+          longContext: { fromInputTokens: 1000, input: 2, output: 4, cacheWrite: 4, cacheWriteShort: 2.5 },
+          tiers: {
+            priority: { input: 2, output: 4, longContext: { fromInputTokens: 1000 } },
+            flex_v2: { input: 0.5, output: 1, cacheRead: 0.05, cacheWrite: 1, cacheWriteShort: 0.625 },
+          },
+        },
+      ],
+    },
+    "test file",
+  );
+  assert.deepEqual(table.models[0]?.tiers?.priority, { input: 2, output: 4, longContext: { fromInputTokens: 1000 } });
+  assert.equal(table.models[0]?.longContext?.cacheWriteShort, 2.5);
+
+  const broken = {
+    tableDate: "2027-01-05",
+    models: [
+      { provider: "acme", model: "a", input: 1, output: 1, cacheWriteShort: 1 },
+      { provider: "acme", model: "b", input: 1, output: 1, cacheWrite: 2, cacheWriteShort: "1" },
+      { provider: "acme", model: "c", input: 1, output: 1, longContext: { fromInputTokens: 10, cacheWriteShort: 1 } },
+      { provider: "acme", model: "d", input: 1, output: 1, tiers: [] },
+      {
+        provider: "acme",
+        model: "e",
+        input: 1,
+        output: 1,
+        tiers: {
+          default: { input: 1, output: 1 },
+          Priority: { input: 1, output: 1 },
+          flex: { input: 1 },
+          fast: { input: 1, output: 1, speed: "fast" },
+          slow: "cheap",
+          scale: { input: 1, output: 1, longContext: { fromInputTokens: 0 } },
+          batch: { input: 1, output: 1, cacheWriteShort: 0.5 },
+        },
+      },
+    ],
+  };
+  assert.throws(
+    () => parsePriceTable(broken, "AGENTTRACE_PRICES_FILE (prices.json)"),
+    (error: unknown) => {
+      assert.ok(error instanceof PriceTableError);
+      const lines = error.message.split("\n");
+      for (const expected of [
+        "models[0].cacheWriteShort needs cacheWrite",
+        "models[1].cacheWriteShort must be a number of USD per million tokens",
+        "models[2].longContext.cacheWriteShort needs cacheWrite",
+        "models[2].longContext has cache prices but no input and output prices",
+        "models[3].tiers must be an object of tiers",
+        "models[4].tiers.default is the entry's own prices",
+        "models[4].tiers.Priority is not a tier name",
+        "models[4].tiers.flex.output is required",
+        "models[4].tiers.fast.speed is not a known field",
+        "models[4].tiers.slow must be an object of prices",
+        "models[4].tiers.scale.longContext.fromInputTokens must be a whole number",
+        "models[4].tiers.batch.cacheWriteShort needs cacheWrite",
+      ]) {
+        assert.ok(lines.some((line) => line.startsWith(`  - ${expected}`)), `${expected}\n${error.message}`);
+      }
+      return true;
+    },
+  );
+});

@@ -352,6 +352,145 @@ test("a 500 is a fixed google.rpc.Status, without the error's message", async (t
   assert.deepEqual(await response.json(), { code: 13, message: "Internal server error" });
 });
 
+/** One GenAI chat span per entry, each in its own instrumentation scope. */
+function chatExport(spans: Array<{ scope?: Record<string, unknown>; attributes: Record<string, Record<string, unknown>> }>) {
+  return {
+    resourceSpans: [
+      {
+        resource: { attributes: [] },
+        scopeSpans: spans.map(({ scope = { name: "test" }, attributes }, index) => ({
+          scope,
+          spans: [
+            {
+              traceId: "5b8efff798038103d269b633813fc60c",
+              spanId: `c0000000000000${String(index + 1).padStart(2, "0")}`,
+              name: "chat",
+              kind: 3,
+              startTimeUnixNano: "1772359200000000000",
+              endTimeUnixNano: "1772359201000000000",
+              attributes: Object.entries({ "gen_ai.operation.name": { stringValue: "chat" }, ...attributes }).map(([key, value]) => ({
+                key,
+                value,
+              })),
+              status: {},
+            },
+          ],
+        })),
+      },
+    ],
+  };
+}
+
+const int = (value: number) => ({ intValue: String(value) });
+
+test("other names for the cache counts and the served tier are copied to ours; ours win; the originals stay", async (t) => {
+  const { batches, post } = await startApp(t);
+  const response = await post(
+    JSON.stringify(
+      chatExport([
+        // Anthropic's own spans, and the GenAI conventions' new name.
+        { attributes: { "gen_ai.usage.input_tokens": int(1000), "gen_ai.usage.cache_write.input_tokens": int(400) } },
+        // Both names: ours wins.
+        {
+          attributes: {
+            "gen_ai.usage.cache_write.input_tokens": int(400),
+            "gen_ai.usage.cache_creation.input_tokens": int(300),
+          },
+        },
+        // The AI SDK's LegacyOpenTelemetry; its older ai.usage.cachedInputTokens is not mapped.
+        {
+          attributes: {
+            "ai.usage.inputTokens": int(1000),
+            "ai.usage.inputTokenDetails.cacheReadTokens": int(600),
+            "ai.usage.inputTokenDetails.cacheWriteTokens": int(200),
+            "ai.usage.cachedInputTokens": int(600),
+          },
+        },
+        { attributes: { "ai.usage.cachedInputTokens": int(600) } },
+        // The registry's served tier, and its deprecated name; the requested tier is not the served one.
+        { attributes: { "openai.response.service_tier": { stringValue: "priority" } } },
+        { attributes: { "gen_ai.openai.response.service_tier": { stringValue: "flex" } } },
+        {
+          attributes: {
+            "openai.response.service_tier": { stringValue: "priority" },
+            "agenttrace.llm.service_tier": { stringValue: "default" },
+          },
+        },
+        { attributes: { "openai.request.service_tier": { stringValue: "priority" } } },
+        // A malformed count is copied as it is, so it still means no estimate.
+        { attributes: { "gen_ai.usage.cache_write.input_tokens": { stringValue: "400" } } },
+      ]),
+    ),
+  );
+  assert.equal(response.status, 200);
+  const spans = batches[0] ?? [];
+  const attributesOf = (index: number) => spans[index]?.attributes;
+  assert.equal(spans[0]?.inputTokens, 1000);
+  assert.deepEqual(attributesOf(0), {
+    "gen_ai.operation.name": "chat",
+    "gen_ai.usage.cache_write.input_tokens": 400,
+    "gen_ai.usage.cache_creation.input_tokens": 400,
+  });
+  assert.equal(attributesOf(1)?.["gen_ai.usage.cache_creation.input_tokens"], 300);
+  assert.equal(attributesOf(1)?.["gen_ai.usage.cache_write.input_tokens"], 400);
+  assert.equal(spans[2]?.inputTokens, 1000);
+  assert.deepEqual(attributesOf(2), {
+    "gen_ai.operation.name": "chat",
+    "ai.usage.inputTokenDetails.cacheReadTokens": 600,
+    "ai.usage.inputTokenDetails.cacheWriteTokens": 200,
+    "ai.usage.cachedInputTokens": 600,
+    "gen_ai.usage.cache_read.input_tokens": 600,
+    "gen_ai.usage.cache_creation.input_tokens": 200,
+  });
+  assert.deepEqual(attributesOf(3), { "gen_ai.operation.name": "chat", "ai.usage.cachedInputTokens": 600 });
+  assert.equal(attributesOf(4)?.["agenttrace.llm.service_tier"], "priority");
+  assert.equal(attributesOf(4)?.["openai.response.service_tier"], "priority");
+  assert.equal(attributesOf(5)?.["agenttrace.llm.service_tier"], "flex");
+  assert.equal(attributesOf(6)?.["agenttrace.llm.service_tier"], "default");
+  assert.equal(attributesOf(7)?.["agenttrace.llm.service_tier"], undefined);
+  assert.equal(attributesOf(8)?.["gen_ai.usage.cache_creation.input_tokens"], "400");
+});
+
+test("OpenLLMetry's Anthropic spans: the cache parts are added to its input tokens, in the versions checked", async (t) => {
+  const { batches, post } = await startApp(t);
+  const traceloop = (version: string) => ({ name: "@traceloop/instrumentation-anthropic", version });
+  const usage = {
+    "gen_ai.usage.input_tokens": int(100),
+    "gen_ai.usage.output_tokens": int(50),
+    "gen_ai.usage.cache_read.input_tokens": int(600),
+    "gen_ai.usage.cache_creation.input_tokens": int(300),
+  };
+  const response = await post(
+    JSON.stringify(
+      chatExport([
+        { scope: traceloop("0.27.0"), attributes: usage },
+        { scope: traceloop("0.23.0"), attributes: usage },
+        // Not checked: taken as they are.
+        { scope: traceloop("0.28.0"), attributes: usage },
+        { scope: { name: "@traceloop/instrumentation-anthropic" }, attributes: usage },
+        { scope: { name: "@traceloop/instrumentation-openai", version: "0.27.0" }, attributes: usage },
+        // No cache parts, or a malformed one: nothing to add.
+        { scope: traceloop("0.27.0"), attributes: { "gen_ai.usage.input_tokens": int(100) } },
+        {
+          scope: traceloop("0.27.0"),
+          attributes: { ...usage, "gen_ai.usage.cache_read.input_tokens": { stringValue: "600" } },
+        },
+      ]),
+    ),
+  );
+  assert.equal(response.status, 200);
+  const spans = batches[0] ?? [];
+  assert.deepEqual(
+    spans.map((span) => span.inputTokens),
+    [1000, 1000, 100, 100, 100, 100, 100],
+  );
+  // What the instrumentation reported stays on the span.
+  assert.equal(spans[0]?.attributes?.["gen_ai.usage.input_tokens"], 100);
+  assert.equal(spans[0]?.attributes?.["gen_ai.usage.cache_read.input_tokens"], 600);
+  assert.equal(spans[2]?.attributes?.["gen_ai.usage.input_tokens"], undefined);
+  assert.equal(spans[5]?.attributes?.["gen_ai.usage.input_tokens"], undefined);
+});
+
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL?.trim() || undefined;
 
 describe(

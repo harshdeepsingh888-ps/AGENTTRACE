@@ -1,4 +1,5 @@
 import { MAX_JSON_DEPTH, type JsonObject, type JsonValue } from "../../shared/json";
+import { CACHE_CREATION_ATTRIBUTE, CACHE_READ_ATTRIBUTE, SERVICE_TIER_ATTRIBUTE } from "../pricing/estimate";
 
 /**
  * OTLP/HTTP JSON (ExportTraceServiceRequest) to the span wire format of
@@ -15,9 +16,12 @@ import { MAX_JSON_DEPTH, type JsonObject, type JsonValue } from "../../shared/js
  *                                   ai.operationId, else function
  *   model                           gen_ai.request.model, else gen_ai.response.model
  *   provider                        gen_ai.provider.name, else gen_ai.system
- *   inputTokens, outputTokens       gen_ai.usage.input_tokens / output_tokens
+ *   inputTokens, outputTokens       gen_ai.usage.input_tokens / output_tokens; the whole
+ *                                   prompt, cache parts included (see wholePrompt)
  *   input, output                   gen_ai.input/output.messages, tool call arguments/result
- *   attributes                      every other span attribute, plus the resource's service.name
+ *   attributes                      every other span attribute, plus the resource's service.name;
+ *                                   known other names for the cache counts and the served tier
+ *                                   are copied to ours (see ATTRIBUTE_ALIASES)
  *
  * No sequence: OTLP has no start order, so these traces cannot be replayed.
  * Anything malformed in a span is passed through for the validator to
@@ -238,12 +242,96 @@ function spanError(span: Record<string, unknown>, failed: boolean): JsonObject |
   return undefined;
 }
 
-function convertSpan(span: unknown, serviceName: JsonValue | undefined): WireSpan {
+/** The instrumentation scope a span came from: scopeSpans[].scope. */
+interface Scope {
+  name: string | null;
+  version: string | null;
+}
+
+/**
+ * Other names for attributes cost estimation reads, and the name /v1/spans
+ * uses. When the span has no attribute by our name, the first alias it
+ * has is copied to it as it is, so a malformed count still gives no
+ * estimate; the alias stays on the span. Only names whose input-token
+ * convention is known: gen_ai.usage.input_tokens (or the AI SDK's
+ * ai.usage.inputTokens) includes the cache parts. See docs/INGESTION_API.md.
+ */
+const ATTRIBUTE_ALIASES: readonly (readonly [name: string, aliases: readonly string[]])[] = [
+  [
+    CACHE_CREATION_ATTRIBUTE,
+    [
+      // The GenAI semantic conventions' new name (semantic-conventions-genai,
+      // CHANGELOG), which Anthropic's own spans use.
+      "gen_ai.usage.cache_write.input_tokens",
+      // AI SDK 6 and later (@ai-sdk/otel LegacyOpenTelemetry).
+      "ai.usage.inputTokenDetails.cacheWriteTokens",
+    ],
+  ],
+  [CACHE_READ_ATTRIBUTE, ["ai.usage.inputTokenDetails.cacheReadTokens"]],
+  [
+    SERVICE_TIER_ATTRIBUTE,
+    // The OpenTelemetry semantic conventions registry: "The service tier
+    // used for the response", and its deprecated earlier name.
+    ["openai.response.service_tier", "gen_ai.openai.response.service_tier"],
+  ],
+];
+
+function copyAliases(attributes: Attributes): void {
+  for (const [name, aliases] of ATTRIBUTE_ALIASES) {
+    if (attributes.has(name)) {
+      continue;
+    }
+    const alias = aliases.find((key) => attributes.has(key));
+    if (alias !== undefined) {
+      attributes.set(name, attributes.get(alias) ?? null);
+    }
+  }
+}
+
+/**
+ * OpenLLMetry's Anthropic instrumentation reports Anthropic's own
+ * input_tokens, which leave the cache reads and writes out, as
+ * gen_ai.usage.input_tokens, next to the cache counts under our names.
+ * Checked in these published versions' code; earlier ones report no cache
+ * counts, and later ones are taken as they are until checked.
+ */
+const UNCACHED_INPUT_SCOPES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["@traceloop/instrumentation-anthropic", new Set(["0.23.0", "0.24.0", "0.25.0", "0.26.0", "0.27.0"])],
+]);
+
+/** A whole number of tokens, or undefined. */
+function countOf(value: JsonValue | undefined): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+/**
+ * The span's whole prompt, cache parts included, from a scope whose
+ * gen_ai.usage.input_tokens leaves them out; `reported` otherwise. Its
+ * reported value stays on the span as gen_ai.usage.input_tokens.
+ */
+function wholePrompt(attributes: Attributes, scope: Scope, reported: number): number {
+  const versions = scope.name === null ? undefined : UNCACHED_INPUT_SCOPES.get(scope.name);
+  if (versions === undefined || scope.version === null || !versions.has(scope.version)) {
+    return reported;
+  }
+  const read = attributes.has(CACHE_READ_ATTRIBUTE) ? countOf(attributes.get(CACHE_READ_ATTRIBUTE)) : 0;
+  const written = attributes.has(CACHE_CREATION_ATTRIBUTE) ? countOf(attributes.get(CACHE_CREATION_ATTRIBUTE)) : 0;
+  if (read === undefined || written === undefined || read + written === 0) {
+    // A malformed cache count already means no estimate; nothing to add.
+    return reported;
+  }
+  attributes.set("gen_ai.usage.input_tokens", reported);
+  const whole = reported + read + written;
+  return Number.isSafeInteger(whole) ? whole : reported;
+}
+
+function convertSpan(span: unknown, serviceName: JsonValue | undefined, scope: Scope): WireSpan {
   if (!isRecord(span)) {
     // Passed on as it is: the validator says what is wrong with it.
     return { otlpSpan: span ?? null };
   }
   const attributes = readAttributes(span.attributes);
+  copyAliases(attributes);
   const kind = spanKind(attributes);
   const failed = isErrorStatus(span.status);
 
@@ -269,8 +357,11 @@ function convertSpan(span: unknown, serviceName: JsonValue | undefined): WireSpa
   if (model !== undefined) wire.model = model;
   const provider = takeText(attributes, "gen_ai.provider.name", "gen_ai.system", "ai.model.provider");
   if (provider !== undefined) wire.provider = provider;
+  const fromGenAiInput = countOf(attributes.get("gen_ai.usage.input_tokens")) !== undefined;
   const inputTokens = takeCount(attributes, "gen_ai.usage.input_tokens", "gen_ai.usage.prompt_tokens", "ai.usage.promptTokens", "ai.usage.inputTokens");
-  if (inputTokens !== undefined) wire.inputTokens = inputTokens;
+  if (inputTokens !== undefined) {
+    wire.inputTokens = fromGenAiInput ? wholePrompt(attributes, scope, inputTokens) : inputTokens;
+  }
   const outputTokens = takeCount(attributes, "gen_ai.usage.output_tokens", "gen_ai.usage.completion_tokens", "ai.usage.completionTokens", "ai.usage.outputTokens");
   if (outputTokens !== undefined) wire.outputTokens = outputTokens;
 
@@ -319,8 +410,13 @@ export function convertExportRequest(body: unknown): ConvertResult {
       if (!Array.isArray(list)) {
         return { ok: false, message: `resourceSpans[${r}].scopeSpans[${s}].spans must be an array` };
       }
+      const scope = isRecord(scopeSpans) && isRecord(scopeSpans.scope) ? scopeSpans.scope : {};
+      const instrumentation: Scope = {
+        name: typeof scope.name === "string" ? scope.name : null,
+        version: typeof scope.version === "string" ? scope.version : null,
+      };
       for (const span of list) {
-        spans.push(convertSpan(span, serviceName));
+        spans.push(convertSpan(span, serviceName, instrumentation));
       }
     }
   }

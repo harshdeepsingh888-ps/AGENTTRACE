@@ -59,7 +59,9 @@ unless two providers in the table share it.
 `inputTokens` is the **whole** prompt, cache reads and writes included,
 as the SDKs report it. The cache parts come from the OpenTelemetry GenAI
 attributes `gen_ai.usage.cache_read.input_tokens` and
-`gen_ai.usage.cache_creation.input_tokens`; absent means 0.
+`gen_ai.usage.cache_creation.input_tokens`; absent means 0. Over OTLP, a
+few other names for them are read too
+([INGESTION_API.md](INGESTION_API.md#other-names-over-otlp)).
 
 ```
 cost = ( (inputTokens − cache read − cache write) × input price
@@ -79,12 +81,34 @@ There is no estimate when:
   contract above;
 - a cache attribute is not a whole number of tokens;
 - the prompt is long enough for a long-context tier the table has no
-  prices for (see below).
+  prices for (see below);
+- the call was served on a service tier or at a speed the table has no
+  prices for (see [tiers](#service-tiers-and-speed)).
 
-**Cache writes** are priced at the longest-lived cache write the provider
-lists: Anthropic's 1-hour write (2× the input price; the 5-minute write is
-1.25×) and OpenAI's 12-hour write. Spans do not say which kind of write was
-made, so an estimate may be above the real cost, never below.
+**Cache writes** have two prices: Anthropic's 5-minute and 1-hour writes,
+OpenAI's 30-minute and 12-hour writes. When a span says how its writes
+split, each part pays its own price. That needs both attributes of one
+provider's pair, each a whole number of tokens, adding up exactly to
+`gen_ai.usage.cache_creation.input_tokens`:
+
+| Provider | Shorter-lived writes | Longest-lived writes |
+| --- | --- | --- |
+| Anthropic | `anthropic.usage.cache_creation.ephemeral_5m_input_tokens` | `anthropic.usage.cache_creation.ephemeral_1h_input_tokens` |
+| OpenAI | `openai.usage.cache_creation.ttl_30m_input_tokens` | `openai.usage.cache_creation.ttl_12h_input_tokens` |
+
+Otherwise (no split, one half of it, parts that do not add up, or both
+providers' pairs at once) every write is priced at the longest-lived
+write, so the estimate may be above the real cost, never below. The
+AgentTrace SDKs record the split whenever the provider reports it
+([INGESTION_API.md](INGESTION_API.md#reserved-attributes)).
+
+OpenAI models before GPT-5.6 have no cache-write charge (the
+[prompt-caching guide](https://developers.openai.com/api/docs/guides/prompt-caching):
+GPT-5.5, GPT-5.5 Pro and earlier models), so their entries list the input
+price as the write price, on every tier and in long context. The
+specialized `gpt-5.5-cyber-preview` and `gpt-rosalind-*` models, whose page
+rows list no write price and which the guide does not name, have none:
+their cache writes get no estimate.
 
 **Long-context tiers.** Some models charge more for a long prompt, and the
 whole request pays the higher prices. The threshold counts every prompt
@@ -96,6 +120,40 @@ token, cache reads and writes included:
   estimate.
 - Claude Sonnet 4 and Sonnet 4.5: the pricing page gives no prices above
   their 200,000-token context window, so longer prompts get no estimate.
+
+### Service tiers and speed
+
+The span's `agenttrace.llm.service_tier` (the tier the provider says
+served the call) and `agenttrace.llm.speed` (Anthropic's speed mode) pick
+the prices:
+
+- **Standard**: the tier is absent, `"default"` or `"standard"`, and the
+  speed is absent or `"standard"`. Priced as above.
+- **Any other tier, or the speed `"fast"`**: priced only from that tier's
+  prices in the table, never from the standard ones. A tier the table has
+  no prices for for that model, an unknown tier and an unknown speed all
+  get no estimate. Values are compared as sent: `"Priority"` is not
+  `"priority"`.
+- A speed of `"fast"` on a tier other than standard gets no estimate: no
+  pricing page gives that combination.
+
+A tier has its own long-context prices where the page gives them, with the
+same threshold. Where it does not (the page shows `-`), a prompt over the
+threshold gets no estimate; below it, the tier's prices apply.
+
+The built-in tiers:
+
+| Provider | Tier | Prices from |
+| --- | --- | --- |
+| OpenAI | `"priority"`, `"fast"` | The Fast table. Priority processing was renamed Fast mode on 2026-07-30; GPT-5.6 and earlier models still report `"priority"` |
+| OpenAI | `"ultrafast"` | The Ultrafast table |
+| OpenAI | `"flex"` | The Batch/Flex tables, for the models the page lists as supporting Flex. GPT-6.3 Astra, GPT-6.2 Astra and GPT-6.2 Sol do not support it |
+| Anthropic | speed `"fast"` | The fast-mode table: Claude Fable 5.2, Mythos 5.2, Opus 5.5 and Opus 5. The page says caching multipliers apply on top of fast-mode prices and that fast-mode prices apply across the full context window, so the cache prices are the fast input price times the model's cache multipliers, and there is no long-context price. Each entry's `note` gives the multipliers |
+
+Not priced, so no estimate: OpenAI's `"scale"` (the page gives no
+per-token price) and `"batch"` (not a value a response reports);
+Anthropic's `"priority"` (the page gives no per-token price) and
+`"batch"`.
 
 ## The prices
 
@@ -109,7 +167,8 @@ date it was checked there. Only the providers' own pricing pages count:
 
 The table holds the standard-tier price of every chat and text model on
 those pages, legacy models still listed included (`gpt-4o` and
-`gpt-4o-mini`, which the examples use). Left out:
+`gpt-4o-mini`, which the examples use), with both cache-write prices and
+the [tiers](#service-tiers-and-speed) above. Left out:
 
 - models whose listed price is promotional (OpenAI's healthcare and
   `gpt-6-rosalind` and `*-astra-law` models, priced so "at least through
@@ -166,7 +225,29 @@ built-in table, for negotiated prices or models the table does not have:
       "output": 0.4,
       "cacheRead": 0.008,
       "cacheWrite": 0.16,
-      "longContext": { "fromInputTokens": 100001, "input": 0.4, "output": 2, "cacheRead": 0.04, "cacheWrite": 0.8 }
+      "cacheWriteShort": 0.1,
+      "longContext": {
+        "fromInputTokens": 100001,
+        "input": 0.4,
+        "output": 2,
+        "cacheRead": 0.04,
+        "cacheWrite": 0.8,
+        "cacheWriteShort": 0.5
+      }
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.1-sol",
+      "input": 1.6,
+      "output": 8,
+      "cacheRead": 0.08,
+      "cacheWrite": 4,
+      "cacheWriteShort": 2,
+      "longContext": { "fromInputTokens": 272001, "input": 3.2, "output": 12, "cacheRead": 0.16, "cacheWrite": 8, "cacheWriteShort": 4 },
+      "tiers": {
+        "priority": { "input": 3.2, "output": 16, "cacheRead": 0.16, "longContext": { "fromInputTokens": 272001 } },
+        "flex": { "input": 0.8, "output": 4, "cacheRead": 0.04, "cacheWrite": 2, "cacheWriteShort": 1 }
+      }
     }
   ]
 }
@@ -175,13 +256,30 @@ built-in table, for negotiated prices or models the table does not have:
 - Prices are USD per million tokens. `input` and `output` are required;
   leave out `cacheRead` or `cacheWrite` when there is no such price, and
   spans that use the cache then get no estimate.
+- `cacheWrite` is the longest-lived cache write (Anthropic's 1-hour,
+  OpenAI's 12-hour) and `cacheWriteShort` the shorter-lived one
+  (Anthropic's 5-minute, OpenAI's 30-minute). `cacheWriteShort` needs
+  `cacheWrite` next to it, and is used only for spans that
+  [split their writes](#how-it-is-worked-out).
 - `longContext` prices prompts of `fromInputTokens` tokens or more.
   Without `input` and `output` in it, such prompts get no estimate.
+- `tiers` prices calls on other [service tiers](#service-tiers-and-speed),
+  keyed by the tier as the provider reports it in
+  `agenttrace.llm.service_tier`, or `"fast"` for Anthropic's fast speed.
+  A tier name is lowercase letters, digits, `_` and `-`, 64 characters at
+  most; `"default"` and `"standard"` are not allowed, as they are the
+  entry's own prices. Each tier takes `input` and `output` (required),
+  `cacheRead`, `cacheWrite`, `cacheWriteShort` and `longContext`, checked
+  as the entry's are. On an entry with `longContext`, a tier without one
+  gets no estimate over the threshold. In the example, a priority call to
+  gpt-6.1-sol over 272,000 tokens gets none, and a flex call gets none
+  over the threshold either.
 - `provider` is lowercase, as spans name it up to the first `.`; any
   provider is allowed.
 - `source`, `verifiedOn` (YYYY-MM-DD) and `note` are optional.
 - An entry replaces the built-in entry with the same `provider` and
-  `model` whole, and other entries are added. Everything else in the
+  `model` whole, its `cacheWriteShort` and `tiers` included: list every
+  tier you want priced. Other entries are added. Everything else in the
   built-in table stays.
 
 The file is checked when the server starts. If it cannot be read, is not
@@ -218,7 +316,12 @@ are not updated, and there is no backfill: their cost stays as it was
 An estimate is the list price of the tokens a span reports, not a bill.
 It does not know about:
 
-- batch, flex, priority, fast or other non-standard tiers;
+- tiers no pricing page gives a per-token price for (OpenAI's Scale Tier,
+  Anthropic's Priority Tier), and the Batch APIs: such calls get no
+  estimate, and a batch call that reports no tier is priced at standard
+  rates;
+- the tier or speed of a call whose span does not say: it is priced as
+  standard. The AgentTrace SDKs record what the response reports;
 - data-residency and regional pricing (for example OpenAI's regional
   processing uplift, or Anthropic's US-only inference at 1.1×);
 - discounts, credits, committed-use or negotiated prices (use
@@ -226,16 +329,36 @@ It does not know about:
 - exchange rates: everything is in USD;
 - charges that are not per token: web search and other built-in tools,
   code execution, storage;
-- which cache write was made (estimates assume the longest-lived one);
+- which cache write was made, when the span does not split its writes
+  (estimates then assume the longest-lived one);
+- cache use a span does not report: without the cache counts, every
+  prompt token is priced as uncached input;
 - usage counted another way: an exporter whose input tokens leave out the
   cached ones (Anthropic's API reports them apart) gets an estimate that
   is too low, or none when the cache parts are the larger. The AgentTrace
-  SDKs count the whole prompt.
+  SDKs count the whole prompt, and the server corrects the one such
+  exporter it knows (see
+  [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp)).
 
 ## Updating the table
 
-1. Check every price against the two official pages, standard tier only.
-   Leave a model out rather than guess.
+1. Check every price against the two official pages. Leave a model, a
+   tier or a price out rather than guess.
+   - Cache writes: `cacheWrite` is the longest-lived write (Anthropic's
+     "1h Cache Writes" column, OpenAI's "12h write") and `cacheWriteShort`
+     the shorter-lived one (Anthropic's "5m Cache Writes", OpenAI's "30m
+     write"). Take each from its own column, model by model, in the
+     long-context tables too; do not work one out from the other.
+   - Tiers: OpenAI's Fast table goes under both `"priority"` and `"fast"`,
+     its Ultrafast table under `"ultrafast"`, and its Batch/Flex table
+     under `"flex"` only for models the page says support Flex. Each
+     tier of a model with long-context prices gets a `longContext` with
+     the same `fromInputTokens`; where the page's long-context cell is
+     `-`, give only `fromInputTokens`. Anthropic's fast-mode table goes
+     under `"fast"`; its cache prices are the only ones worked out, from
+     the multipliers the page states, and the entry's `note` says which.
+   - Add a tier only when the page gives its per-token prices. Today that
+     leaves out OpenAI's Scale Tier and Anthropic's Priority Tier.
 2. Edit `prices.json`: set each changed entry's `verifiedOn` and the
    table's `tableDate` to the day you checked.
 3. Run the server tests: `npm test -w @agenttrace/server`. They check the
