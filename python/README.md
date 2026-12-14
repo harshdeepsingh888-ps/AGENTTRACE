@@ -1,13 +1,26 @@
 # agenttrace (Python)
 
-The Python SDK for [AgentTrace](https://github.com/harshdeepsingh888-ps/AGENTTRACE), a visual debugger for AI and
-LLM pipelines. It records your agent's steps as spans, wraps OpenAI and Anthropic clients, and replays a recorded
-run from any step.
+The Python SDK for [AgentTrace](https://github.com/harshdeepsingh888-ps/AGENTTRACE), a **replay-first debugger for
+AI agents**. It records your agent's steps as spans, wraps OpenAI and Anthropic clients, and replays a recorded run
+from any step, without paying again for the steps before it.
 
 - Python 3.10 or later, zero runtime dependencies.
 - The same wire format, reserved attributes and replay semantics as the TypeScript SDK
   (`packages/sdk`), down to the bytes of canonical JSON and its hashes.
 - Nothing the SDK does raises into your code: problems are logged once per kind (logger `agenttrace`).
+
+## Install
+
+The SDK is not on PyPI yet. Install it from this repository:
+
+```bash
+pip install "git+https://github.com/harshdeepsingh888-ps/AGENTTRACE#subdirectory=python"
+```
+
+From a clone, install it in editable mode instead: `pip install -e python` from the repository root.
+
+> **Warning:** `pip install agenttrace` currently installs an **unrelated** package that has the same name on PyPI.
+> Use the command above until this SDK is published.
 
 ## Quick start
 
@@ -77,6 +90,9 @@ Options: `api_key`, `base_url`, `enabled`, `capture_content` (False: no inputs o
 ## LLM wrappers
 
 ```python
+from anthropic import Anthropic
+from openai import OpenAI
+
 from agenttrace import wrap_anthropic, wrap_openai
 
 openai_client = wrap_openai(OpenAI(), agent_trace=at)           # chat.completions.create, responses.create
@@ -99,9 +115,9 @@ anthropic_client = wrap_anthropic(Anthropic(), agent_trace=at)  # messages.creat
 ## Replay
 
 ```python
-result = at.replay(agent, source_trace_id="…")                # full replay: every llm/tool/retrieval call served
-result = at.replay(agent, source_trace_id="…", from_span_id="…", live_tools=["send_email"])
-result = await at.areplay(async_agent, cassette=cassette_dict)
+result = at.replay(agent, source_trace_id=trace_id)   # full replay: every llm/tool/retrieval call served
+result = at.replay(agent, source_trace_id=trace_id, from_span_id=span_id, live_tools=["send_email"])
+result = await at.areplay(async_agent, cassette=cassette_dict)  # in async code; the cassette as a dict
 ```
 
 `at.replay(fn, …)` runs `fn()` again, with the recorded trace standing in for every step before `from_span_id`:
@@ -157,9 +173,10 @@ def test_with_fixture(agenttrace_cassette):        # cassette: tests/cassettes/t
 
 ## Example
 
-`examples/weather_agent.py` mirrors `examples/basic-agent`. The agent asks the model, the weather API times out once
-and is retried, then the model answers. The run is then replayed from the second model call. It runs offline with a
-fake model unless `OPENAI_API_KEY` is set.
+[`examples/python-weather-agent`](../examples/python-weather-agent/README.md) mirrors `examples/basic-agent`.
+`main.py` records a run in which the weather API times out once and is retried. `replay.py <trace_id>` then
+replays it from the failed call with the API fixed, and prints the link to the diff. Its cassette test replays
+offline with the pytest plugin. The model is a scripted fake, so it needs no network and no OpenAI key.
 
 ## Development
 

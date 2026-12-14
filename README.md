@@ -340,6 +340,29 @@ In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) do
 
 The full workflow is in [docs/TESTING.md](docs/TESTING.md).
 
+## Python
+
+The [Python SDK](python/README.md) records the same spans as the TypeScript SDK, wraps OpenAI and Anthropic
+clients, and replays runs and cassette tests the same way. It needs Python 3.10 or later and has no runtime
+dependencies.
+
+It isn't on PyPI yet, so install it from this repository:
+
+```bash
+pip install "git+https://github.com/harshdeepsingh888-ps/AGENTTRACE#subdirectory=python"
+```
+
+> **Warning:** `pip install agenttrace` currently installs an **unrelated** package that has the same name on
+> PyPI. Use the command above until this SDK is published.
+
+[`examples/python-weather-agent`](examples/python-weather-agent/README.md) is the Python twin of
+`examples/basic-agent`:
+- `main.py` records a run in which the weather API times out once;
+- `replay.py <trace_id>` replays it from the failed call with the API fixed, and prints the diff link;
+- its pytest cassette test replays offline.
+
+The example's README gives the commands for PowerShell and bash.
+
 ## Self-hosting
 
 One container serves the API and the UI, beside PostgreSQL 16:
@@ -566,8 +589,10 @@ it delegates to the right package.
 | `packages/sdk/` | The TypeScript SDK, `@agenttrace/sdk` |
 | `packages/web/` | The trace viewer, `@agenttrace/web` (React, Vite) |
 | `packages/cli/` | The `agenttrace` command line, `@agenttrace/cli` |
+| `python/` | The Python SDK, with its pytest plugin for cassette tests |
 | `examples/basic-agent/` | An example agent traced with the SDK, a script that replays it, and its cassette test |
 | `examples/study-agent/` | A Vercel AI SDK agent on a local model, with cassette and replay tests |
+| `examples/python-weather-agent/` | The weather agent in Python: record, replay from the failed call, and a cassette test |
 | `actions/replay-tests/` | The GitHub Action that runs cassette tests and summarizes them |
 | `scripts/` | `with-env.mjs` (set variables portably in npm scripts) and `pack-test.mjs` |
 | `docs/` | The vision, the ingestion contract, replay, testing, the AI SDK, releasing, and screenshots |
