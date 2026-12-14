@@ -14,6 +14,7 @@ import { generateApiKey } from "../src/modules/auth/api-keys";
 import { createApiKeysRepository } from "../src/modules/auth/api-keys.repo";
 import { findProjectIdByApiKey } from "../src/modules/auth/api-keys.service";
 import { anyValue, nanosToTimestamp } from "../src/modules/otlp/otlp-convert";
+import { exceedsJsonDepth, MAX_JSON_DEPTH } from "../src/shared/json";
 import { createTracingRepository } from "../src/modules/tracing/tracing.repo";
 import { getCassette, getTraceDetail, ingestSpans } from "../src/modules/tracing/tracing.service";
 import type { IngestSpan } from "../src/modules/tracing/types";
@@ -249,43 +250,67 @@ function nestedAnyValue(depth: number): string {
   return '{"arrayValue":{"values":['.repeat(depth) + '{"stringValue":"x"}' + "]}}".repeat(depth);
 }
 
-/** An export of one span whose attribute "deep" has the given AnyValue JSON. */
-function exportWithAttribute(valueJson: string): string {
-  const request = {
-    resourceSpans: [
-      {
-        scopeSpans: [
-          {
-            spans: [
-              {
-                traceId: "5b8efff798038103d269b633813fc60c",
-                spanId: "eee19b7ec3c1b174",
-                name: "deep",
-                startTimeUnixNano: "1767225600000000000",
-                endTimeUnixNano: "1767225601000000000",
-                attributes: [{ key: "deep", value: "@VALUE@" }],
-              },
-            ],
-          },
-        ],
-      },
-    ],
-  };
-  return JSON.stringify(request).replace('"@VALUE@"', () => valueJson);
+/**
+ * An export with one span per entry, named `name`, whose attribute "deep"
+ * is the AnyValue JSON text `value`. The values are spliced in as text:
+ * JSON.stringify would overflow the stack on the deepest.
+ */
+function exportWithAttributes(entries: ReadonlyArray<{ name: string; value: string }>): string {
+  const spans = entries.map(({ name }, index) => ({
+    traceId: "5b8efff798038103d269b633813fc60c",
+    spanId: (index + 1).toString(16).padStart(16, "0"),
+    name,
+    startTimeUnixNano: "1767225600000000000",
+    endTimeUnixNano: "1767225601000000000",
+    attributes: [{ key: "deep", value: `@VALUE${index}@` }],
+  }));
+  let text = JSON.stringify({ resourceSpans: [{ scopeSpans: [{ spans }] }] });
+  entries.forEach(({ value }, index) => {
+    text = text.replace(`"@VALUE${index}@"`, () => value);
+  });
+  return text;
 }
 
-test("an attribute nested 100,000 levels deep is a 400, and the server keeps serving", async (t) => {
+test("an attribute nested too deep rejects only its own span, at the limit /v1/spans has", async (t) => {
   const { batches, post } = await startApp(t);
-  const response = await post(exportWithAttribute(nestedAnyValue(100_000)));
-  assert.equal(response.status, 400);
-  assert.equal(response.body.code, 3);
-  assert.match(String(response.body.message), /nested more than 128 levels deep/);
-  assert.equal(batches.length, 0);
+  const response = await post(
+    exportWithAttributes([
+      { name: "flat", value: '{"stringValue":"x"}' },
+      { name: "127 levels", value: nestedAnyValue(127) },
+      { name: "128 levels", value: nestedAnyValue(128) },
+      { name: "129 levels", value: nestedAnyValue(129) },
+      { name: "100,000 levels", value: nestedAnyValue(100_000) },
+    ]),
+  );
+  assert.equal(response.status, 200);
+  // The attributes object is a level too, as on /v1/spans: a value nested
+  // 127 levels makes attributes 128 deep, the most a span may hold. The
+  // message is the /v1/spans validator's own.
+  const tooDeep = "attributes must not be nested more than 128 levels deep";
+  assert.deepEqual(response.body, {
+    partialSuccess: {
+      rejectedSpans: "3",
+      errorMessage: `3 of 5 spans were rejected: span 2 (128 levels): ${tooDeep}; span 3 (129 levels): ${tooDeep}; span 4 (100,000 levels): ${tooDeep}`,
+    },
+  });
+  assert.deepEqual(
+    batches.map((batch) => batch.map((span) => span.name)),
+    [["flat", "127 levels"]],
+  );
+  const kept = batches[0]?.[1]?.attributes.deep;
+  assert.equal(exceedsJsonDepth(kept, 127), false, "stored whole, all 127 levels");
+  assert.equal(exceedsJsonDepth(kept, 126), true);
+});
 
-  // Nested to the limit, the span is accepted.
-  const atLimit = await post(exportWithAttribute(nestedAnyValue(127)));
-  assert.deepEqual(atLimit.body, {});
-  assert.equal(batches.length, 1);
+test("anyValue converts at most one level past the limit, so validation rejects a deeper value without walking it", () => {
+  const atLimit = anyValue(JSON.parse(nestedAnyValue(MAX_JSON_DEPTH)) as unknown);
+  assert.equal(exceedsJsonDepth(atLimit, MAX_JSON_DEPTH), false, "converted whole");
+  assert.equal(exceedsJsonDepth(atLimit, MAX_JSON_DEPTH - 1), true);
+  for (const depth of [MAX_JSON_DEPTH + 1, 100_000]) {
+    const deeper = anyValue(JSON.parse(nestedAnyValue(depth)) as unknown);
+    assert.equal(exceedsJsonDepth(deeper, MAX_JSON_DEPTH), true, `${depth} levels: too deep for any field`);
+    assert.equal(exceedsJsonDepth(deeper, MAX_JSON_DEPTH + 1), false, `${depth} levels: cut one level past the limit`);
+  }
 });
 
 test("a gzip body that inflates past the limit is a 413", async (t) => {

@@ -310,14 +310,14 @@ test("parseRetryAfter reads seconds and HTTP dates and ignores junk", () => {
 // Queue, shutdown, beforeExit
 // ---------------------------------------------------------------------
 
-test("when the queue is full, the oldest queued spans are dropped and counted", async () => {
+test("when the queue is full, the oldest queued spans are dropped, each counted, and reported once", async () => {
   const { exporter, transport, problems } = setup({ maxQueueSize: 5 });
 
   for (let index = 0; index < 8; index += 1) {
     exporter.enqueue(span(`q${index}`));
   }
   assert.deepEqual(exporter.stats(), { queuedSpans: 5, exportedSpans: 0, droppedSpans: 3 });
-  assert.deepEqual(problems, ["queue_full", "queue_full", "queue_full"]);
+  assert.deepEqual(problems, ["queue_full"]);
 
   await exporter.flush();
   assert.deepEqual(exporter.stats(), { queuedSpans: 0, exportedSpans: 5, droppedSpans: 3 });
@@ -325,6 +325,44 @@ test("when the queue is full, the oldest queued spans are dropped and counted", 
     transport.spans.map((sent) => sent.name),
     ["q3", "q4", "q5", "q6", "q7"],
   );
+});
+
+test("queue_full is reported once while the queue keeps filling, and again only after a drain leaves it below its limit", async () => {
+  const { exporter, clock, transport, problems } = setup({ maxQueueSize: 5, maxBatchSize: 5 });
+  const queueFull = (): number => problems.filter((type) => type === "queue_full").length;
+  transport.fallback = reply(503, "down");
+
+  // The server is down. The first 5 spans leave as a batch that keeps
+  // failing; the queue fills behind it, and each span after that drops
+  // the oldest: 990 drops, one report.
+  for (let index = 0; index < 1000; index += 1) {
+    exporter.enqueue(span(`a${index}`));
+  }
+  assert.deepEqual(exporter.stats(), { queuedSpans: 5, exportedSpans: 0, droppedSpans: 990 });
+  assert.equal(queueFull(), 1);
+
+  // The batch fails for good (attempts at 0, 750 and 2250 ms) and is
+  // dropped. The drain ends with the queue still full, so the next one
+  // takes it out at once, and spans overflow behind that batch too: the
+  // same episode, not reported again.
+  await clock.advance(2250);
+  assert.equal(transport.requests.length, 4, "3 attempts of the first batch, the first of the second");
+  for (let index = 0; index < 100; index += 1) {
+    exporter.enqueue(span(`b${index}`));
+  }
+  await clock.advance(10_000);
+  assert.deepEqual(exporter.stats(), { queuedSpans: 0, exportedSpans: 0, droppedSpans: 990 + 5 + 95 + 5 + 5 });
+  assert.equal(queueFull(), 1);
+
+  // The last drain left the queue below its limit: overflowing again is a
+  // new episode, reported again.
+  for (let index = 0; index < 20; index += 1) {
+    exporter.enqueue(span(`c${index}`));
+  }
+  assert.equal(exporter.stats().droppedSpans, 1100 + 10);
+  assert.equal(queueFull(), 2);
+  assert.match(problems.join(","), /^queue_full,(export_failed,){3}queue_full$/);
+  await clock.advance(10_000);
 });
 
 test("at exit, an unreachable server is tried once, and the rest of the queue is dropped", async () => {

@@ -149,6 +149,12 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
   let exiting = false;
   /** Ends the current retry wait early, if a drain is waiting to retry. */
   let wakeSleep: (() => void) | undefined;
+  /**
+   * Set when a full queue drops a span and reports queue_full; cleared when
+   * a drain ends with the queue below maxQueueSize. Each time the queue
+   * fills is reported once, to every logger, not once per dropped span.
+   */
+  let queueFullReported = false;
 
   const unsubscribeBeforeExit = (deps.onBeforeExit ?? processBeforeExit)(() => {
     if (unauthorized) {
@@ -379,6 +385,10 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
         })
         .finally(() => {
           draining = undefined;
+          if (queue.length < config.maxQueueSize) {
+            // Caught up: the next time the queue fills is a new episode.
+            queueFullReported = false;
+          }
           if (queue.length >= config.maxBatchSize && !closing) {
             void startDrain();
           } else if (queue.length > 0) {
@@ -423,11 +433,14 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
         // failed), so the oldest queued one makes room.
         queue.shift();
         drop(1);
-        report(
-          "queue_full",
-          `The span queue is full (${config.maxQueueSize} spans): the oldest queued spans ` +
-            "are dropped to make room. stats().droppedSpans counts them",
-        );
+        if (!queueFullReported) {
+          queueFullReported = true;
+          report(
+            "queue_full",
+            `The span queue is full (${config.maxQueueSize} spans): the oldest queued spans ` +
+              "are dropped to make room until it drains. stats().droppedSpans counts them",
+          );
+        }
       }
       queue.push({ json, bytes: Buffer.byteLength(json, "utf8") });
 

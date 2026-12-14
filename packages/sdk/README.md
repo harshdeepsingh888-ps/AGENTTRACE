@@ -440,7 +440,7 @@ Problems go to `logger`, never to your code. Each has one of these types:
 | `disabled` | No API key, `enabled: false`, a bad `baseUrl`, or no `fetch` |
 | `invalid_option` | An option was out of range and was replaced |
 | `span_already_ended` | A span handle was used after its span ended |
-| `queue_full` | The oldest queued spans were dropped because `maxQueueSize` was reached |
+| `queue_full` | The oldest queued spans are being dropped because `maxQueueSize` was reached. Reported once each time the queue fills, not once per span: it is reported again only after a flush leaves the queue below `maxQueueSize` |
 | `unauthorized` | The server rejected the API key (`401`) |
 | `span_too_large` | A span was too large for the server, even alone |
 | `export_rejected` | The server rejected a batch (`4xx`) |

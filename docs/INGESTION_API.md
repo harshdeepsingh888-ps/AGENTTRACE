@@ -120,6 +120,9 @@ is not stored) when:
   of a span's own attributes, and records how many it left out in
   `agenttrace.dropped_attributes`.
 
+`POST /otlp/v1/traces` applies the same limits to each span it converts,
+but rejects only that span, in `partialSuccess`. See [OTLP.md](OTLP.md).
+
 ### Body
 
 ```json

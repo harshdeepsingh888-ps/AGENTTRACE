@@ -70,8 +70,10 @@ export type ProblemType =
   | "export_failed";
 
 /**
- * Receives every problem. The default writes each problem type once to
- * console.warn, so a failure on every span does not flood the logs.
+ * Receives every problem, except that a full queue is reported once each
+ * time it fills, not once per dropped span (stats().droppedSpans counts
+ * those). The default writes each problem type once to console.warn, so a
+ * failure on every span does not flood the logs.
  */
 export type AgentTraceLogger = (problem: AgentTraceProblem) => void;
 
