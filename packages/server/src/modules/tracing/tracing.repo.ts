@@ -249,10 +249,51 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
     replayed_from_span_id = EXCLUDED.replayed_from_span_id,
     updated_at = EXCLUDED.updated_at`;
 
+/**
+ * A trace's LLM span counts, joined to a traces row aliased t. They are
+ * worked out when the trace is read, not stored with its summary, so
+ * every trace has them, older ones included, with no schema change.
+ *
+ * Unpriced: an LLM call that was made (no agenttrace.replay.mode, or
+ * "live", as the estimator reads it) and reports a token count, with no
+ * cost. That is exactly the spans the estimator gives a cost_note, plus
+ * those stored before cost notes or with estimation off. The notes come
+ * back counted, as a JSON object, for mostCommonCostNote: picking the
+ * most common in SQL would put a sort in every trace's plan.
+ *
+ * Each trace's LLM spans are read through the spans primary key, which
+ * also passes over its other spans. Measured on a list page of 50: about
+ * 10 ms more for traces of 50 spans, about 130 ms more for traces of
+ * 2,000 spans, a quarter of them LLM calls. A partial index on LLM spans
+ * would cut the second to about 40 ms; it is left out until that matters.
+ */
+const LLM_COUNTS = `
+  CROSS JOIN LATERAL (
+    SELECT
+      COALESCE(sum(g.spans), 0)::int AS llm_span_count,
+      COALESCE(sum(g.unpriced), 0)::int AS unpriced_llm_span_count,
+      jsonb_object_agg(g.cost_note, g.spans) FILTER (WHERE g.cost_note IS NOT NULL) AS unpriced_cost_notes
+    FROM (
+      SELECT
+        s.cost_note,
+        count(*) AS spans,
+        count(*) FILTER (
+          WHERE s.cost_usd IS NULL
+            AND (s.input_tokens IS NOT NULL OR s.output_tokens IS NOT NULL)
+            AND (s.attributes->'agenttrace.replay.mode' IS NULL
+              OR s.attributes->'agenttrace.replay.mode' = '"live"'::jsonb)
+        ) AS unpriced
+      FROM spans AS s
+      WHERE s.project_id = t.project_id AND s.trace_id = t.trace_id AND s.kind = 'llm'
+      GROUP BY s.cost_note
+    ) AS g
+  ) AS llm`;
+
 const TRACE_COLUMNS = `
-  trace_id, name, root_span_id, status, started_at, ended_at, span_count,
-  error_count, input_tokens, output_tokens, cost_usd, cost_source, updated_at,
-  source_trace_id, replayed_from_span_id`;
+  t.trace_id, t.name, t.root_span_id, t.status, t.started_at, t.ended_at, t.span_count,
+  t.error_count, t.input_tokens, t.output_tokens, t.cost_usd, t.cost_source, t.updated_at,
+  t.source_trace_id, t.replayed_from_span_id,
+  llm.llm_span_count, llm.unpriced_llm_span_count, llm.unpriced_cost_notes`;
 
 /**
  * Keyset pagination: the row comparison matches the index order
@@ -269,7 +310,7 @@ export function buildListTracesQuery(
   { limit, after, filter }: TraceListQuery,
 ): { text: string; values: unknown[] } {
   const values: unknown[] = [projectId, limit];
-  const conditions = ["project_id = $1::uuid"];
+  const conditions = ["t.project_id = $1::uuid"];
   const parameter = (value: unknown): string => {
     values.push(value);
     return `$${values.length}`;
@@ -278,36 +319,42 @@ export function buildListTracesQuery(
   if (after !== null) {
     const startTime = parameter(after.startTime);
     const traceId = parameter(after.traceId);
-    conditions.push(`(started_at, trace_id) < (${startTime}::timestamptz, ${traceId}::text)`);
+    conditions.push(`(t.started_at, t.trace_id) < (${startTime}::timestamptz, ${traceId}::text)`);
   }
   if (filter.status !== null) {
-    conditions.push(`status = ${parameter(filter.status)}`);
+    conditions.push(`t.status = ${parameter(filter.status)}`);
   }
   if (filter.nameContains !== null) {
     conditions.push(
-      `name ILIKE '%' || ${parameter(escapeLikePattern(filter.nameContains))} || '%' ESCAPE '\\'`,
+      `t.name ILIKE '%' || ${parameter(escapeLikePattern(filter.nameContains))} || '%' ESCAPE '\\'`,
     );
   }
   // Implies source_trace_id IS NOT NULL, so traces_project_source_idx
   // serves this in index order.
   const replayOf = filter.replayOf ?? null;
   if (replayOf !== null) {
-    conditions.push(`source_trace_id = ${parameter(replayOf)}`);
+    conditions.push(`t.source_trace_id = ${parameter(replayOf)}`);
   }
 
   return {
+    // The counts join each row as the index walk yields it, so LIMIT stops
+    // both, and they are worked out for the page's traces only.
     text: `
-  SELECT ${TRACE_COLUMNS} FROM traces
+  SELECT ${TRACE_COLUMNS}
+  FROM traces AS t
+  ${LLM_COUNTS}
   WHERE ${conditions.join(" AND ")}
-  ORDER BY started_at DESC, trace_id DESC
+  ORDER BY t.started_at DESC, t.trace_id DESC
   LIMIT $2`,
     values,
   };
 }
 
 const GET_TRACE_SQL = `
-  SELECT ${TRACE_COLUMNS} FROM traces
-  WHERE project_id = $1::uuid AND trace_id = $2`;
+  SELECT ${TRACE_COLUMNS}
+  FROM traces AS t
+  ${LLM_COUNTS}
+  WHERE t.project_id = $1::uuid AND t.trace_id = $2`;
 
 /**
  * node-postgres turns both SQL NULL and a JSONB null into JS null, so the
@@ -383,6 +430,10 @@ interface TraceRow {
   updated_at: Date;
   source_trace_id: TraceId | null;
   replayed_from_span_id: SpanId | null;
+  llm_span_count: number;
+  unpriced_llm_span_count: number;
+  /** Spans per cost note; null when no LLM span has one. */
+  unpriced_cost_notes: Record<string, number> | null;
 }
 
 interface DiffSpanRow {
@@ -454,6 +505,24 @@ function toCostSource(source: CostSource | null, costUsd: string | null): CostSo
   return source ?? (costUsd === null ? null : "reported");
 }
 
+/**
+ * The note most of a trace's unpriced LLM spans have, from spans per
+ * note; a tie goes to the code that sorts first. Codes this server does
+ * not know are left out, as toCostNote leaves them out of a span.
+ */
+export function mostCommonCostNote(counts: Readonly<Record<string, number>>): CostNote | null {
+  let top: CostNote | null = null;
+  let topCount = 0;
+  for (const note of [...COST_NOTES].sort()) {
+    const count = Object.hasOwn(counts, note) ? (counts[note] ?? 0) : 0;
+    if (count > topCount) {
+      top = note;
+      topCount = count;
+    }
+  }
+  return top;
+}
+
 /** A row's cost note; one this server does not know reads as none. */
 function toCostNote(note: string | null): CostNote | null {
   return COST_NOTES.find((known) => known === note) ?? null;
@@ -474,6 +543,9 @@ function toTraceSummary(row: TraceRow): TraceSummary {
     outputTokens: toNumberOrNull(row.output_tokens),
     costUsd: toNumberOrNull(row.cost_usd),
     costSource: toCostSource(row.cost_source, row.cost_usd),
+    llmSpanCount: row.llm_span_count,
+    unpricedLlmSpanCount: row.unpriced_llm_span_count,
+    unpricedCostNote: mostCommonCostNote(row.unpriced_cost_notes ?? {}),
     updatedAt: row.updated_at.toISOString(),
     replayOf:
       row.source_trace_id !== null && row.replayed_from_span_id !== null

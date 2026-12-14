@@ -574,6 +574,9 @@ test("GET /v1/traces/:traceId returns the summary and the span tree", async (t) 
     outputTokens: 7,
     costUsd: 0.00063,
     costSource: "reported",
+    llmSpanCount: 1,
+    unpricedLlmSpanCount: 0,
+    unpricedCostNote: null,
     updatedAt: "2026-06-01T00:00:00.000Z",
     replayOf: null,
   });

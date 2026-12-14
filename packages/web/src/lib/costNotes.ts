@@ -181,3 +181,36 @@ export function cacheWriteSplit(attributes: JsonObject | undefined): string | nu
     .map(([tokens, label]) => `${tokens.toLocaleString("en-US")} × ${label}`)
     .join(", ")}`;
 }
+
+/** A trace's LLM calls, as its summary counts them. */
+export interface LlmCallCounts {
+  llmSpanCount?: number | undefined;
+  unpricedLlmSpanCount?: number | undefined;
+  unpricedCostNote?: string | null | undefined;
+}
+
+/**
+ * How much of a trace's LLM cost is unknown: "3 of 27 LLM calls
+ * unpriced", "3 unpriced" when `compact`, with a sentence for the tooltip
+ * that names the most common reason in the span panel's words. Null when
+ * every LLM call that ran is priced, or the server does not count them.
+ */
+export function unpricedCalls(
+  trace: LlmCallCounts,
+  compact = false,
+): { text: string; title: string } | null {
+  const unpriced = trace.unpricedLlmSpanCount ?? 0;
+  if (unpriced <= 0) {
+    return null;
+  }
+  const total = Math.max(trace.llmSpanCount ?? unpriced, unpriced);
+  const calls = (count: number) => `${count.toLocaleString("en-US")} LLM ${count === 1 ? "call" : "calls"}`;
+  const text = compact
+    ? `${unpriced.toLocaleString("en-US")} unpriced`
+    : `${unpriced.toLocaleString("en-US")} of ${calls(total)} unpriced`;
+  const one = unpriced === 1;
+  const sentence = `${unpriced.toLocaleString("en-US")} of ${calls(total)} ${one ? "has" : "have"} token counts but no cost, so the total leaves ${one ? "it" : "them"} out.`;
+  const note = trace.unpricedCostNote ?? null;
+  const reason = note === null ? "" : ` ${one ? "Why" : "Most often"}: ${costNoteText(note)}.`;
+  return { text, title: `${sentence}${reason}` };
+}

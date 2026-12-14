@@ -15,7 +15,7 @@ import { createApiKeysRepository } from "../src/modules/auth/api-keys.repo";
 import { findProjectIdByApiKey } from "../src/modules/auth/api-keys.service";
 import { loadPricing, type PricingEnv } from "../src/modules/pricing/pricing.config";
 import { createTracingRepository } from "../src/modules/tracing/tracing.repo";
-import { getDiff, getSpan, getTraceDetail, getTraceOutline, ingestSpans } from "../src/modules/tracing/tracing.service";
+import { getDiff, getSpan, getTraceDetail, getTraceOutline, ingestSpans, listTraces } from "../src/modules/tracing/tracing.service";
 import type { CostNote } from "../src/modules/tracing/types";
 
 /**
@@ -33,8 +33,14 @@ interface SpanJson {
   children: SpanJson[];
 }
 
+interface CoverageJson {
+  llmSpanCount: number;
+  unpricedLlmSpanCount: number;
+  unpricedCostNote: string | null;
+}
+
 interface TraceJson {
-  trace: { costUsd: number | null; costSource: string | null };
+  trace: { costUsd: number | null; costSource: string | null } & CoverageJson;
   spans: SpanJson[];
 }
 
@@ -91,7 +97,7 @@ describe(
         v1: {
           findProjectIdByApiKey: (candidate) => findProjectIdByApiKey(candidate, apiKeys),
           ingestSpans: (projectId, spans) => ingestSpans(projectId, spans, tracing),
-          listTraces: notUsed,
+          listTraces: (projectId, query) => listTraces(projectId, query, tracing),
           getTraceDetail: (projectId, traceId) => getTraceDetail(projectId, traceId, tracing),
           getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId, tracing),
           getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, tracing),
@@ -652,6 +658,88 @@ describe(
         tableDate: loadPricing({}).info.tableDate,
         overridesTableDate: "2027-01-05",
       });
+    });
+
+    test("a trace counts its LLM calls and the ones its total leaves out, in the list, the detail and the outline", async () => {
+      const api = await startServer({});
+      const traceId = newTraceId();
+      const root = `coverage-${traceId}`;
+      await api.postSpans([
+        span(traceId, "a000000000000001", { kind: "agent", name: root, endTime: "2026-03-01T10:00:05.000Z" }),
+        // Priced: estimated, and reported.
+        span(traceId, "a000000000000002", MINI),
+        span(traceId, "a000000000000003", { ...MINI, model: "gpt-9", costUsd: 0.25 }),
+        // Unpriced, with their notes: two unknown models, one tier with no price.
+        span(traceId, "a000000000000004", { ...MINI, model: "gpt-9" }),
+        span(traceId, "a000000000000005", { ...MINI, model: "claude-sonnet-9", provider: "anthropic" }),
+        span(traceId, "a000000000000006", {
+          model: "claude-opus-5-5",
+          provider: "anthropic",
+          inputTokens: 1000,
+          outputTokens: 100,
+          attributes: { "agenttrace.llm.service_tier": "priority" },
+        }),
+        // LLM spans the total does not leave anything out for: no token counts, a served replay step.
+        span(traceId, "a000000000000007", { model: "gpt-9", provider: "openai" }),
+        span(traceId, "a000000000000008", { ...MINI, model: "gpt-9", attributes: { "agenttrace.replay.mode": "cached" } }),
+        // Stored before cost notes: no note, still unpriced.
+        span(traceId, "a000000000000009", { ...MINI, model: "gpt-10" }),
+        span(traceId, "a00000000000000a", { kind: "tool" }),
+      ]);
+      await pool.query("UPDATE spans SET cost_note = NULL WHERE trace_id = $1 AND span_id = 'a000000000000009'", [traceId]);
+
+      const expected = { llmSpanCount: 8, unpricedLlmSpanCount: 4, unpricedCostNote: "unknown_model" };
+      const coverage = ({ llmSpanCount, unpricedLlmSpanCount, unpricedCostNote }: CoverageJson) => ({
+        llmSpanCount,
+        unpricedLlmSpanCount,
+        unpricedCostNote,
+      });
+      assert.deepEqual(coverage((await api.get<TraceJson>(`/v1/traces/${traceId}`)).trace), expected);
+      assert.deepEqual(coverage((await api.get<TraceJson>(`/v1/traces/${traceId}?payloads=false`)).trace), expected);
+      const page = await api.get<{ traces: Array<CoverageJson & { traceId: string }> }>(
+        `/v1/traces?q=${encodeURIComponent(root)}`,
+      );
+      assert.deepEqual(page.traces.map((trace) => [trace.traceId, coverage(trace)]), [[traceId, expected]]);
+
+      // A tie goes to the code that sorts first.
+      const tie = newTraceId();
+      await api.postSpans([
+        span(tie, "a000000000000001", { kind: "agent" }),
+        span(tie, "a000000000000002", { ...MINI, model: "gpt-9" }),
+        span(tie, "a000000000000003", {
+          model: "claude-opus-5-5",
+          provider: "anthropic",
+          inputTokens: 1000,
+          outputTokens: 100,
+          attributes: { "agenttrace.llm.service_tier": "priority" },
+        }),
+      ]);
+      assert.deepEqual(coverage((await api.get<TraceJson>(`/v1/traces/${tie}`)).trace), {
+        llmSpanCount: 2,
+        unpricedLlmSpanCount: 2,
+        unpricedCostNote: "tier_unpriced",
+      });
+
+      // No LLM spans at all.
+      const tools = newTraceId();
+      await api.postSpans([span(tools, "a000000000000001", { kind: "tool" })]);
+      assert.deepEqual(coverage((await api.get<TraceJson>(`/v1/traces/${tools}`)).trace), {
+        llmSpanCount: 0,
+        unpricedLlmSpanCount: 0,
+        unpricedCostNote: null,
+      });
+    });
+
+    test("with estimation off, LLM calls without a cost still count as unpriced, with no note", async () => {
+      const api = await startServer({ AGENTTRACE_ESTIMATE_COSTS: "false" });
+      const traceId = newTraceId();
+      await api.postSpans([
+        span(traceId, "a000000000000001", { kind: "agent" }),
+        span(traceId, "a000000000000002", MINI),
+        span(traceId, "a000000000000003", { ...MINI, costUsd: 0.25 }),
+      ]);
+      const { trace } = await api.get<TraceJson>(`/v1/traces/${traceId}`);
+      assert.deepEqual([trace.llmSpanCount, trace.unpricedLlmSpanCount, trace.unpricedCostNote], [2, 1, null]);
     });
 
     test("rows stored before migration 007 have no source; a cost among them reads as reported", async () => {

@@ -40,6 +40,15 @@ function listServer(pricing: () => Response) {
           traceSummary({ traceId: "1".repeat(32), name: "reported", costUsd: 0.001806, costSource: "reported" }),
           // A server from before cost estimates sends no costSource.
           traceSummary({ traceId: "2".repeat(32), name: "older server", costUsd: 0.0005 }),
+          traceSummary({
+            traceId: "3".repeat(32),
+            name: "partly priced",
+            costUsd: 0.55,
+            costSource: "estimated",
+            llmSpanCount: 27,
+            unpricedLlmSpanCount: 3,
+            unpricedCostNote: "tier_unpriced",
+          }),
         ],
         nextCursor: null,
       }),
@@ -84,5 +93,20 @@ describe("estimated costs on the trace list", () => {
 
     await screen.findByText("$0.0018", undefined, WAIT);
     expect(fetchImpl.calls.map((call) => call.url.pathname)).not.toContain("/v1/pricing");
+  });
+});
+
+describe("LLM calls a trace's total leaves out, on the trace list", () => {
+  test("a short count after the cost, with the reason on hover; nothing where every call is priced", async () => {
+    renderApp("/", { fetchImpl: listServer(() => jsonResponse(PRICING)), storage: connectedStorage() });
+
+    await screen.findByRole("link", { name: "partly priced" }, WAIT);
+    const marker = rowNamed("partly priced").getByText("· 3 unpriced");
+    expect(marker).toHaveAttribute(
+      "title",
+      "3 of 27 LLM calls have token counts but no cost, so the total leaves them out. Most often: no list price for this tier or speed.",
+    );
+    expect(rowNamed("estimated").queryByText(/unpriced/)).toBeNull();
+    expect(rowNamed("older server").queryByText(/unpriced/)).toBeNull();
   });
 });

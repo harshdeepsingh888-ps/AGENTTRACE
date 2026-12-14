@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { TRACE_PAGE_SIZE, useTraceList, useTraceListHead, type TraceListFilter } from "../api/queries";
 import type { SpanStatus, TraceSummary } from "../api/types";
-import { Cost } from "../components/Cost";
+import { Cost, UnpricedCalls } from "../components/Cost";
 import { ReplayBadge } from "../components/DiffBadges";
 import { describeError, ErrorState } from "../components/ErrorState";
 import { GettingStarted } from "../components/GettingStarted";
@@ -316,6 +316,7 @@ function TraceTable({ traces, dimmed }: { traces: TraceSummary[]; dimmed: boolea
                 </td>
                 <td className={`${cell} text-right tabular-nums`}>
                   <Cost usd={trace.costUsd} source={trace.costSource} />
+                  <UnpricedCalls trace={trace} compact />
                 </td>
               </tr>
             );
