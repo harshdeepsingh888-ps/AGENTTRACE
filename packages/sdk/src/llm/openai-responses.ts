@@ -6,7 +6,9 @@ import {
   isRecord,
   readString,
   recordOpenAIUsage,
+  recordServiceTier,
   replayCachedDetails,
+  replayServiceTier,
   RESPONSE_ID_ATTRIBUTE,
   type LlmAdapter,
   type ReportedFailure,
@@ -54,6 +56,7 @@ function recordResponseObject(span: RecordingSpan, response: Record<string, unkn
     output: "output_tokens",
     details: "input_tokens_details",
   });
+  recordServiceTier(span, readString(response, "service_tier"));
 
   const status = readString(response, "status");
   const incomplete = safeGet(response, "incomplete_details");
@@ -164,6 +167,7 @@ function wireResponse(call: RecordedLlmCall, params: Record<string, unknown> | u
     usage,
     error: null,
     incomplete_details: incomplete ? { reason } : null,
+    ...replayServiceTier(call),
   };
 }
 

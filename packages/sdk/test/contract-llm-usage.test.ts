@@ -7,7 +7,14 @@ import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 
 import { wrapAnthropic, wrapOpenAI } from "../src/index";
-import { CACHE_CREATION_TOKENS_ATTRIBUTE, CACHE_READ_TOKENS_ATTRIBUTE } from "../src/llm/common";
+import {
+  CACHE_CREATION_1H_TOKENS_ATTRIBUTE,
+  CACHE_CREATION_5M_TOKENS_ATTRIBUTE,
+  CACHE_CREATION_TOKENS_ATTRIBUTE,
+  CACHE_READ_TOKENS_ATTRIBUTE,
+  SERVICE_TIER_ATTRIBUTE,
+  SPEED_ATTRIBUTE,
+} from "../src/llm/common";
 import type { AgentTrace, ExportedSpan } from "../src/types";
 import { toCassette } from "./helpers/cassette";
 import { createTestTrace } from "./helpers/test-trace";
@@ -19,8 +26,18 @@ import { createTestTrace } from "./helpers/test-trace";
  * @anthropic-ai/sdk client (a fake fetch answers it), so the usage field
  * paths are the ones the real client hands back; the call is then
  * replayed with no network, and the served usage must carry the same
- * cached token counts.
+ * cached token counts, cache split, service tier and speed.
  */
+
+/** Attributes a served call's span must not have: it spent nothing, so there is nothing to price. */
+const USAGE_DETAIL_ATTRIBUTES = [
+  CACHE_READ_TOKENS_ATTRIBUTE,
+  CACHE_CREATION_TOKENS_ATTRIBUTE,
+  CACHE_CREATION_5M_TOKENS_ATTRIBUTE,
+  CACHE_CREATION_1H_TOKENS_ATTRIBUTE,
+  SERVICE_TIER_ATTRIBUTE,
+  SPEED_ATTRIBUTE,
+];
 
 const FIXTURE = join(__dirname, "..", "..", "..", "fixtures", "contract", "llm-usage.json");
 
@@ -38,6 +55,14 @@ interface UsageCase {
   };
   servedUsage: Record<string, unknown>;
   servedUsageAbsent: string[];
+  /** OpenAI: the service_tier of the served response (or last chunk); null: it has none. */
+  servedServiceTier?: string | null;
+}
+
+/** What the client handed back: the usage, and OpenAI's service_tier (Anthropic's is in usage). */
+interface ClientUsage {
+  usage: unknown;
+  serviceTier?: unknown;
 }
 
 const cases = (JSON.parse(readFileSync(FIXTURE, "utf8")) as { cases: UsageCase[] }).cases;
@@ -69,7 +94,7 @@ const noNetwork: Fetch = async () => {
 type Record_ = Record<string, unknown>;
 
 /** Makes the case's call through a wrapped real client; returns the usage the client handed back. */
-async function callAndReadUsage(usageCase: UsageCase, fetch: Fetch, at: AgentTrace): Promise<unknown> {
+async function callAndReadUsage(usageCase: UsageCase, fetch: Fetch, at: AgentTrace): Promise<ClientUsage> {
   const { api, request } = usageCase;
   const streaming = request.stream === true;
   if (api === "anthropic.messages") {
@@ -79,7 +104,7 @@ async function callAndReadUsage(usageCase: UsageCase, fetch: Fetch, at: AgentTra
     );
     if (!streaming) {
       const message = await client.messages.create(request as unknown as Anthropic.MessageCreateParamsNonStreaming);
-      return message.usage;
+      return { usage: message.usage };
     }
     const stream = await client.messages.create(request as unknown as Anthropic.MessageCreateParamsStreaming);
     const usage: Record_ = {};
@@ -90,7 +115,7 @@ async function callAndReadUsage(usageCase: UsageCase, fetch: Fetch, at: AgentTra
         Object.assign(usage, event.usage);
       }
     }
-    return usage;
+    return { usage };
   }
 
   const client = wrapOpenAI(
@@ -102,31 +127,33 @@ async function callAndReadUsage(usageCase: UsageCase, fetch: Fetch, at: AgentTra
       const completion = await client.chat.completions.create(
         request as unknown as OpenAI.ChatCompletionCreateParamsNonStreaming,
       );
-      return completion.usage;
+      return { usage: completion.usage, serviceTier: completion.service_tier };
     }
     const stream = await client.chat.completions.create(
       request as unknown as OpenAI.ChatCompletionCreateParamsStreaming,
     );
     let usage: unknown;
+    let serviceTier: unknown;
     for await (const chunk of stream) {
       usage = chunk.usage ?? usage;
+      serviceTier = chunk.service_tier ?? serviceTier;
     }
-    return usage;
+    return { usage, serviceTier };
   }
   if (!streaming) {
     const response = await client.responses.create(
       request as unknown as OpenAI.Responses.ResponseCreateParamsNonStreaming,
     );
-    return response.usage;
+    return { usage: response.usage, serviceTier: response.service_tier };
   }
   const stream = await client.responses.create(request as unknown as OpenAI.Responses.ResponseCreateParamsStreaming);
-  let usage: unknown;
+  let completed: OpenAI.Responses.Response | undefined;
   for await (const event of stream) {
     if (event.type === "response.completed") {
-      usage = event.response.usage;
+      completed = event.response;
     }
   }
-  return usage;
+  return { usage: completed?.usage, serviceTier: completed?.service_tier };
 }
 
 function llmSpan(spans: readonly ExportedSpan[], traceId?: string): ExportedSpan {
@@ -168,16 +195,19 @@ for (const usageCase of cases) {
     );
     assert.ok(result.outcome.ok, String(!result.outcome.ok && result.outcome.error));
     assert.equal(result.calls.cached, 1);
-    const served = result.outcome.value;
+    const served = result.outcome.value.usage;
     assertIncludes(served, usageCase.servedUsage);
     for (const key of usageCase.servedUsageAbsent) {
       assert.equal((served as Record_)[key], undefined, `served usage has ${key}`);
     }
-    // The served call's own span spent nothing: no tokens, so no cache counts to price either.
+    if (usageCase.servedServiceTier !== undefined) {
+      assert.equal(result.outcome.value.serviceTier ?? null, usageCase.servedServiceTier, "served service_tier");
+    }
+    // The served call's own span spent nothing: no tokens, and none of the details that price them.
     const replayed = llmSpan(await replayer.sent(), result.traceId);
     assert.equal(replayed.inputTokens, undefined);
     assert.equal(replayed.outputTokens, undefined);
-    for (const key of [CACHE_READ_TOKENS_ATTRIBUTE, CACHE_CREATION_TOKENS_ATTRIBUTE]) {
+    for (const key of USAGE_DETAIL_ATTRIBUTES) {
       assert.equal(replayed.attributes?.[key], undefined, key);
     }
   });

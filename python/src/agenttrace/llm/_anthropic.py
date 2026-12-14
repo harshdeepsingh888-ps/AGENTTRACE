@@ -9,10 +9,14 @@ from .._json import canonical_json, dumps
 from .._serialize import UNDEFINED, to_json_value
 from .._tracer import RecordingSpan
 from ._common import (
+    CACHE_CREATION_1H_TOKENS_ATTRIBUTE,
+    CACHE_CREATION_5M_TOKENS_ATTRIBUTE,
     CACHE_CREATION_TOKENS_ATTRIBUTE,
     CACHE_READ_TOKENS_ATTRIBUTE,
     FINISH_REASONS_ATTRIBUTE,
     RESPONSE_ID_ATTRIBUTE,
+    SERVICE_TIER_ATTRIBUTE,
+    SPEED_ATTRIBUTE,
     as_list,
     as_record,
     patch_method,
@@ -20,7 +24,14 @@ from ._common import (
     read_string,
     resource_at,
 )
-from ._recorded import RecordedLlmCall, recorded_finish_reasons, recorded_id, recorded_model, recorded_number
+from ._recorded import (
+    RecordedLlmCall,
+    recorded_finish_reasons,
+    recorded_id,
+    recorded_model,
+    recorded_number,
+    recorded_string,
+)
 
 CACHE_READ_TOKENS = CACHE_READ_TOKENS_ATTRIBUTE
 CACHE_CREATION_TOKENS = CACHE_CREATION_TOKENS_ATTRIBUTE
@@ -31,6 +42,11 @@ CACHE_CREATION_TOKENS = CACHE_CREATION_TOKENS_ATTRIBUTE
 TOOL_INPUT_JSON_KEY = "agenttrace.input_json"
 
 _TOOL_INPUT_BLOCKS = {"tool_use", "server_tool_use", "mcp_tool_use"}
+#: usage.cache_creation keys, and the attributes they are recorded as.
+_CACHE_CREATION_SPLIT = (
+    ("ephemeral_5m_input_tokens", CACHE_CREATION_5M_TOKENS_ATTRIBUTE),
+    ("ephemeral_1h_input_tokens", CACHE_CREATION_1H_TOKENS_ATTRIBUTE),
+)
 
 
 def _record_input_usage(span: RecordingSpan, usage: dict[str, Any]) -> None:
@@ -43,6 +59,25 @@ def _record_input_usage(span: RecordingSpan, usage: dict[str, Any]) -> None:
         span.set_sdk_attribute(CACHE_READ_TOKENS, cache_read)
     if cache_creation is not None:
         span.set_sdk_attribute(CACHE_CREATION_TOKENS, cache_creation)
+    # The cache write split by how long the entries are kept: each part only when reported, 0 included.
+    split = usage.get("cache_creation")
+    if isinstance(split, dict):
+        for key, attribute in _CACHE_CREATION_SPLIT:
+            tokens = read_number(split, key)
+            if tokens is not None:
+                span.set_sdk_attribute(attribute, tokens)
+    tier = read_string(usage, "service_tier")
+    if tier is not None:
+        span.set_sdk_attribute(SERVICE_TIER_ATTRIBUTE, tier)
+    speed = read_string(usage, "speed")
+    if speed is not None:
+        span.set_sdk_attribute(SPEED_ATTRIBUTE, speed)
+
+
+def _reported_fields(usage: dict[str, Any]) -> dict[str, Any]:
+    """The fields of a message_delta's usage that it reports: a field it omits, or sends as null,
+    keeps the value an earlier event gave it."""
+    return {key: value for key, value in usage.items() if value is not None}
 
 
 def _record_message_fields(span: RecordingSpan, message: dict[str, Any]) -> None:
@@ -106,8 +141,7 @@ class _Accumulator:
             if isinstance(usage, dict):
                 tokens = read_number(usage, "output_tokens")
                 self.output_tokens = tokens if tokens is not None else self.output_tokens
-                if read_number(usage, "input_tokens") is not None:
-                    self.input_usage = {**(self.input_usage or {}), **usage}
+                self.input_usage = {**(self.input_usage or {}), **_reported_fields(usage)}
 
     def finish(self, span: RecordingSpan) -> BaseException | None:
         if self.message is not None:
@@ -146,6 +180,19 @@ def _replay_usage(call: RecordedLlmCall) -> dict[str, Any]:
         usage["cache_creation_input_tokens"] = cache_creation
     if cache_read is not None:
         usage["cache_read_input_tokens"] = cache_read
+    split = {
+        key: tokens
+        for key, attribute in _CACHE_CREATION_SPLIT
+        if (tokens := recorded_number(call, attribute)) is not None
+    }
+    if split:
+        usage["cache_creation"] = split
+    tier = recorded_string(call, SERVICE_TIER_ATTRIBUTE)
+    if tier is not None:
+        usage["service_tier"] = tier
+    speed = recorded_string(call, SPEED_ATTRIBUTE)
+    if speed is not None:
+        usage["speed"] = speed
     return usage
 
 

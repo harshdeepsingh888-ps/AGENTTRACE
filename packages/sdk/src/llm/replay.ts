@@ -49,6 +49,11 @@ export function recordedNumber(call: RecordedLlmCall, key: string): number | und
   return typeof value === "number" ? value : undefined;
 }
 
+export function recordedString(call: RecordedLlmCall, key: string): string | undefined {
+  const value = call.attributes[key];
+  return typeof value === "string" ? value : undefined;
+}
+
 const NO_HTTP =
   "agenttrace: this call was served from a replay recording and has no HTTP response, so asResponse() is not available";
 

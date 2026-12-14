@@ -3,6 +3,8 @@ import { safeGet, toJsonValue } from "../serialize";
 import type { RecordingSpan } from "../tracer";
 import {
   asArray,
+  CACHE_CREATION_1H_TOKENS_ATTRIBUTE,
+  CACHE_CREATION_5M_TOKENS_ATTRIBUTE,
   CACHE_CREATION_TOKENS_ATTRIBUTE,
   CACHE_READ_TOKENS_ATTRIBUTE,
   FINISH_REASONS_ATTRIBUTE,
@@ -12,6 +14,8 @@ import {
   readString,
   resourceAt,
   RESPONSE_ID_ATTRIBUTE,
+  SERVICE_TIER_ATTRIBUTE,
+  SPEED_ATTRIBUTE,
   type LlmAdapter,
   type LlmWrapperOptions,
   type StreamAccumulator,
@@ -21,6 +25,7 @@ import {
   recordedId,
   recordedModel,
   recordedNumber,
+  recordedString,
   type RecordedLlmCall,
 } from "./replay";
 
@@ -42,6 +47,11 @@ export const TOOL_INPUT_JSON_KEY = "agenttrace.input_json";
 
 const CACHE_READ_TOKENS = CACHE_READ_TOKENS_ATTRIBUTE;
 const CACHE_CREATION_TOKENS = CACHE_CREATION_TOKENS_ATTRIBUTE;
+/** usage.cache_creation keys, and the attributes they are recorded as. */
+const CACHE_CREATION_SPLIT: ReadonlyArray<readonly [string, string]> = [
+  ["ephemeral_5m_input_tokens", CACHE_CREATION_5M_TOKENS_ATTRIBUTE],
+  ["ephemeral_1h_input_tokens", CACHE_CREATION_1H_TOKENS_ATTRIBUTE],
+];
 
 /**
  * Anthropic counts cached prompt tokens apart from input_tokens; the span's
@@ -61,6 +71,38 @@ function recordInputUsage(span: RecordingSpan, usage: Record<string, unknown>): 
   if (cacheCreation !== undefined) {
     span.setSdkAttribute(CACHE_CREATION_TOKENS, cacheCreation);
   }
+  // The cache write split by how long the entries are kept: each part only when reported, 0 included.
+  const split = safeGet(usage, "cache_creation");
+  if (isRecord(split)) {
+    for (const [key, attribute] of CACHE_CREATION_SPLIT) {
+      const tokens = readNumber(split, key);
+      if (tokens !== undefined) {
+        span.setSdkAttribute(attribute, tokens);
+      }
+    }
+  }
+  const tier = readString(usage, "service_tier");
+  if (tier !== undefined) {
+    span.setSdkAttribute(SERVICE_TIER_ATTRIBUTE, tier);
+  }
+  const speed = readString(usage, "speed");
+  if (speed !== undefined) {
+    span.setSdkAttribute(SPEED_ATTRIBUTE, speed);
+  }
+}
+
+/**
+ * The fields of a message_delta's usage that it reports: a field it omits,
+ * or sends as null, keeps the value an earlier event gave it.
+ */
+function reportedFields(usage: Record<string, unknown>): Record<string, unknown> {
+  const reported: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(usage)) {
+    if (value !== null && value !== undefined) {
+      reported[key] = value;
+    }
+  }
+  return reported;
 }
 
 function recordMessageFields(span: RecordingSpan, message: Record<string, unknown>): void {
@@ -139,9 +181,7 @@ function createAccumulator(): StreamAccumulator {
         if (isRecord(usage)) {
           // Cumulative: the last message_delta has the final count.
           outputTokens = readNumber(usage, "output_tokens") ?? outputTokens;
-          if (readNumber(usage, "input_tokens") !== undefined) {
-            inputUsage = { ...inputUsage, ...usage };
-          }
+          inputUsage = { ...inputUsage, ...reportedFields(usage) };
         }
       }
     },
@@ -181,10 +221,10 @@ function createAccumulator(): StreamAccumulator {
 }
 
 /** Usage as the API reports it: the recorded inputTokens include the cache parts. */
-function replayUsage(call: RecordedLlmCall): Record<string, number> {
+function replayUsage(call: RecordedLlmCall): Record<string, unknown> {
   const cacheRead = recordedNumber(call, CACHE_READ_TOKENS);
   const cacheCreation = recordedNumber(call, CACHE_CREATION_TOKENS);
-  const usage: Record<string, number> = {
+  const usage: Record<string, unknown> = {
     input_tokens: Math.max(0, (call.usage.inputTokens ?? 0) - (cacheRead ?? 0) - (cacheCreation ?? 0)),
     output_tokens: call.usage.outputTokens ?? 0,
   };
@@ -193,6 +233,24 @@ function replayUsage(call: RecordedLlmCall): Record<string, number> {
   }
   if (cacheRead !== undefined) {
     usage.cache_read_input_tokens = cacheRead;
+  }
+  const split: Record<string, number> = {};
+  for (const [key, attribute] of CACHE_CREATION_SPLIT) {
+    const tokens = recordedNumber(call, attribute);
+    if (tokens !== undefined) {
+      split[key] = tokens;
+    }
+  }
+  if (Object.keys(split).length > 0) {
+    usage.cache_creation = split;
+  }
+  const tier = recordedString(call, SERVICE_TIER_ATTRIBUTE);
+  if (tier !== undefined) {
+    usage.service_tier = tier;
+  }
+  const speed = recordedString(call, SPEED_ATTRIBUTE);
+  if (speed !== undefined) {
+    usage.speed = speed;
   }
   return usage;
 }

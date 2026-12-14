@@ -3,7 +3,7 @@
 packages/sdk/test/contract-llm-usage.test.ts runs the same cases. Each reply goes through the real
 openai or anthropic client over a mock HTTP transport, so the usage field paths are the ones the
 real client hands back; the call is then replayed with no network, and the served usage must carry
-the same cached token counts.
+the same cached token counts, cache split, service tier and speed.
 """
 
 from __future__ import annotations
@@ -20,7 +20,15 @@ from llm_helpers import MockLlm
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "contract" / "llm-usage.json"
 CASES = json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]
-CACHE_KEYS = ("gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_creation.input_tokens")
+#: Attributes a served call's span must not have: it spent nothing, so there is nothing to price.
+USAGE_DETAIL_KEYS = (
+    "gen_ai.usage.cache_read.input_tokens",
+    "gen_ai.usage.cache_creation.input_tokens",
+    "anthropic.usage.cache_creation.ephemeral_5m_input_tokens",
+    "anthropic.usage.cache_creation.ephemeral_1h_input_tokens",
+    "agenttrace.llm.service_tier",
+    "agenttrace.llm.speed",
+)
 
 
 def as_json(value: Any) -> Any:
@@ -29,36 +37,41 @@ def as_json(value: Any) -> Any:
     return dump(mode="json", exclude_unset=True) if callable(dump) else value
 
 
-def call_and_read_usage(case: dict[str, Any], mock: MockLlm, at: Any) -> Any:
-    """Makes the case's call through a wrapped real client; returns the usage the client handed back."""
+def call_and_read_usage(case: dict[str, Any], mock: MockLlm, at: Any) -> dict[str, Any]:
+    """Makes the case's call through a wrapped real client; returns what the client handed back: the
+    usage, and OpenAI's service_tier (Anthropic's is in the usage)."""
     request = case["request"]
     streaming = request.get("stream") is True
     if case["api"] == "anthropic.messages":
         client = wrap_anthropic(mock.client(), agent_trace=at)
         if not streaming:
-            return as_json(client.messages.create(**request).usage)
+            return {"usage": as_json(client.messages.create(**request).usage)}
         usage: dict[str, Any] = {}
         for event in client.messages.create(**request):
             if event.type == "message_start":
                 usage.update(as_json(event.message.usage))
             elif event.type == "message_delta":
                 usage.update(as_json(event.usage))
-        return usage
+        return {"usage": usage}
     client = wrap_openai(mock.client(), agent_trace=at)
     if case["api"] == "openai.chat":
         if not streaming:
-            return as_json(client.chat.completions.create(**request).usage)
+            completion = client.chat.completions.create(**request)
+            return {"usage": as_json(completion.usage), "service_tier": completion.service_tier}
         last = None
+        tier = None
         for chunk in client.chat.completions.create(**request):
             last = chunk.usage or last
-        return as_json(last)
+            tier = chunk.service_tier or tier
+        return {"usage": as_json(last), "service_tier": tier}
     if not streaming:
-        return as_json(client.responses.create(**request).usage)
+        response = client.responses.create(**request)
+        return {"usage": as_json(response.usage), "service_tier": response.service_tier}
     final = None
     for event in client.responses.create(**request):
         if event.type == "response.completed":
-            final = event.response.usage
-    return as_json(final)
+            final = event.response
+    return {"usage": as_json(final.usage if final else None), "service_tier": final.service_tier if final else None}
 
 
 def reply(case: dict[str, Any], mock: MockLlm) -> MockLlm:
@@ -111,14 +124,16 @@ def test_llm_usage_contract(case: dict[str, Any]) -> None:
     assert offline.requests == []
     assert result.outcome.ok, result.outcome.error
     assert result.calls["cached"] == 1
-    served = result.outcome.value
+    served = result.outcome.value["usage"]
     assert_includes(served, case["servedUsage"])
     for key in case["servedUsageAbsent"]:
         assert served.get(key) is None, f"served usage has {key}"
+    if "servedServiceTier" in case:
+        assert result.outcome.value.get("service_tier") == case["servedServiceTier"]
 
-    # The served call's own span spent nothing: no tokens, so no cache counts to price either.
+    # The served call's own span spent nothing: no tokens, and none of the details that price them.
     assert at.flush(5)
     replayed = llm_span(transport.spans, result.trace_id)
     assert replayed.get("inputTokens") is None and replayed.get("outputTokens") is None
-    for key in CACHE_KEYS:
+    for key in USAGE_DETAIL_KEYS:
         assert key not in replayed.get("attributes", {})

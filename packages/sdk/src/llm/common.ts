@@ -2,7 +2,7 @@ import type { SpanReplay } from "../replay/session";
 import { safeGet } from "../serialize";
 import { getDefaultTracer, tracerOf, type RecordingSpan, type Tracer } from "../tracer";
 import type { AgentTrace } from "../types";
-import { recordedNumber, replayStream, servedApiPromise, type RecordedLlmCall } from "./replay";
+import { recordedNumber, recordedString, replayStream, servedApiPromise, type RecordedLlmCall } from "./replay";
 
 /** Set on an abandoned stream's span: the consumer stopped before the end. */
 export const STREAM_INCOMPLETE_ATTRIBUTE = "agenttrace.stream.incomplete";
@@ -12,6 +12,14 @@ export const FINISH_REASONS_ATTRIBUTE = "gen_ai.response.finish_reasons";
 export const CACHE_READ_TOKENS_ATTRIBUTE = "gen_ai.usage.cache_read.input_tokens";
 /** Prompt tokens written to the provider's prompt cache: a part of the span's inputTokens. */
 export const CACHE_CREATION_TOKENS_ATTRIBUTE = "gen_ai.usage.cache_creation.input_tokens";
+/** Anthropic: the part of the cache write kept for 5 minutes (named as Anthropic's own spans name it). */
+export const CACHE_CREATION_5M_TOKENS_ATTRIBUTE = "anthropic.usage.cache_creation.ephemeral_5m_input_tokens";
+/** Anthropic: the part of the cache write kept for 1 hour. */
+export const CACHE_CREATION_1H_TOKENS_ATTRIBUTE = "anthropic.usage.cache_creation.ephemeral_1h_input_tokens";
+/** The service tier the provider says served the call ("default", "flex", "priority", "standard", ...). */
+export const SERVICE_TIER_ATTRIBUTE = "agenttrace.llm.service_tier";
+/** Anthropic: the speed mode the provider says served the call ("standard" or "fast"). */
+export const SPEED_ATTRIBUTE = "agenttrace.llm.speed";
 
 /**
  * Marks a method this SDK wrapped. Symbol.for, so an ESM and a CJS copy
@@ -104,6 +112,22 @@ export function recordOpenAIUsage(
 export function replayCachedDetails(call: RecordedLlmCall): { cached_tokens: number } | undefined {
   const cached = recordedNumber(call, CACHE_READ_TOKENS_ATTRIBUTE);
   return cached === undefined ? undefined : { cached_tokens: cached };
+}
+
+/**
+ * The service tier a response says served it, verbatim. "auto" is a value
+ * of the request, not a tier, so it is never recorded.
+ */
+export function recordServiceTier(span: RecordingSpan, tier: string | undefined): void {
+  if (tier !== undefined && tier !== "auto") {
+    span.setSdkAttribute(SERVICE_TIER_ATTRIBUTE, tier);
+  }
+}
+
+/** The service_tier field of a served OpenAI response: the recorded tier, or no field. */
+export function replayServiceTier(call: RecordedLlmCall): { service_tier?: string } {
+  const tier = recordedString(call, SERVICE_TIER_ATTRIBUTE);
+  return tier === undefined ? {} : { service_tier: tier };
 }
 
 export function resolveTracer(options: LlmWrapperOptions | undefined): Tracer | undefined {
