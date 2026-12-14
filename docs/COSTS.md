@@ -94,8 +94,8 @@ token, cache reads and writes included:
 - OpenAI models with a long-context price: prompts of 272,000 tokens or
   more. Where the pricing page shows no long-context price, such prompts
   get no estimate.
-- Claude Sonnet 4 and Sonnet 4.5, whose long-context prices are no longer
-  listed: no estimate above 200,000 tokens.
+- Claude Sonnet 4 and Sonnet 4.5: the pricing page gives no prices above
+  their 200,000-token context window, so longer prompts get no estimate.
 
 ## The prices
 
