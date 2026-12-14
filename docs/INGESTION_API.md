@@ -11,6 +11,7 @@ written here is not part of the contract.
 - [GET /v1/traces](#get-v1traces): list traces, optionally filtered
 - [GET /v1/traces/{traceId}](#get-v1tracestraceid): one trace with its span tree
 - [GET /v1/traces/{traceId}/spans/{spanId}](#get-v1tracestraceidspansspanid): one span with its payloads
+- [GET /v1/pricing](#get-v1pricing): the prices costs are estimated from
 - [Example](#example)
 
 ## Conventions
@@ -161,7 +162,7 @@ but rejects only that span, in `partialSuccess`. See [OTLP.md](OTLP.md).
 | `provider` | string or null | no | 1 to 256 characters, for example `"anthropic"` |
 | `inputTokens` | integer or null | no | 0 to 2147483647 |
 | `outputTokens` | integer or null | no | 0 to 2147483647 |
-| `costUsd` | number or null | no | At least 0 and below 1,000,000. Stored with 8 decimal places, so smaller fractions are rounded |
+| `costUsd` | number or null | no | At least 0 and below 1,000,000. Stored with 8 decimal places, so smaller fractions are rounded. When an `llm` span has none, the server may estimate it from the model's list price: see [docs/COSTS.md](COSTS.md) |
 | `attributes` | object or null | no | Any JSON object. Defaults to `{}`. Use it for everything else, ideally with OpenTelemetry attribute names such as `gen_ai.request.temperature` |
 
 Character counts are UTF-16 code units, as JavaScript's `string.length`
@@ -381,6 +382,7 @@ new span arrives, so they do not depend on arrival order.
 | `inputTokens` | number or null | Sum over the spans. `null` if no span recorded it |
 | `outputTokens` | number or null | Sum over the spans. `null` if no span recorded it |
 | `costUsd` | number or null | Sum over the spans. `null` if no span recorded it |
+| `costSource` | string or null | `"estimated"` if any span's cost is an estimate, else `"reported"` if any span has a cost, else `null` |
 | `replayOf` | object or null | For a replay recorded by `at.replay`: `{ "traceId", "spanId" }`, the trace it replays and the span it replays from, from its root span's [reserved attributes](#reserved-attributes). `null` otherwise, and until the root arrives |
 | `updatedAt` | string | When a new span last arrived. Retries do not change it |
 
@@ -417,6 +419,13 @@ The API never confirms that a trace exists outside the caller's project.
   which are omitted when not recorded.
 - It also has these fields:
   - `durationMs` (integer): `endTime − startTime`.
+  - `costSource` (string or null): where `costUsd` came from.
+    `"reported"`: the client sent it. `"estimated"`: the server worked
+    it out from the model's list price when it stored the span (see
+    [docs/COSTS.md](COSTS.md)). `null` when there is no cost. Set by the
+    server only: a `costSource` in a request is ignored. Spans stored
+    before cost estimates existed have none recorded, and a cost they have
+    reads as `"reported"`.
   - `children` (array of span nodes).
 - Children, roots and orphans are each sorted by `startTime`, then
   `sequence` (spans without one come after those with one), then
@@ -557,11 +566,11 @@ of a row with [`GET /v1/traces/{traceId}/spans/{spanId}`](#get-v1tracestraceidsp
   "summary": {
     "counts": { "same": 2, "changed": 1, "added": 0, "removed": 1, "cached": 1, "skipped": 0 },
     "totals": {
-      "base":  { "durationMs": 141, "inputTokens": 166, "outputTokens": 39, "costUsd": null },
-      "head":  { "durationMs": 89, "inputTokens": 104, "outputTokens": 21, "costUsd": null },
-      "delta": { "durationMs": -52, "inputTokens": -62, "outputTokens": -18, "costUsd": null }
+      "base":  { "durationMs": 141, "inputTokens": 166, "outputTokens": 39, "costUsd": 0.0000483, "costSource": "estimated" },
+      "head":  { "durationMs": 89, "inputTokens": 104, "outputTokens": 21, "costUsd": 0.0000282, "costSource": "estimated" },
+      "delta": { "durationMs": -52, "inputTokens": -62, "outputTokens": -18, "costUsd": -0.0000201, "costSource": "estimated" }
     },
-    "saved": { "durationMs": 34, "inputTokens": 62, "outputTokens": 18, "costUsd": null },
+    "saved": { "durationMs": 34, "inputTokens": 62, "outputTokens": 18, "costUsd": 0.0000201, "costSource": "estimated" },
     "firstDivergence": "e3fd5599e86b8596:4233595bd6bbeef6"
   },
   "rows": [ <row>, ... ]
@@ -585,10 +594,10 @@ base order. Each row:
 | --- | --- |
 | `key` | `"<base span id>:<head span id>"`, with `-` for a missing side. Unique in the diff |
 | `depth` | 0 for a root |
-| `base`, `head` | The span on each side, or `null`: IDs, name, kind, status, times, `durationMs`, sequence, `error` (`{ type, message }` or null), model, provider, tokens, cost, `hasInput`, `hasOutput` and `replayMode` (`agenttrace.replay.mode`, or null) |
+| `base`, `head` | The span on each side, or `null`: IDs, name, kind, status, times, `durationMs`, sequence, `error` (`{ type, message }` or null), model, provider, tokens, cost and `costSource`, `hasInput`, `hasOutput` and `replayMode` (`agenttrace.replay.mode`, or null) |
 | `state` | See below |
 | `changes` | For `changed`: which of `name`, `status`, `error`, `input`, `output`, `model` differ |
-| `deltas` | head − base of `durationMs`, `inputTokens`, `outputTokens` and `costUsd`; `null` where a side is missing or did not record it |
+| `deltas` | head − base of `durationMs`, `inputTokens`, `outputTokens` and `costUsd`; `null` where a side is missing or did not record it. `costSource` is `"estimated"` when either cost is an estimate |
 
 | `state` | Meaning |
 | --- | --- |
@@ -606,16 +615,37 @@ sides have one.
 **`summary`:**
 
 - `counts`: rows per state.
-- `totals`: the two traces' durations and usage, and head − base.
+- `totals`: the two traces' durations and usage, and head − base. Each
+  has a `costSource`, `"estimated"` when the cost counts an estimate.
 - `saved`: for a replay, what serving steps saved: the recorded duration of
   `cached` rows, and the recorded tokens and cost of `cached` and
   `skipped` rows, each `null` when none of them recorded it (a model with
-  no price has tokens but no cost). `null` for unrelated traces. A served
+  no price has tokens but no cost), with a `costSource` like the totals'.
+  `null` for unrelated traces. A served
   span records no usage itself, so the head's totals are what the replay
   spent.
 - `firstDivergence`: the key of the first row in tree order that is
   `changed`, `added` or `removed` with no such row below it, where the two
   runs first went apart; `null` when none is.
+
+## GET /v1/pricing
+
+Says whether the server estimates costs, and from which prices. The
+viewer shows the dates next to estimated costs.
+
+**200 OK.**
+
+```json
+{ "estimating": true, "tableDate": "2026-12-14", "overridesTableDate": null }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `estimating` | `false` when `AGENTTRACE_ESTIMATE_COSTS=false` |
+| `tableDate` | When the built-in list prices were checked, YYYY-MM-DD |
+| `overridesTableDate` | The `tableDate` of the server's own prices file (`AGENTTRACE_PRICES_FILE`), or `null` |
+
+See [docs/COSTS.md](COSTS.md).
 
 ## Example
 
