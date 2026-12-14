@@ -75,6 +75,7 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - The span panel says why a span has no estimate ("no list price for the priority tier"), and next to an estimate the tier or speed it was priced at ("≈$0.012 · fast") and the cache writes by lifetime ("writes: 600 × 5m, 400 × 1h"). (#22)
 - The trace header says how many LLM calls its cost leaves out ("≈$0.55 · 3 of 27 LLM calls unpriced") and the trace list shows "· 3 unpriced", both with the most common reason on hover. (#24)
 - The span tree marks each LLM call the trace's cost leaves out with a muted "no $", its reason on hover and in the row's accessible name, and clicking the header's "· 3 of 27 LLM calls unpriced" selects the first of them in tree order. (#26)
+- On the diff page, each side's cost total says how many LLM calls it leaves out ("≈$0.42 · 2 unpriced", the reason on hover), and a replay's saving adds "The totals leave out 3 LLM calls with no price (2 in base, 1 in head)." (#28)
 
 #### Changed
 
