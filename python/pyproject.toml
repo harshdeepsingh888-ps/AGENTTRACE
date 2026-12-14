@@ -42,7 +42,8 @@ Issues = "https://github.com/harshdeepsingh888-ps/AGENTTRACE/issues"
 Changelog = "https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/CHANGELOG.md"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.6", "build>=1.2", "twine>=5", "openai>=1.40", "anthropic>=0.34", "httpx>=0.27"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.6", "build>=1.2", "twine>=5", "openai>=1.40", "anthropic>=0.34", "httpx>=0.27",
+       "openai-agents>=0.27"]
 
 [project.entry-points.pytest11]
 agenttrace = "agenttrace.testing"

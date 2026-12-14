@@ -32,6 +32,7 @@ README = Path(__file__).resolve().parents[1] / "README.md"
 #: The real classes: the fixture replaces the module attributes with the fakes below.
 OPENAI = openai.OpenAI
 ANTHROPIC = anthropic.Anthropic
+ASYNC_OPENAI = openai.AsyncOpenAI
 
 
 def http_library(sdk: str) -> Any:
@@ -278,6 +279,49 @@ def check_record_and_cassette_tests(
     assert len(env.providers.requests) == requests
 
 
+def check_openai_agents_sdk(code: str, env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    agents = pytest.importorskip("agents")
+    from agents.models import _openai_shared
+
+    from llm_helpers import response_object
+
+    replies = [
+        {**response_object(), "id": "resp_1", "output": [
+            {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "get_weather",
+             "arguments": '{"city":"Oslo"}', "status": "completed"}]},
+        {**response_object(ANSWER), "id": "resp_2"},
+    ]
+    requests: list[dict[str, Any]] = []
+
+    def handler(request: Any) -> Any:
+        requests.append(json.loads(request.content))
+        return http_library("openai").Response(200, json=replies[len(requests) - 1])
+
+    def async_openai(*_args: Any, **_kwargs: Any) -> Any:
+        http = http_library("openai")
+        return ASYNC_OPENAI(
+            api_key="sk-fake", base_url="http://fake-openai.invalid/v1", max_retries=0,
+            http_client=http.AsyncClient(transport=http.MockTransport(handler)),
+        )
+
+    monkeypatch.setattr(openai, "AsyncOpenAI", async_openai)
+    monkeypatch.setattr(_openai_shared, "_default_openai_client", None)
+    agents.set_tracing_disabled(True)  # the Agents SDK's own tracing would send to OpenAI
+    try:
+        at = env.agent_trace()
+        namespace = run_block(code, {"at": at})
+    finally:
+        agents.set_tracing_disabled(False)
+    assert namespace["answer"] == ANSWER
+    assert at.flush(5)
+    spans = sorted(env.transport.spans, key=lambda span: (span["startTime"], span.get("sequence") or 0))
+    assert [(span["kind"], span["name"]) for span in spans] == [
+        ("agent", "ask"), ("llm", "chat gpt-4.1"), ("tool", "get_weather"), ("llm", "chat gpt-4.1"),
+    ]
+    assert spans[2]["output"] == "14°C, light rain"
+    assert len(requests) == 2
+
+
 #: Which test covers which section's python blocks; listed in the PR.
 COVERAGE: dict[str, Callable[..., None]] = {
     "Quick start": check_quick_start,
@@ -285,6 +329,7 @@ COVERAGE: dict[str, Callable[..., None]] = {
     "LLM wrappers": check_llm_wrappers,
     "Replay": check_replay,
     "Record and cassette tests": check_record_and_cassette_tests,
+    "OpenAI Agents SDK": check_openai_agents_sdk,
 }
 
 
@@ -298,7 +343,7 @@ def test_every_python_block_has_a_test() -> None:
 def test_readme_block(section: str, env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (code,) = python_blocks()[section]
     check = COVERAGE[section]
-    if check is check_record_and_cassette_tests:
+    if check in (check_record_and_cassette_tests, check_openai_agents_sdk):
         check(code, env, tmp_path, monkeypatch)
     else:
         check(code, env)
