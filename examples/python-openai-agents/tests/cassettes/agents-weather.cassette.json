@@ -1,0 +1,218 @@
+{
+  "format": "agenttrace.cassette",
+  "version": 1,
+  "exportedAt": "2026-12-14T18:35:58.978Z",
+  "trace": {
+    "traceId": "7db2ceabb6c52867f10d065b8c83c01e",
+    "name": "weather-agent",
+    "status": "ok",
+    "startedAt": "2026-12-14T18:35:58.000Z",
+    "endedAt": "2026-12-14T18:35:58.971Z",
+    "durationMs": 971,
+    "spanCount": 4
+  },
+  "spans": [
+    {
+      "spanId": "a5fc2ab737146aca",
+      "parentSpanId": null,
+      "name": "weather-agent",
+      "kind": "agent",
+      "sequence": 0,
+      "startTime": "2026-12-14T18:35:58.000Z",
+      "endTime": "2026-12-14T18:35:58.971Z",
+      "status": "ok",
+      "input": {
+        "question": "Do I need an umbrella in Oslo today?"
+      },
+      "output": {
+        "answer": "It's 14°C with light rain in Oslo, so yes, take an umbrella."
+      },
+      "attributes": {
+        "agenttrace.output.source": "set_output"
+      },
+      "model": null,
+      "provider": null,
+      "usage": {
+        "inputTokens": null,
+        "outputTokens": null,
+        "costUsd": null
+      }
+    },
+    {
+      "spanId": "92f07ebc86cdb0d6",
+      "parentSpanId": "a5fc2ab737146aca",
+      "name": "chat gpt-4.1-mini",
+      "kind": "llm",
+      "sequence": 1,
+      "startTime": "2026-12-14T18:35:58.008Z",
+      "endTime": "2026-12-14T18:35:58.842Z",
+      "status": "ok",
+      "input": {
+        "instructions": "Answer weather questions. Use get_weather for current conditions.",
+        "model": "gpt-4.1-mini",
+        "input": [
+          {
+            "content": "Do I need an umbrella in Oslo today?",
+            "role": "user"
+          }
+        ],
+        "include": [],
+        "tools": [
+          {
+            "name": "get_weather",
+            "parameters": {
+              "properties": {
+                "city": {
+                  "title": "City",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "title": "get_weather_args",
+              "type": "object",
+              "additionalProperties": false
+            },
+            "strict": true,
+            "type": "function",
+            "description": "The current weather in a city."
+          }
+        ],
+        "extra_body": null
+      },
+      "output": [
+        {
+          "arguments": "{\"city\": \"Oslo\"}",
+          "call_id": "call_1",
+          "name": "get_weather",
+          "type": "function_call",
+          "id": "fc_1",
+          "status": "completed"
+        }
+      ],
+      "attributes": {
+        "gen_ai.response.id": "resp_fake_1",
+        "gen_ai.usage.cache_read.input_tokens": 0,
+        "gen_ai.response.finish_reasons": [
+          "completed"
+        ]
+      },
+      "model": "gpt-4.1-mini-2025-04-14",
+      "provider": "openai",
+      "usage": {
+        "inputTokens": 180,
+        "outputTokens": 17,
+        "costUsd": null
+      }
+    },
+    {
+      "spanId": "e75c3c7d5e02cd25",
+      "parentSpanId": "a5fc2ab737146aca",
+      "name": "get_weather",
+      "kind": "tool",
+      "sequence": 2,
+      "startTime": "2026-12-14T18:35:58.858Z",
+      "endTime": "2026-12-14T18:35:58.879Z",
+      "status": "ok",
+      "input": [
+        "Oslo"
+      ],
+      "output": "{\"city\": \"Oslo\", \"temperature_c\": 14, \"conditions\": \"light rain\"}",
+      "attributes": {},
+      "model": null,
+      "provider": null,
+      "usage": {
+        "inputTokens": null,
+        "outputTokens": null,
+        "costUsd": null
+      }
+    },
+    {
+      "spanId": "3288cb3fd54a5512",
+      "parentSpanId": "a5fc2ab737146aca",
+      "name": "chat gpt-4.1-mini",
+      "kind": "llm",
+      "sequence": 3,
+      "startTime": "2026-12-14T18:35:58.887Z",
+      "endTime": "2026-12-14T18:35:58.938Z",
+      "status": "ok",
+      "input": {
+        "instructions": "Answer weather questions. Use get_weather for current conditions.",
+        "model": "gpt-4.1-mini",
+        "input": [
+          {
+            "content": "Do I need an umbrella in Oslo today?",
+            "role": "user"
+          },
+          {
+            "arguments": "{\"city\": \"Oslo\"}",
+            "call_id": "call_1",
+            "name": "get_weather",
+            "type": "function_call",
+            "id": "fc_1",
+            "status": "completed"
+          },
+          {
+            "call_id": "call_1",
+            "output": "{\"city\": \"Oslo\", \"temperature_c\": 14, \"conditions\": \"light rain\"}",
+            "type": "function_call_output"
+          }
+        ],
+        "include": [],
+        "tools": [
+          {
+            "name": "get_weather",
+            "parameters": {
+              "properties": {
+                "city": {
+                  "title": "City",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "title": "get_weather_args",
+              "type": "object",
+              "additionalProperties": false
+            },
+            "strict": true,
+            "type": "function",
+            "description": "The current weather in a city."
+          }
+        ],
+        "extra_body": null
+      },
+      "output": [
+        {
+          "id": "msg_answer",
+          "content": [
+            {
+              "annotations": [],
+              "text": "It's 14°C with light rain in Oslo, so yes, take an umbrella.",
+              "type": "output_text"
+            }
+          ],
+          "role": "assistant",
+          "status": "completed",
+          "type": "message"
+        }
+      ],
+      "attributes": {
+        "gen_ai.response.id": "resp_fake_2",
+        "gen_ai.usage.cache_read.input_tokens": 128,
+        "gen_ai.response.finish_reasons": [
+          "completed"
+        ]
+      },
+      "model": "gpt-4.1-mini-2025-04-14",
+      "provider": "openai",
+      "usage": {
+        "inputTokens": 215,
+        "outputTokens": 17,
+        "costUsd": null
+      }
+    }
+  ]
+}

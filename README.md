@@ -362,6 +362,10 @@ pip install "git+https://github.com/harshdeepsingh888-ps/AGENTTRACE#subdirectory
 - `replay.py <trace_id>` replays it from the failed call with the API fixed, and prints the diff link;
 - its pytest cassette test replays offline.
 
+[`examples/python-openai-agents`](examples/python-openai-agents/README.md) does the same with an
+[OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) agent: `Runner.run` over a wrapped `AsyncOpenAI`,
+with its function tool traced.
+
 The example's README gives the commands for PowerShell and bash.
 
 ## Self-hosting
@@ -596,6 +600,7 @@ it delegates to the right package.
 | `examples/basic-agent/` | An example agent traced with the SDK, a script that replays it, and its cassette test |
 | `examples/study-agent/` | A Vercel AI SDK agent on a local model, with cassette and replay tests |
 | `examples/python-weather-agent/` | The weather agent in Python: record, replay from the failed call, and a cassette test |
+| `examples/python-openai-agents/` | The weather agent on the OpenAI Agents SDK: record, replay from the failed tool call, and a cassette test |
 | `actions/replay-tests/` | The GitHub Action that runs cassette tests and summarizes them |
 | `scripts/` | `with-env.mjs` (set variables portably in npm scripts) and `pack-test.mjs` |
 | `docs/` | The vision, the ingestion contract, replay, testing, the AI SDK, releasing, and screenshots |
