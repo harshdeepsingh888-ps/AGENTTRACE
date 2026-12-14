@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Regenerates the README's visuals: docs/screenshots/trace-list.png,
-// trace-detail.png, diff.png (1440×900 at 2×) and demo.gif (1200×750,
-// list → trace → failed span → diff → first divergence).
+// Regenerates the README's visuals: docs/screenshots/trace-list.png (1440
+// wide at 2×, cut just below the list), trace-detail.png and diff.png
+// (1440×900 at 2×) and demo.gif (1200×750, list → trace → failed span →
+// diff → first divergence).
 //
 //   npm run demo:capture
 //       Starts a throwaway PostgreSQL in Docker (container
@@ -16,6 +17,11 @@
 //       node scripts/capture-demo/compare.mjs <dir1> <dir2>
 //   npm run demo:capture -- --no-gif
 //       The three screenshots only.
+//   AGENTTRACE_CAPTURE_CHROMIUM=/path/to/chrome npm run demo:capture
+//       Uses that Chromium or Chrome instead of the one Playwright installed,
+//       for a machine where Playwright's own build is missing (on Linux it
+//       may look for a headless shell that is not installed). Compare only
+//       captures made with the same browser.
 //
 // The stack runs from source: the web UI is built, the server starts with
 // tsx on a free port, and examples/basic-agent records three runs and one
@@ -32,7 +38,7 @@
 // fails. The API key is never printed.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
 import path from "node:path";
@@ -55,6 +61,8 @@ const { chromium } = createRequire(path.join(WEB_DIR, "package.json"))("@playwri
 
 const CONTAINER = "agenttrace-demo-capture";
 const POSTGRES_IMAGE = "postgres:16-alpine";
+/** A browser to launch instead of Playwright's own Chromium. */
+const CHROMIUM_ENV = "AGENTTRACE_CAPTURE_CHROMIUM";
 
 /** The recorded runs start 2 minutes apart from here; the replay after them. */
 const CLOCK_BASE = Date.parse("2026-05-01T09:00:00.000Z");
@@ -65,6 +73,8 @@ const REPLAY_AT = CLOCK_BASE + 7 * MINUTE;
 const BROWSER_NOW = CLOCK_BASE + 12 * MINUTE;
 
 const STILL = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 };
+/** The space left below the list in trace-list.png: the page's bottom padding (py-4). */
+const LIST_BOTTOM_PADDING = 16;
 const GIF = { viewport: { width: 1200, height: 750 }, deviceScaleFactor: 1 };
 /** About 10 frames a second while the cursor moves. */
 const FRAME_MS = 100;
@@ -89,13 +99,32 @@ function parseArgs(argv) {
       options[arg === "--out" ? "out" : "databaseUrl"] = value;
       index += 1;
     } else if (arg === "--help" || arg === "-h") {
-      console.log("usage: node scripts/capture-demo.mjs [--database-url <url>] [--force] [--out <dir>] [--no-gif]");
+      console.log(
+        [
+          "usage: node scripts/capture-demo.mjs [--database-url <url>] [--force] [--out <dir>] [--no-gif]",
+          "",
+          `Set ${CHROMIUM_ENV} to a Chromium or Chrome executable to use it instead of`,
+          "the browser Playwright installed.",
+        ].join("\n"),
+      );
       process.exit(0);
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
   return options;
+}
+
+/** Playwright's launch options: AGENTTRACE_CAPTURE_CHROMIUM as executablePath, when it is set. */
+function launchOptions() {
+  const executablePath = process.env[CHROMIUM_ENV]?.trim();
+  if (!executablePath) {
+    return {};
+  }
+  if (!existsSync(executablePath)) {
+    throw new Error(`${CHROMIUM_ENV} is ${executablePath}, which does not exist.`);
+  }
+  return { executablePath };
 }
 
 // ---------------------------------------------------------------------
@@ -347,6 +376,23 @@ async function stillShot(page) {
   return page.screenshot({ animations: "disabled", caret: "hide" });
 }
 
+/**
+ * The trace list fills its frame: the full width, cut as far below the
+ * "all shown" line as the page's own padding, instead of a mostly empty
+ * 900 px.
+ */
+async function listShot(page) {
+  await settle(page);
+  const box = await page.getByText(/^\d+ traces?, all shown$/).boundingBox();
+  if (box === null) throw new Error('The trace list shows no "all shown" line');
+  const height = Math.ceil(box.y + box.height + LIST_BOTTOM_PADDING);
+  return page.screenshot({
+    animations: "disabled",
+    caret: "hide",
+    clip: { x: 0, y: 0, width: STILL.viewport.width, height },
+  });
+}
+
 async function openListPage(page, rows) {
   await page.goto("/");
   await waitForCount(page.getByRole("table").getByRole("row"), rows + 1);
@@ -508,6 +554,8 @@ async function recordGif(page, { sourceId }) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
+  // Checked before anything starts.
+  const launch = launchOptions();
   const out = options.out === undefined ? DEFAULT_OUT : path.resolve(options.out);
   // Fixed IDs, unless the database may already hold an earlier capture's.
   const salt = options.force ? randomBytes(8).toString("hex") : "agenttrace-demo";
@@ -548,7 +596,10 @@ async function main() {
   const sourceId = runIds.at(-1);
   step(`recorded ${RUNS} runs of examples/basic-agent; the last is ${sourceId}`);
 
-  const browser = await chromium.launch();
+  if (launch.executablePath !== undefined) {
+    step(`using the browser from ${CHROMIUM_ENV}: ${launch.executablePath}`);
+  }
+  const browser = await chromium.launch(launch);
   cleanups.push(() => {
     // Chromium ends with this process; close() is the polite way when there is time.
     void browser.close();
@@ -558,7 +609,7 @@ async function main() {
   const stills = await newContext(browser, STILL, server.baseUrl, apiKey);
   const page = await stills.newPage();
   await openListPage(page, RUNS);
-  outputs["trace-list.png"] = await stillShot(page);
+  outputs["trace-list.png"] = await listShot(page);
   step("trace-list.png: the three runs");
 
   await page.goto(`/traces/${sourceId}`);

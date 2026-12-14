@@ -297,9 +297,12 @@ describe("the diff page", () => {
     expect(router.state.location.search).toContain("row=a000000000000003%3Ab000000000000003");
     const panel = screen.getByRole("region", { name: "Selected span pair" });
     expect(within(panel).getByText("Differs in: status, error")).toBeInTheDocument();
-    expect(within(panel).getByRole("row", { name: /Error/ })).toHaveTextContent(
-      "WeatherTimeoutError: weather API timed out for Oslo",
-    );
+    const errorRow = within(panel).getByRole("row", { name: /Error/ });
+    expect(errorRow).toHaveTextContent("WeatherTimeoutError: weather API timed out for Oslo");
+    // The error type wraps whole, or between its parts, never mid-word.
+    const errorType = within(errorRow).getByText("WeatherTimeoutError:");
+    expect(errorType).toHaveClass("inline-block");
+    expect(errorType.innerHTML).toBe("Weather<wbr>Timeout<wbr>Error:");
   });
 
   test("the keyboard moves through rows, opens and closes branches, and selects", async () => {

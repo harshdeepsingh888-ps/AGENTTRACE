@@ -11,6 +11,7 @@ import { DiffStateBadge } from "./DiffBadges";
 import { describeError } from "./ErrorState";
 import { KindIcon } from "./KindIcon";
 import { SideBySideDiff } from "./SideBySideDiff";
+import { WrapText } from "./WrapText";
 
 interface DiffRowPanelProps {
   row: DiffRow;
@@ -31,14 +32,19 @@ function errorText(span: SpanBrief | null): string {
   return [span.error.type, span.error.message].filter((part) => part !== null).join(": ") || "Error";
 }
 
+/** Text wraps between words; an identifier such as an error type splits only when it cannot fit. */
+function wrapped(value: ReactNode): ReactNode {
+  return typeof value === "string" ? <WrapText text={value} /> : value;
+}
+
 function Fact({ label, base, head, delta }: { label: string; base: ReactNode; head: ReactNode; delta?: ReactNode }) {
   return (
     <tr className="align-top">
       <th scope="row" className="py-1 pr-3 text-left font-normal text-gray-500 dark:text-gray-400">
         {label}
       </th>
-      <td className="min-w-0 break-words py-1 pr-3">{base}</td>
-      <td className="min-w-0 break-words py-1 pr-3">{head}</td>
+      <td className="min-w-0 break-words py-1 pr-3">{wrapped(base)}</td>
+      <td className="min-w-0 break-words py-1 pr-3">{wrapped(head)}</td>
       <td className="py-1 text-right tabular-nums text-gray-600 dark:text-gray-400">{delta ?? ""}</td>
     </tr>
   );
@@ -71,7 +77,9 @@ export function DiffRowPanel({ row, baseTraceId, headTraceId }: DiffRowPanelProp
       <div className="sticky top-0 z-10 -mx-4 bg-white px-4 pb-2 pt-3 dark:bg-gray-950">
         <h2 className="flex items-center gap-2 text-base font-semibold">
           {span !== null && <KindIcon kind={span.kind} />}
-          <span className="min-w-0 break-words">{rowName(row)}</span>
+          <span className="min-w-0 break-words">
+            <WrapText text={rowName(row)} />
+          </span>
           <span className="ml-auto">
             <DiffStateBadge state={row.state} />
           </span>
