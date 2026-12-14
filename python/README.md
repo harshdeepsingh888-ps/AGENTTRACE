@@ -198,6 +198,53 @@ def test_with_fixture(agenttrace_cassette):        # cassette: tests/cassettes/t
 - **Reports:** with `AGENTTRACE_REPORT_DIR` set, each run writes a JSON report there.
 - **Async:** use `acassette_test`, or `await agenttrace_cassette.arun(fn)`.
 
+## OpenAI Agents SDK
+
+An [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) agent is traced through its OpenAI client and
+its tools. Give the Agents SDK a wrapped `AsyncOpenAI`, and put `at.wrap` under `@function_tool`, which reads the
+function's signature and docstring through it:
+
+```python
+from agents import Agent, Runner, function_tool, set_default_openai_client
+from openai import AsyncOpenAI
+
+from agenttrace import wrap_openai
+
+set_default_openai_client(wrap_openai(AsyncOpenAI(), agent_trace=at))  # or a model's openai_client=
+
+
+@function_tool
+@at.wrap(kind="tool")
+def get_weather(city: str) -> str:
+    """The current weather in a city."""
+    return "14°C, light rain"
+
+
+agent = Agent(name="weather", instructions="Answer briefly.", tools=[get_weather], model="gpt-4.1")
+
+
+@at.trace
+async def ask(question: str) -> str:
+    return (await Runner.run(agent, question)).final_output
+
+
+answer = await ask("Umbrella in Oslo?")
+```
+
+- **What you get:** one `llm` span per model call (the Responses API, `Runner.run` and `Runner.run_streamed`, with
+  tool calls, tokens and the cache counts), and a `tool` span per tool call. `at.replay`, `at.record` and
+  `acassette_test` work on the run as on any other: replayed from a tool call, the model calls before it are
+  served, and a cassette test of the run calls no model.
+- **The Agents SDK's own tracing** is separate, and on by default: it sends its traces to OpenAI's platform. AgentTrace
+  neither needs nor changes it; turn it off with `set_tracing_disabled(True)` if you do not want it.
+- **Upgrading openai-agents** changes the `User-Agent` it sends in `extra_headers`, which is part of each call's
+  recorded input. A recording made with another version then replays with `input_mismatch` on its model calls;
+  record the cassettes again after an upgrade.
+- **Not covered:** the Agents SDK's `OpenAIChatCompletionsModel` goes through `chat.completions.create`, which is
+  traced, but only the Responses API is tested here. The Responses WebSocket transport and the Realtime and voice
+  pipelines make no call the wrapper sees. Hosted tools (web search, file search) run inside the model call: they show
+  in its `llm` span's output, not as `tool` spans.
+
 ## Example
 
 [`examples/python-weather-agent`](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/examples/python-weather-agent/README.md) mirrors `examples/basic-agent`.
