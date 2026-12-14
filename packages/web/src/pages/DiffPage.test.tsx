@@ -235,10 +235,11 @@ describe("the diff page", () => {
     const user = userEvent.setup();
     renderApp(PATH, { fetchImpl, storage: connectedStorage() });
 
-    const saved = await screen.findByTestId("diff-saved");
+    const saved = await screen.findByTestId("diff-saved", undefined, { timeout: 5000 });
     expect(saved).toHaveTextContent("Served 1 step from the recording, saving 80 tokens, ≈$0.00004 and 30 ms.");
-    await waitFor(() =>
-      expect(within(saved).getByText("≈$0.00004")).toHaveAttribute("title", "Estimated from list prices dated 2026-12-14"),
+    await waitFor(
+      () => expect(within(saved).getByText("≈$0.00004")).toHaveAttribute("title", "Estimated from list prices dated 2026-12-14"),
+      { timeout: 5000 },
     );
     const totals = within(screen.getByRole("table", { name: "Totals" }));
     expect(totals.getByRole("row", { name: /Cost/ })).toHaveTextContent("≈$0.000085$0.000041≈−$0.000044");

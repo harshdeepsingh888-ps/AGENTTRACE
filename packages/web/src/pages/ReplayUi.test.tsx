@@ -176,6 +176,33 @@ describe("Replay from here", () => {
     expect(open).toHaveFocus();
   });
 
+  test("a served cost the server estimated shows ≈, with the price date on hover", async () => {
+    const outline = exampleOutline();
+    const chat = outline.spans[0]?.children.find((span) => span.spanId === "a000000000000002");
+    if (chat === undefined) {
+      throw new Error("fixture has the first chat");
+    }
+    chat.costSource = "estimated";
+    const inner = server([outline]);
+    const fetchImpl = Object.assign(
+      async (input: string, init: RequestInit) =>
+        new URL(input).pathname === "/v1/pricing"
+          ? jsonResponse({ estimating: true, tableDate: "2026-12-14", overridesTableDate: null })
+          : inner(input, init),
+      { calls: inner.calls },
+    );
+    const user = userEvent.setup();
+    renderApp(`/traces/${TRACE_ID}?span=a000000000000003`, { fetchImpl, storage: connectedStorage() });
+
+    await user.click(await screen.findByRole("button", { name: "Replay from here" }));
+    const served = screen.getByTestId("replay-served");
+    expect(served).toHaveTextContent("1 step (200 tokens, ≈$0.000039) will be served from the recording.");
+    await waitFor(
+      () => expect(within(served).getByText("≈$0.000039")).toHaveAttribute("title", "Estimated from list prices dated 2026-12-14"),
+      { timeout: 5000 },
+    );
+  });
+
   test("from the last call, every earlier call is served; the backdrop closes the dialog", async () => {
     const user = userEvent.setup();
     renderApp(`/traces/${TRACE_ID}?span=a000000000000005`, {

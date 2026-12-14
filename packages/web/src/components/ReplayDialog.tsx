@@ -1,8 +1,8 @@
 import type { SpanOutlineNode } from "../api/types";
-import { formatCost, formatTokens } from "../lib/format";
-import { approximate } from "./Cost";
+import { formatTokens } from "../lib/format";
 import { replaySnippet, type ReplayPlan } from "../lib/replay";
 import { CopyButton } from "./CopyButton";
+import { Cost } from "./Cost";
 import { Dialog } from "./Dialog";
 
 interface ReplayDialogProps {
@@ -15,13 +15,21 @@ interface ReplayDialogProps {
 /**
  * "3 steps (412 tokens, $0.000085)", or "3 steps (412 tokens)" when a
  * served step recorded no cost: an unknown cost is left out, never "$0".
- * "≈$0.000085" when the server estimated some of it.
+ * "≈$0.000085", with the price date on hover, when the server estimated
+ * some of it.
  */
-export function servedSummary(plan: Extract<ReplayPlan, { available: true }>): string {
+export function ServedSummary({ plan }: { plan: Extract<ReplayPlan, { available: true }> }) {
   const steps = `${plan.steps.toLocaleString("en-US")} ${plan.steps === 1 ? "step" : "steps"}`;
   const tokens = `${formatTokens(plan.inputTokens + plan.outputTokens)} tokens`;
-  const cost = plan.costUsd === null ? null : approximate(formatCost(plan.costUsd), plan.costEstimated);
-  return `${steps} (${cost === null ? tokens : `${tokens}, ${cost}`})`;
+  if (plan.costUsd === null) {
+    return <>{`${steps} (${tokens})`}</>;
+  }
+  return (
+    <>
+      {`${steps} (${tokens}, `}
+      <Cost usd={plan.costUsd} source={plan.costEstimated ? "estimated" : "reported"} />)
+    </>
+  );
 }
 
 /**
@@ -44,7 +52,7 @@ export function ReplayDialog({ traceId, span, plan, onClose }: ReplayDialogProps
       }
     >
       <p className="text-sm font-medium" data-testid="replay-served">
-        {servedSummary(plan)} will be served from the recording.
+        <ServedSummary plan={plan} /> will be served from the recording.
       </p>
       <div className="mt-3 rounded-md border border-gray-200 dark:border-gray-800">
         <div className="flex items-center border-b border-gray-200 px-3 py-1.5 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">

@@ -4,9 +4,10 @@ import { describe, expect, test } from "vitest";
 import type { PricingInfo } from "../api/types";
 import { connectedStorage, fakeFetch, jsonResponse, renderApp, traceSummary } from "../test/helpers";
 import { approximate, estimateNote } from "./Cost";
-import { servedSummary } from "./ReplayDialog";
 
 const PRICING: PricingInfo = { estimating: true, tableDate: "2026-12-14", overridesTableDate: null };
+/** The page and then the prices load: allow for a slow machine. */
+const WAIT = { timeout: 5000 };
 
 describe("estimateNote", () => {
   test("names the date of the list prices, and of the server's own prices when it has some", () => {
@@ -55,9 +56,9 @@ describe("estimated costs on the trace list", () => {
   test("an estimate shows ≈ and says, on hover, what list prices it comes from", async () => {
     renderApp("/", { fetchImpl: listServer(() => jsonResponse(PRICING)), storage: connectedStorage() });
 
-    await screen.findByRole("link", { name: "estimated" });
+    await screen.findByRole("link", { name: "estimated" }, WAIT);
     const estimate = rowNamed("estimated").getByText("≈$0.000048");
-    await waitFor(() => expect(estimate).toHaveAttribute("title", "Estimated from list prices dated 2026-12-14"));
+    await waitFor(() => expect(estimate).toHaveAttribute("title", "Estimated from list prices dated 2026-12-14"), WAIT);
     expect(rowNamed("reported").getByText("$0.0018")).not.toHaveAttribute("title");
     expect(rowNamed("older server").getByText("$0.0005")).not.toHaveAttribute("title");
   });
@@ -68,8 +69,11 @@ describe("estimated costs on the trace list", () => {
       storage: connectedStorage(),
     });
 
-    await screen.findByRole("link", { name: "estimated" });
-    expect(rowNamed("estimated").getByText("≈$0.000048")).toHaveAttribute("title", "Estimated from list prices");
+    await screen.findByRole("link", { name: "estimated" }, WAIT);
+    await waitFor(
+      () => expect(rowNamed("estimated").getByText("≈$0.000048")).toHaveAttribute("title", "Estimated from list prices"),
+      WAIT,
+    );
   });
 
   test("prices are fetched only when an estimate is on the page", async () => {
@@ -78,16 +82,7 @@ describe("estimated costs on the trace list", () => {
     });
     renderApp("/", { fetchImpl, storage: connectedStorage() });
 
-    await screen.findByText("$0.0018");
+    await screen.findByText("$0.0018", undefined, WAIT);
     expect(fetchImpl.calls.map((call) => call.url.pathname)).not.toContain("/v1/pricing");
-  });
-});
-
-describe("the replay dialog's summary", () => {
-  test("marks the served cost ≈ when the server estimated some of it", () => {
-    const plan = { available: true as const, steps: 2, inputTokens: 300, outputTokens: 40, costUsd: 0.000085 };
-    expect(servedSummary({ ...plan, costEstimated: false })).toBe("2 steps (340 tokens, $0.000085)");
-    expect(servedSummary({ ...plan, costEstimated: true })).toBe("2 steps (340 tokens, ≈$0.000085)");
-    expect(servedSummary({ ...plan, costUsd: null, costEstimated: true })).toBe("2 steps (340 tokens)");
   });
 });
