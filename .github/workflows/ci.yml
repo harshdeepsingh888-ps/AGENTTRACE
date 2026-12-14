@@ -34,6 +34,24 @@ jobs:
       # Without TEST_DATABASE_URL the PostgreSQL suites skip themselves.
       - run: npm test
 
+  # What the release workflow would publish, checked on every pull request:
+  # the tarballs' contents, and the metadata npm reads.
+  publish-dry-run:
+    name: npm publish --dry-run
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm install --global npm@11
+      - run: npm ci
+      - run: npm run build
+      - run: npm publish --dry-run -w @agenttrace/sdk
+      - run: npm publish --dry-run -w @agenttrace/cli
+
   postgres:
     name: full suite on PostgreSQL
     runs-on: ubuntu-latest

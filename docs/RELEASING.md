@@ -6,19 +6,52 @@ Two packages are published to npm:
 
 The server, the web UI and the examples are private and ship from this repository only.
 
-Nothing below runs by itself. Every step is a command a maintainer runs by hand.
+A tag `v*` pushed to GitHub publishes both, from [`.github/workflows/release.yml`](../.github/workflows/release.yml), with npm trusted publishing:
+- GitHub's OIDC token proves which workflow is publishing, so no npm token is stored anywhere;
+- npm adds a provenance attestation, linking each version to the commit and the workflow run that built it.
 
-## Before the first release
+Every pull request also runs `npm publish --dry-run` for both packages (the `publish-dry-run` job in `ci.yml`).
 
-- **The `@agenttrace` scope.**
-  - The npm organization `agenttrace` must exist, and the account that publishes must own it. Check at https://www.npmjs.com/org/agenttrace.
-  - If someone else owns it, rename both packages before publishing. For example, use `agenttrace-sdk` and `agenttrace-cli`, or a scope you own.
-  - A rename touches:
-    - the `name` fields;
-    - every import of `@agenttrace/sdk` and `@agenttrace/sdk/testing` in the docs, the examples and the tests;
-    - the examples' `tsconfig.json` paths;
-    - `scripts/pack-test.mjs`.
-- **Two-factor authentication.** Turn on 2FA for publishing on the npm account. `npm publish` then asks for a one-time code.
+## One-time setup (manual)
+
+These steps are yours to do once, on npmjs.com and on your machine. Nothing in the repository can do them.
+
+1. **Create the `agenttrace` npm organization.**
+   - At https://www.npmjs.com/org/create, create the organization `agenttrace` (the free plan publishes public packages). Its scope is `@agenttrace`.
+   - If the name is taken, rename both packages before going further. For example, use `agenttrace-sdk` and `agenttrace-cli`, or a scope you own. A rename touches:
+     - the `name` fields;
+     - every import of `@agenttrace/sdk` and `@agenttrace/sdk/testing` in the docs, the examples and the tests;
+     - the examples' `tsconfig.json` paths;
+     - `scripts/pack-test.mjs` and the two `-w` flags in `release.yml` and `ci.yml`.
+   - Turn on two-factor authentication on your npm account.
+2. **Create each package once, with a placeholder.** npm configures a trusted publisher per package, and a package must exist first. A placeholder version keeps `0.2.0` free for the workflow, so the first real release has provenance too. You need npm 11.5.1 or later (`npm install --global npm@11`). In an empty folder outside the repository:
+
+   ```bash
+   npm login
+   npm init -y
+   npm pkg set name=@agenttrace/sdk version=0.0.1-bootstrap.0 description="Placeholder before the first release"
+   npm publish --access public --tag bootstrap
+   npm pkg set name=@agenttrace/cli
+   npm publish --access public --tag bootstrap
+   ```
+
+   The `bootstrap` dist-tag keeps the placeholder off `latest`. If npm's package settings let you add a trusted publisher for a name that does not exist yet, skip this step.
+3. **Configure the trusted publisher** on both packages. On npmjs.com, open the package, then **Settings → Trusted publishing → GitHub Actions**, and enter:
+
+   | Field | Value |
+   | --- | --- |
+   | Organization or user | `harshdeepsingh888-ps` |
+   | Repository | `AGENTTRACE` |
+   | Workflow filename | `release.yml` |
+   | Environment | (empty) |
+
+   Then, in the same settings, choose **Require two-factor authentication and disallow tokens**. The workflow does not need a token, and nobody else can publish with one.
+4. **Mark the placeholders deprecated**, once the first real release is out:
+
+   ```bash
+   npm deprecate @agenttrace/sdk@0.0.1-bootstrap.0 "Placeholder; use 0.2.0 or later"
+   npm deprecate @agenttrace/cli@0.0.1-bootstrap.0 "Placeholder; use 0.2.0 or later"
+   ```
 
 ## Each release
 
@@ -53,28 +86,21 @@ Nothing below runs by itself. Every step is a command a maintainer runs by hand.
    ```
 
    Each tarball holds only `dist/`, `README.md`, `LICENSE` and `package.json`.
-5. **Publish.** Each package has `publishConfig.access` set to `public`, so the scoped packages publish publicly:
-
-   ```bash
-   npm publish -w @agenttrace/sdk
-   npm publish -w @agenttrace/cli
-   ```
-
-6. **Tag the release** and push the tag:
+5. **Merge to `master`**, with the version and the changelog in the pull request.
+6. **Push a tag** on that merge commit. This is what publishes:
 
    ```bash
    git tag -a v0.2.0 -m "v0.2.0"
    git push origin v0.2.0
    ```
 
+   The Release workflow checks that the tag matches both packages' versions, runs the typecheck, build, tests and pack test, then publishes `@agenttrace/sdk` and `@agenttrace/cli` with provenance. Follow it under the repository's **Actions** tab. If it fails before publishing, fix the problem, delete the tag (`git push origin :refs/tags/v0.2.0` and `git tag -d v0.2.0`), and tag again.
 7. **Create a GitHub release** from the tag, with the changelog section as its notes.
 
 ## Not automatic
 
 None of these happen on their own:
-- No workflow publishes to npm. CI builds, tests and packs, but never publishes.
 - Nothing bumps versions, writes the changelog or creates tags.
 - Nothing creates GitHub releases.
-- No provenance attestation (`npm publish --provenance`). It needs publishing from GitHub Actions with `id-token: write`, which this repository does not do yet.
 - Nothing deprecates or unpublishes a bad release. Use `npm deprecate`; unpublishing is limited by npm's policy.
 - The server and the web UI get no Docker image or other artifact.

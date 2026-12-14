@@ -310,8 +310,8 @@ test("parseRetryAfter reads seconds and HTTP dates and ignores junk", () => {
 // Queue, shutdown, beforeExit
 // ---------------------------------------------------------------------
 
-test("when the queue is full, new spans are dropped and counted", async () => {
-  const { exporter, problems } = setup({ maxQueueSize: 5 });
+test("when the queue is full, the oldest queued spans are dropped and counted", async () => {
+  const { exporter, transport, problems } = setup({ maxQueueSize: 5 });
 
   for (let index = 0; index < 8; index += 1) {
     exporter.enqueue(span(`q${index}`));
@@ -321,6 +321,32 @@ test("when the queue is full, new spans are dropped and counted", async () => {
 
   await exporter.flush();
   assert.deepEqual(exporter.stats(), { queuedSpans: 0, exportedSpans: 5, droppedSpans: 3 });
+  assert.deepEqual(
+    transport.spans.map((sent) => sent.name),
+    ["q3", "q4", "q5", "q6", "q7"],
+  );
+});
+
+test("at exit, an unreachable server is tried once, and the rest of the queue is dropped", async () => {
+  // Batches split by size, so no drain starts before the process exits.
+  const { exporter, transport, problems, beforeExit } = setup({ maxBatchSize: 5000, maxBatchBytes: 50_000 });
+  transport.fallback = new Error("connect ECONNREFUSED 127.0.0.1:4000");
+  for (let index = 0; index < 2500; index += 1) {
+    exporter.enqueue(span(`exit${index}`));
+  }
+
+  beforeExit.listener?.();
+  // The batch is gzipped on the thread pool before it is sent, so wait (in
+  // real time) for the outcome rather than for a fixed number of ticks.
+  for (let tries = 0; tries < 500 && exporter.stats().droppedSpans < 2500; tries += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  await settle();
+
+  // No retry and no backoff: the clock was never advanced.
+  assert.equal(transport.requests.length, 1);
+  assert.deepEqual(exporter.stats(), { queuedSpans: 0, exportedSpans: 0, droppedSpans: 2500 });
+  assert.deepEqual(problems, ["export_failed"]);
 });
 
 test("shutdown() flushes, cancels the timer, unsubscribes beforeExit, and drops later spans", async () => {

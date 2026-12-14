@@ -118,6 +118,24 @@ test("every kind and status the SDK sends is one the server accepts", async () =
   );
 });
 
+test("a span with more attributes than the server takes is cut by the SDK, and the drop is counted", async () => {
+  const { at, transport } = createTestTrace();
+  const many = Object.fromEntries(Array.from({ length: 300 }, (_, index) => [`user.${index}`, index]));
+
+  await at.trace("agent", { attributes: many }, async (root) => {
+    root.setAttributes({ "user.late": true });
+  });
+  await at.flush();
+
+  const result = validateSpanBatch(JSON.parse(transport.requests[0]?.text ?? "null"));
+  assert.ok(result.ok, JSON.stringify(result.ok ? [] : result.issues));
+  const attributes = result.spans[0]?.attributes ?? {};
+  assert.equal(attributes["user.0"], 0);
+  assert.equal(attributes["user.223"], 223);
+  assert.equal(attributes["user.224"], undefined);
+  assert.equal(attributes["agenttrace.dropped_attributes"], 77);
+});
+
 test("spans the Python SDK sends pass the server's validation", async () => {
   // Written by python/tests/test_python_spans_fixture.py from hostile values.
   const { readFileSync } = await import("node:fs");

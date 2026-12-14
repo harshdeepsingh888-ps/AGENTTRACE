@@ -947,51 +947,91 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     assert.equal(await getSpan(projectId, traceId, "a000000000000009", { repository: tracing }), null);
   });
 
-  test("a filtered list query still walks the index in order, with no sort step", async () => {
-    const projectId = await newProject();
+  /**
+   * The plan of a query when sequential scans and sorts are both priced out:
+   * the planner then walks an index whenever one gives the ORDER BY, so the
+   * plan shows whether an index can serve the query, whatever the table's size
+   * and statistics. Priced on cost alone, a small table can tip it the other
+   * way: while traces_pkey is one btree level shallower than
+   * traces_project_started_idx (about 110 to 120 rows), traces_pkey plus a
+   * sort costs less. This database keeps its rows between runs, so a run
+   * could land there.
+   */
+  async function indexOrderPlan(text: string, values: unknown[]): Promise<string> {
     const client = await pool.connect();
-
     try {
       await client.query("BEGIN");
       await client.query("SET LOCAL enable_seqscan = off");
-      const { text, values } = buildListTracesQuery(projectId, {
-        limit: 21,
-        after: { startTime: "2026-01-01T00:00:00.000Z", traceId: "f".repeat(32) },
-        filter: { status: "error", nameContains: "weather" },
-      });
+      await client.query("SET LOCAL enable_sort = off");
       const plan = await client.query<{ "QUERY PLAN": string }>(`EXPLAIN ${text}`, values);
-      const planText = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
-
-      assert.match(planText, /Index (Only )?Scan using traces_project_started_idx/);
-      assert.doesNotMatch(planText, /Sort/);
+      return plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
     } finally {
       await client.query("ROLLBACK");
       client.release();
     }
+  }
+
+  const KEYSET_AFTER = ["2026-01-01T00:00:00.000Z", "f".repeat(32)] as const;
+
+  test("a filtered list query still walks the index in order, with no sort step", async () => {
+    const projectId = await newProject();
+    const { text, values } = buildListTracesQuery(projectId, {
+      limit: 21,
+      after: { startTime: KEYSET_AFTER[0], traceId: KEYSET_AFTER[1] },
+      filter: { status: "error", nameContains: "weather" },
+    });
+    const plan = await indexOrderPlan(text, values);
+
+    assert.match(plan, /Index (Only )?Scan using traces_project_started_idx/);
+    assert.doesNotMatch(plan, /Sort/);
   });
 
   test("the keyset list query is served in index order, with no sort step", async () => {
     const projectId = await newProject();
-    const client = await pool.connect();
+    const plan = await indexOrderPlan(
+      `SELECT trace_id FROM traces
+        WHERE project_id = $1 AND (started_at, trace_id) < ($2::timestamptz, $3::text)
+        ORDER BY started_at DESC, trace_id DESC LIMIT 21`,
+      [projectId, ...KEYSET_AFTER],
+    );
 
+    assert.match(plan, /Index (Only )?Scan using traces_project_started_idx/);
+    assert.doesNotMatch(plan, /Sort/);
+  });
+
+  test("an order no index gives still has a sort step, so the two tests above can fail", async () => {
+    const projectId = await newProject();
+    const plan = await indexOrderPlan(
+      `SELECT trace_id FROM traces
+        WHERE project_id = $1 AND (started_at, trace_id) < ($2::timestamptz, $3::text)
+        ORDER BY started_at DESC, trace_id ASC LIMIT 21`,
+      [projectId, ...KEYSET_AFTER],
+    );
+
+    assert.match(plan, /Sort/);
+  });
+
+  test("the plan helper's planner settings end with its transaction, on every pooled connection", async () => {
+    await indexOrderPlan("SELECT 1", []);
+
+    const show = async (query: (text: string) => Promise<{ rows: Array<Record<string, string>> }>) => ({
+      enable_sort: (await query("SHOW enable_sort")).rows[0]?.enable_sort,
+      enable_seqscan: (await query("SHOW enable_seqscan")).rows[0]?.enable_seqscan,
+    });
+    const defaults = { enable_sort: "on", enable_seqscan: "on" };
+
+    // A plain pooled query, as the next test would make.
+    assert.deepEqual(await show((text) => pool.query(text)), defaults);
+
+    // Every idle connection, among them the one the helper released.
+    const clients = await Promise.all(Array.from({ length: pool.idleCount }, () => pool.connect()));
     try {
-      // Few rows make a sequential scan cheapest; disabling it shows
-      // whether the index can serve this exact WHERE and ORDER BY.
-      await client.query("BEGIN");
-      await client.query("SET LOCAL enable_seqscan = off");
-      const plan = await client.query<{ "QUERY PLAN": string }>(
-        `EXPLAIN SELECT trace_id FROM traces
-          WHERE project_id = $1 AND (started_at, trace_id) < ($2::timestamptz, $3::text)
-          ORDER BY started_at DESC, trace_id DESC LIMIT 21`,
-        [projectId, "2026-01-01T00:00:00.000Z", "f".repeat(32)],
-      );
-      const text = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
-
-      assert.match(text, /Index (Only )?Scan using traces_project_started_idx/);
-      assert.doesNotMatch(text, /Sort/);
+      assert.ok(clients.length > 0);
+      for (const client of clients) {
+        assert.deepEqual(await show((text) => client.query(text)), defaults);
+      }
     } finally {
-      await client.query("ROLLBACK");
-      client.release();
+      for (const client of clients) client.release();
     }
   });
 
@@ -1158,25 +1198,15 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
 
   test("a replayOf list query walks the partial lineage index in order, with no sort step", async () => {
     const projectId = await newProject();
-    const client = await pool.connect();
+    const { text, values } = buildListTracesQuery(projectId, {
+      limit: 21,
+      after: { startTime: KEYSET_AFTER[0], traceId: KEYSET_AFTER[1] },
+      filter: { status: null, nameContains: null, replayOf: newTraceId() },
+    });
+    const plan = await indexOrderPlan(text, values);
 
-    try {
-      await client.query("BEGIN");
-      await client.query("SET LOCAL enable_seqscan = off");
-      const { text, values } = buildListTracesQuery(projectId, {
-        limit: 21,
-        after: { startTime: "2026-01-01T00:00:00.000Z", traceId: "f".repeat(32) },
-        filter: { status: null, nameContains: null, replayOf: newTraceId() },
-      });
-      const plan = await client.query<{ "QUERY PLAN": string }>(`EXPLAIN ${text}`, values);
-      const planText = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
-
-      assert.match(planText, /Index (Only )?Scan using traces_project_source_idx/);
-      assert.doesNotMatch(planText, /Sort/);
-    } finally {
-      await client.query("ROLLBACK");
-      client.release();
-    }
+    assert.match(plan, /Index (Only )?Scan using traces_project_source_idx/);
+    assert.doesNotMatch(plan, /Sort/);
   });
 
   test("the diff compares stored payloads by hash: key order does not matter, null is not absent", async () => {

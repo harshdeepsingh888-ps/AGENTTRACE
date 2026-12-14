@@ -41,6 +41,10 @@ try {
   expect(health.status === 200 && health.body?.status === "ok", `/healthz answered ${health.status} ${JSON.stringify(health.body)}`);
   console.log("- /healthz: 200 ok");
 
+  const uid = docker(["exec", "-T", "server", "id", "-u"], { quiet: true }).trim();
+  expect(/^\d+$/.test(uid) && uid !== "0", `the server runs as root (uid ${uid})`);
+  console.log(`- the server runs as uid ${uid}, not root`);
+
   const created = docker(["exec", "-T", "server", "npm", "run", "--silent", "keys:create", "--", "--project", "smoke"], { quiet: true });
   const lines = created.split(/\r?\n/).map((line) => line.trim());
   const key = lines[lines.findIndex((line) => line.startsWith("API key")) + 1 + 1] ?? "";

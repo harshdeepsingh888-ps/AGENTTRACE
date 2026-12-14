@@ -140,11 +140,31 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
   let closed = false;
   let closing = false;
   let shutdownPromise: Promise<void> | undefined;
+  /**
+   * Set when the process is about to exit with spans queued. Each batch is
+   * then tried once, and a server that cannot be reached gets the rest of
+   * the queue dropped: retrying would hold the process open for seconds
+   * per batch.
+   */
+  let exiting = false;
+  /** Ends the current retry wait early, if a drain is waiting to retry. */
+  let wakeSleep: (() => void) | undefined;
 
   const unsubscribeBeforeExit = (deps.onBeforeExit ?? processBeforeExit)(() => {
+    if (unauthorized) {
+      return;
+    }
+    // A drain waiting to retry does not keep the process alive (its timer
+    // is unref'd), so beforeExit fires: retry now, once, and give up after.
+    if (wakeSleep !== undefined) {
+      exiting = true;
+      wakeSleep();
+      return;
+    }
     // beforeExit fires again once this flush's request finishes, so only
     // start one when there is something to send and nothing in flight.
-    if (queue.length > 0 && draining === undefined && !unauthorized) {
+    if (queue.length > 0 && draining === undefined) {
+      exiting = true;
       void startDrain();
     }
   });
@@ -195,9 +215,21 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
   }
 
   function sleep(ms: number): Promise<void> {
-    // Not unref'd: during shutdown() the process must wait for the retry.
     return new Promise((resolve) => {
-      clock.setTimeout(resolve, ms);
+      const wake = (): void => {
+        wakeSleep = undefined;
+        resolve();
+      };
+      const handle = clock.setTimeout(wake, ms);
+      wakeSleep = () => {
+        clock.clearTimeout(handle);
+        wake();
+      };
+      // During shutdown() the process waits for the retry. Otherwise the wait
+      // alone must not keep it alive: at exit, beforeExit wakes it instead.
+      if (!closing && typeof handle === "object" && handle !== null && "unref" in handle) {
+        handle.unref?.();
+      }
     });
   }
 
@@ -254,7 +286,7 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
         problem = describeFailure(error);
       }
 
-      if (attempt >= MAX_ATTEMPTS) {
+      if (attempt >= (exiting ? 1 : MAX_ATTEMPTS)) {
         return { kind: "failed", problem };
       }
       await sleep(retryAfterMs ?? backoffMs(attempt));
@@ -307,6 +339,17 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
         );
         return;
       case "failed":
+        if (exiting) {
+          const count = batch.length + queue.length;
+          drop(count);
+          queue.length = 0;
+          report(
+            "export_failed",
+            `Could not send spans to ${config.endpoint} as the process exited (${outcome.problem}); ` +
+              `the ${count} span(s) still queued were dropped`,
+          );
+          return;
+        }
         drop(batch.length);
         report(
           "export_failed",
@@ -367,16 +410,6 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
         drop(1);
         return;
       }
-      if (queue.length >= config.maxQueueSize) {
-        drop(1);
-        report(
-          "queue_full",
-          `The span queue is full (${config.maxQueueSize} spans): new spans are dropped ` +
-            "until it drains. stats().droppedSpans counts them",
-        );
-        return;
-      }
-
       let json: string;
       try {
         json = JSON.stringify(span);
@@ -384,6 +417,17 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
         drop(1);
         report("internal", "Could not encode a span", error);
         return;
+      }
+      if (queue.length >= config.maxQueueSize) {
+        // The newest spans are the likeliest to matter (the run that just
+        // failed), so the oldest queued one makes room.
+        queue.shift();
+        drop(1);
+        report(
+          "queue_full",
+          `The span queue is full (${config.maxQueueSize} spans): the oldest queued spans ` +
+            "are dropped to make room. stats().droppedSpans counts them",
+        );
       }
       queue.push({ json, bytes: Buffer.byteLength(json, "utf8") });
 
