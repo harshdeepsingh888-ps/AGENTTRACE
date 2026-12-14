@@ -151,6 +151,8 @@ describe("isUnpricedCall", () => {
     expect(isUnpricedCall({ ...call, kind: "tool" })).toBe(false);
     expect(isUnpricedCall({ ...call, replayMode: "cached" })).toBe(false);
     expect(isUnpricedCall({ ...call, replayMode: "blocked" })).toBe(false);
+    // Any replay mode but "live" is a step that made no call, a JSON null (sent as "null") included.
+    expect(isUnpricedCall({ ...call, replayMode: "null" })).toBe(false);
   });
 
   test("a server that does not send replayMode: only the spans with a note", () => {

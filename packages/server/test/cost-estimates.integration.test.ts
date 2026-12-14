@@ -65,6 +65,10 @@ function unpricedInOutline(spans: OutlineSpanJson[]): string[] {
   return found.sort();
 }
 
+function flattenOutline(spans: OutlineSpanJson[]): OutlineSpanJson[] {
+  return spans.flatMap((span) => [span, ...flattenOutline(span.children)]);
+}
+
 interface CoverageJson {
   llmSpanCount: number;
   unpricedLlmSpanCount: number;
@@ -759,6 +763,26 @@ describe(
         unpricedLlmSpanCount: 2,
         unpricedCostNote: "tier_unpriced",
       });
+
+      // A replay mode that is there but not a string is still a replay step, as the
+      // estimator reads it: not counted, and the outline sends its JSON text.
+      const odd = newTraceId();
+      await api.postSpans([
+        span(odd, "a000000000000001", { kind: "agent" }),
+        span(odd, "a000000000000002", { ...MINI, model: "gpt-9", attributes: { "agenttrace.replay.mode": null } }),
+        span(odd, "a000000000000003", { ...MINI, model: "gpt-9", attributes: { "agenttrace.replay.mode": 5 } }),
+      ]);
+      const oddOutline = await api.get<{ trace: CoverageJson; spans: OutlineSpanJson[] }>(
+        `/v1/traces/${odd}?payloads=false`,
+      );
+      assert.deepEqual(coverage(oddOutline.trace), { llmSpanCount: 2, unpricedLlmSpanCount: 0, unpricedCostNote: null });
+      const oddSpans = [...flattenOutline(oddOutline.spans)].map((item) => [item.spanId, item.replayMode]);
+      assert.deepEqual(oddSpans.sort(), [
+        ["a000000000000001", null],
+        ["a000000000000002", "null"],
+        ["a000000000000003", "5"],
+      ]);
+      assert.deepEqual(unpricedInOutline(oddOutline.spans), []);
 
       // No LLM spans at all.
       const tools = newTraceId();

@@ -376,8 +376,11 @@ const GET_SPANS_SQL = `
  * GET_SPANS_SQL without the payload columns. payload_bytes is the size of
  * what was left out as JSONB's text form, which spaces things slightly
  * differently from the JSON a client receives, hence "approximate".
- * replay_mode is the one attribute kept, read as the diff reads it, so a
- * client can tell a replay's served step from a call that was made.
+ * replay_mode is the one attribute kept, so a client can tell a replay's
+ * served step from a call that was made: a string as is, any other value
+ * as its JSON text. A JSON null reads "null", not as no mode, because the
+ * estimator and the unpriced count take any value but "live" as a replay
+ * step.
  */
 const GET_SPAN_OUTLINES_SQL = `
   SELECT trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
@@ -386,7 +389,10 @@ const GET_SPAN_OUTLINES_SQL = `
            + COALESCE(octet_length(output::text), 0)::bigint
            + octet_length(attributes::text)::bigint AS payload_bytes,
          error, model, provider, input_tokens, output_tokens, cost_usd, cost_source, cost_note,
-         attributes->>'agenttrace.replay.mode' AS replay_mode
+         CASE jsonb_typeof(attributes->'agenttrace.replay.mode')
+           WHEN 'string' THEN attributes->>'agenttrace.replay.mode'
+           ELSE (attributes->'agenttrace.replay.mode')::text
+         END AS replay_mode
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2
   ORDER BY started_at, sequence NULLS LAST, span_id`;

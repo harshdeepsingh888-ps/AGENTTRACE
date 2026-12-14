@@ -129,8 +129,9 @@ export interface SpanOutline extends Omit<StoredSpan, "input" | "output" | "attr
    */
   payloadBytes: number;
   /**
-   * The span's agenttrace.replay.mode attribute as text (cached, live or
-   * blocked in a replay), or null without one: the one attribute an
+   * The span's agenttrace.replay.mode attribute (cached, live or blocked
+   * in a replay): a string as is, any other value as its JSON text, so a
+   * JSON null is "null"; null only without one. The one attribute an
    * outline keeps, so a replay's served steps can be told apart.
    */
   replayMode: string | null;

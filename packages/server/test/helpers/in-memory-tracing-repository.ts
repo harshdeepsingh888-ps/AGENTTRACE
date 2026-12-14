@@ -185,10 +185,10 @@ function toOutline(span: IngestSpan): SpanOutline {
   };
 }
 
-/** An attribute as PostgreSQL's ->> reads it: a string as is, other values as JSON text, null as null. */
+/** An attribute as the outline sends it: a string as is, any other value as its JSON text ("null" too), null without one. */
 function textAttribute(span: IngestSpan, key: string): string | null {
   const value = span.attributes[key];
-  return value === undefined || value === null ? null : typeof value === "string" ? value : JSON.stringify(value);
+  return value === undefined ? null : typeof value === "string" ? value : JSON.stringify(value);
 }
 
 /** Newest first: startTime DESC, then traceId DESC. */
