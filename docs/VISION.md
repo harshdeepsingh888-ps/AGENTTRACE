@@ -57,8 +57,9 @@ These are deliberately out of scope until replay works end to end:
 6. **Self-hosting and OpenTelemetry** (done). A Docker image and compose
    file ([SELF_HOSTING.md](SELF_HOSTING.md)), and OTLP/HTTP JSON ingestion
    ([OTLP.md](OTLP.md)).
-7. **Later.**
-   - Python SDK
+7. **Python SDK** (done). The same spans, LLM wrappers, replay and cassette tests
+   as the TypeScript SDK; see [python/README.md](../python/README.md).
+8. **Later.**
    - evals
    - hosted cloud
 
