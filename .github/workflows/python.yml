@@ -41,8 +41,10 @@ jobs:
         working-directory: examples/python-weather-agent
         run: python -m pytest -q
       - name: Agents SDK example (offline cassette test)
+        # The committed cassette holds what the pinned openai-agents sends the model, so it runs against the
+        # example's pins, not the newest release the dev extra resolves (tests/test_openai_agents.py covers that).
         working-directory: examples/python-openai-agents
-        run: python -m pytest -q
+        run: python -m pip install -r requirements.txt && python -m pytest -q
       - name: Build
         run: python -m build
       - name: Twine check
