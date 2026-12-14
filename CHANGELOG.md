@@ -32,6 +32,7 @@ The server and the web UI are not published; they ship from this repository.
   - Code that reads either field as a non-null value needs a check.
 - A streamed Anthropic tool call's input JSON is replayed as the exact text the model sent.
 - When the span queue is full, the oldest queued span is dropped to make room for the new one (it was the new one).
+- A full queue is reported as `queue_full` once each time it fills, to every logger, and again only after a flush leaves it below `maxQueueSize`. A custom `logger` got a call for every dropped span: 49,800 calls when 30,000 traces met a server that was down. `stats().droppedSpans` still counts each one.
 - At exit, with the server unreachable, the process no longer waits for every batch's retries: the `beforeExit` flush tries once, then drops and counts the queued spans, with one warning. A process with 2,000 spans queued took 27 s to exit; it now exits within a few seconds.
 - A span exports at most 224 of its own attributes, the first ones set. It records how many it left out in `agenttrace.dropped_attributes`, since the server takes 256 keys per span.
 - Binary data is recorded as `"[Binary N bytes sha256:<64 hex>]"`, with the SHA-256 of its bytes, in both the
