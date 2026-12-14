@@ -46,10 +46,10 @@ export function Cost({ usd, source }: { usd: number | null | undefined; source: 
 
 /**
  * A span's cost and what the server based it on: "≈$0.012 · fast", with
- * the cache writes by lifetime under it. Without a cost, the server's
- * reason for having no estimate, muted, or a dash. `attributes` arrive
- * with the span's detail; until then only the amount or the bare reason
- * shows.
+ * the cache writes the span reports by lifetime under it. Without a
+ * cost, the server's reason for having no estimate, muted, or a dash.
+ * `attributes` arrive with the span's detail; until then only the amount
+ * or the bare reason shows.
  */
 export function SpanCost({
   span,

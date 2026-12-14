@@ -39,6 +39,8 @@ describe("costNoteText", () => {
       `no list price for the ${"x".repeat(39)}… tier`,
     );
     expect(costNoteText("tier_unpriced", {})).toBe("no list price for this tier or speed");
+    // "default" is a standard tier, not a standard speed.
+    expect(costNoteText("tier_unpriced", { [SPEED]: "default" })).toBe("no list price at default speed");
     // Only tier_unpriced reads them.
     expect(costNoteText("unknown_model", { [TIER]: "priority" })).toBe("no list price for this model");
   });

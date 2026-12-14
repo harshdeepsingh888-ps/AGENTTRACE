@@ -24,8 +24,11 @@ const CACHE_WRITE_SPLITS = [
   },
 ] as const;
 
-/** Tier and speed values that mean the provider's standard prices. */
-const STANDARD = new Set(["default", "standard"]);
+/** Values that mean the provider's standard prices, as the server reads them. */
+const STANDARD: Record<string, ReadonlySet<string>> = {
+  [SERVICE_TIER_ATTRIBUTE]: new Set(["default", "standard"]),
+  [SPEED_ATTRIBUTE]: new Set(["standard"]),
+};
 
 /** The codes the server sends today (docs/INGESTION_API.md). */
 export const COST_NOTES = [
@@ -96,7 +99,7 @@ function shortValue(value: string): string {
 /** A non-standard text value of `key`, or null. */
 function nonStandard(attributes: JsonObject | undefined, key: string): string | null {
   const value = attributes?.[key];
-  return typeof value === "string" && !STANDARD.has(value) ? value : null;
+  return typeof value === "string" && STANDARD[key]?.has(value) !== true ? value : null;
 }
 
 /**
@@ -145,10 +148,12 @@ function count(attributes: JsonObject, key: string): number | null {
 }
 
 /**
- * "writes: 600 × 5m, 400 × 1h": the cache writes by lifetime, when the
- * estimate priced them so. That is when exactly one provider's pair is on
- * the span and adds up to its cache writes; otherwise the server priced
- * every write at the longest-lived price, and a split would mislead.
+ * "writes: 600 × 5m, 400 × 1h": the cache writes by lifetime that the span
+ * reports, when exactly one provider's pair is on it and adds up to its
+ * cache writes, the split the server reads. Otherwise the server priced
+ * every write at the longest-lived price, and a split would mislead. (A
+ * model whose writes cost the same whatever their lifetime pays one price
+ * for both parts.)
  */
 export function cacheWriteSplit(attributes: JsonObject | undefined): string | null {
   if (attributes === undefined) {

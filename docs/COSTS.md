@@ -209,9 +209,9 @@ the table does, so an older estimate may come from an older table.
 
 Next to an estimate, the span panel names the tier or speed it was
 priced at, `≈$0.012 · fast`, and under it the cache writes by lifetime
-when the estimate priced them so, `writes: 600 × 5m, 400 × 1h`. A
-standard tier, and a split that does not add up to the writes, show
-nothing.
+that the span reports, `writes: 600 × 5m, 400 × 1h`. A standard tier,
+and a split that does not add up to the writes (which the estimate then
+does not use), show nothing.
 
 When an LLM span reports token counts and gets no estimate, the server
 says why in the span's `costNote`, for example `"unknown_model"` or
