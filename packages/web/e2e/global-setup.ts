@@ -122,7 +122,8 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | und
     const sourceTraceId = runExample(replayEnv, () => output);
     const replay = check("Replaying the example agent", runTs(EXAMPLE_DIR, "src/replay.ts", [sourceTraceId], replayEnv));
     const replayTraceId = /Replay trace ID: ([0-9a-f]{32}) \(4 spans sent, 0 dropped\)/.exec(replay)?.[1];
-    if (replayTraceId === undefined || !replay.includes("served from recording (0 ms, $0)")) {
+    // A served step shows the time serving took, e.g. "(4 ms, $0)".
+    if (replayTraceId === undefined || !/served from recording \(\d+ ms, \$0\)/.test(replay)) {
       throw new Error(`The replay script did not report a replay of 4 spans, one served:\n${replay}\nServer:\n${output}`);
     }
 
