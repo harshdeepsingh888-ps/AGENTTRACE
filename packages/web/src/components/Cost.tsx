@@ -1,5 +1,6 @@
-import type { CostSource, PricingInfo } from "../api/types";
+import type { CostSource, JsonObject, PricingInfo, SpanBase } from "../api/types";
 import { usePricing } from "../api/queries";
+import { cacheWriteSplit, costNoteText, costNoteTitle, pricingTerms } from "../lib/costNotes";
 import { formatCost, formatDelta } from "../lib/format";
 
 /**
@@ -41,6 +42,47 @@ function Amount({ text, source }: { text: string; source: CostSource | null | un
 /** "$0.0018", "≈$0.000048" for an estimate, or a dash when there is no cost. */
 export function Cost({ usd, source }: { usd: number | null | undefined; source: CostSource | null | undefined }) {
   return <Amount text={formatCost(usd)} source={source} />;
+}
+
+/**
+ * A span's cost and what the server based it on: "≈$0.012 · fast", with
+ * the cache writes by lifetime under it. Without a cost, the server's
+ * reason for having no estimate, muted, or a dash. `attributes` arrive
+ * with the span's detail; until then only the amount or the bare reason
+ * shows.
+ */
+export function SpanCost({
+  span,
+  attributes,
+}: {
+  span: Pick<SpanBase, "costUsd" | "costSource" | "costNote">;
+  attributes: JsonObject | undefined;
+}) {
+  if (span.costUsd === null) {
+    const note = span.costNote ?? null;
+    if (note === null) {
+      return <>{formatCost(null)}</>;
+    }
+    return (
+      <span className="cursor-help text-gray-500" title={costNoteTitle(note)} data-cost-note={note}>
+        {costNoteText(note, attributes)}
+      </span>
+    );
+  }
+  const estimated = span.costSource === "estimated";
+  const terms = estimated ? pricingTerms(attributes) : [];
+  const split = estimated ? cacheWriteSplit(attributes) : null;
+  return (
+    <span>
+      <Cost usd={span.costUsd} source={span.costSource} />
+      {terms.map((term, index) => (
+        <span key={index} className="text-gray-500">
+          {` · ${term}`}
+        </span>
+      ))}
+      {split !== null && <span className="block text-xs text-gray-500">{split}</span>}
+    </span>
+  );
 }
 
 /** A signed change in cost, "≈+$0.0012" when either side is an estimate. */

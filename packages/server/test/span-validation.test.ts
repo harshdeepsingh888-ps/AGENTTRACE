@@ -68,6 +68,7 @@ test("a minimal span is accepted and normalized with explicit defaults", () => {
     outputTokens: null,
     costUsd: null,
     costSource: null,
+    costNote: null,
     attributes: {},
   });
 });
@@ -108,6 +109,8 @@ test("costSource is the server's: a cost is reported, and a costSource in the re
   assert.equal(acceptOne(validSpan({ costUsd: 0.25, costSource: "estimated" })).costSource, "reported");
   assert.equal(acceptOne(validSpan({ costUsd: 0 })).costSource, "reported");
   assert.equal(acceptOne(validSpan({ costSource: "reported" })).costSource, null);
+  // costNote too: the estimator sets it.
+  assert.equal(acceptOne(validSpan({ costNote: "unknown_model" })).costNote, null);
 });
 
 test("input and output: absent means not recorded, null is a recorded value", () => {

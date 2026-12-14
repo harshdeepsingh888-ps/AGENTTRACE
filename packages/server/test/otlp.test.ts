@@ -87,6 +87,7 @@ test("GenAI semantic conventions map to span columns, as migration 002 documents
     outputTokens: null,
     costUsd: null,
     costSource: null,
+    costNote: null,
     attributes: { "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "support", "service.name": "support-bot" },
   });
   assert.equal(chat?.kind, "llm");

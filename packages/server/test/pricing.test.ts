@@ -13,6 +13,7 @@ import {
   createCostEstimator,
   createPriceIndex,
   estimateSpanCost,
+  explainSpanCost,
   normalizeProvider,
   pricingTier,
   type TokenUsage,
@@ -25,7 +26,7 @@ import {
   type PriceEntry,
 } from "../src/modules/pricing/price-table";
 import { describePricing, loadPricing, parseEstimateCosts } from "../src/modules/pricing/pricing.config";
-import type { IngestSpan } from "../src/modules/tracing/types";
+import { COST_NOTES, type CostNote, type IngestSpan } from "../src/modules/tracing/types";
 import type { JsonObject } from "../src/shared/json";
 
 const OFFICIAL_SOURCES: Record<string, string> = {
@@ -63,6 +64,7 @@ function llmSpan(overrides: Partial<IngestSpan> = {}, attributes: JsonObject = {
     outputTokens: 39,
     costUsd: null,
     costSource: null,
+    costNote: null,
     attributes,
     ...overrides,
   };
@@ -771,4 +773,107 @@ test("a prices file can set short-lived write prices and tiers, checked like the
       return true;
     },
   );
+});
+
+// Why there is no estimate
+
+/** llmSpan()'s gpt-4o-mini call: 166 × $0.15 + 39 × $0.60 per million tokens. */
+const MINI_COST = 0.0000483;
+
+test("costNote: every way an LLM span with token counts gets no estimate has its reason", () => {
+  const why = (overrides: Partial<IngestSpan>, attributes: JsonObject = {}) =>
+    explainSpanCost(index, llmSpan(overrides, attributes));
+  const note = (costNote: CostNote) => ({ costUsd: null, costNote });
+  const opus = { model: "claude-opus-5-5", provider: "anthropic" };
+
+  assert.deepEqual(why({ model: null }), note("no_model"));
+  assert.deepEqual(why({ outputTokens: null }), note("no_token_count"));
+  assert.deepEqual(why({ inputTokens: null }), note("no_token_count"));
+  assert.deepEqual(why({}, { [CACHE_READ_ATTRIBUTE]: "10" }), note("cache_count_invalid"));
+  assert.deepEqual(why({}, { [CACHE_CREATION_ATTRIBUTE]: -1 }), note("cache_count_invalid"));
+  assert.deepEqual(why({}, { [CACHE_READ_ATTRIBUTE]: 100, [CACHE_CREATION_ATTRIBUTE]: 100 }), note("cache_exceeds_input"));
+  assert.deepEqual(why({ model: "gpt-9" }), note("unknown_model"));
+  assert.deepEqual(why({ provider: "azure" }), note("unknown_model"));
+  for (const bad of [1, null, ["priority"]]) {
+    assert.deepEqual(why({}, { [SERVICE_TIER_ATTRIBUTE]: bad }), note("tier_invalid"), JSON.stringify(bad));
+    assert.deepEqual(why({}, { [SPEED_ATTRIBUTE]: bad }), note("tier_invalid"), JSON.stringify(bad));
+  }
+  for (const value of ["priority", "flex", "scale", "turbo", "Priority", "constructor"]) {
+    assert.deepEqual(why(opus, { [SERVICE_TIER_ATTRIBUTE]: value }), note("tier_unpriced"), value);
+  }
+  assert.deepEqual(why({ model: "claude-sonnet-4-6", provider: "anthropic" }, { [SPEED_ATTRIBUTE]: "fast" }), note("tier_unpriced"));
+  assert.deepEqual(why({}, { [SPEED_ATTRIBUTE]: "turbo" }), note("tier_unpriced"));
+  assert.deepEqual(why(opus, { [SERVICE_TIER_ATTRIBUTE]: "priority", [SPEED_ATTRIBUTE]: "fast" }), note("tier_unpriced"));
+  assert.deepEqual(why({ model: "claude-sonnet-4-5", provider: "anthropic", inputTokens: 200_001 }), note("long_context_unpriced"));
+  assert.deepEqual(
+    why({ model: "gpt-5.5", inputTokens: 300_000 }, { [SERVICE_TIER_ATTRIBUTE]: "priority" }),
+    note("long_context_unpriced"),
+  );
+  assert.deepEqual(why({ model: "gpt-5.5-pro" }, { [CACHE_READ_ATTRIBUTE]: 10 }), note("cache_read_unpriced"));
+  assert.deepEqual(why({ model: "gpt-5.5-cyber-preview" }, { [CACHE_CREATION_ATTRIBUTE]: 10 }), note("cache_write_unpriced"));
+
+  const expensive: PriceEntry = { provider: "acme", model: "big", input: 100_000, output: 0 };
+  const big = createPriceIndex([expensive]);
+  assert.deepEqual(
+    explainSpanCost(big, llmSpan({ model: "big", provider: "acme", inputTokens: 10_000_000, outputTokens: 0 })),
+    note("too_large"),
+  );
+  // Every code the type lists is reachable from the cases above.
+  assert.deepEqual([...COST_NOTES].sort(), [
+    "cache_count_invalid",
+    "cache_exceeds_input",
+    "cache_read_unpriced",
+    "cache_write_unpriced",
+    "long_context_unpriced",
+    "no_model",
+    "no_token_count",
+    "tier_invalid",
+    "tier_unpriced",
+    "too_large",
+    "unknown_model",
+  ]);
+});
+
+test("costNote: a span that fails several ways gets the first reason, the span's own before the table's", () => {
+  const why = (overrides: Partial<IngestSpan>, attributes: JsonObject = {}) =>
+    explainSpanCost(index, llmSpan(overrides, attributes)).costNote;
+  // An unknown model on a tier no one prices: the model.
+  assert.equal(why({ model: "gpt-9" }, { [SERVICE_TIER_ATTRIBUTE]: "priority" }), "unknown_model");
+  // A malformed cache count on an unknown model: the count.
+  assert.equal(why({ model: "gpt-9" }, { [CACHE_READ_ATTRIBUTE]: 1.5 }), "cache_count_invalid");
+  // Cache parts over the input on an unknown model: the contract.
+  assert.equal(why({ model: "gpt-9" }, { [CACHE_READ_ATTRIBUTE]: 200 }), "cache_exceeds_input");
+  // A tier the table has no price for, on a prompt too long for any price: the tier.
+  assert.equal(why({ model: "gpt-5.5", inputTokens: 300_000 }, { [SERVICE_TIER_ATTRIBUTE]: "scale" }), "tier_unpriced");
+  // No model and no output count: the model.
+  assert.equal(why({ model: null, outputTokens: null }), "no_model");
+});
+
+test("costNote: none where nothing needed explaining, or the estimator does not apply", () => {
+  const why = (overrides: Partial<IngestSpan>, attributes: JsonObject = {}) =>
+    explainSpanCost(index, llmSpan(overrides, attributes));
+  const none = { costUsd: null, costNote: null };
+  assert.deepEqual(why({}), { costUsd: MINI_COST, costNote: null });
+  assert.deepEqual(why({ kind: "tool", model: "gpt-9" }), none);
+  assert.deepEqual(why({ model: "gpt-9", costUsd: 0.5 }), none);
+  assert.deepEqual(why({ model: "gpt-9", inputTokens: null, outputTokens: null }), none);
+  for (const mode of ["cached", "blocked"]) {
+    assert.deepEqual(why({ model: "gpt-9" }, { [REPLAY_MODE_ATTRIBUTE]: mode }), none, mode);
+  }
+  // A live replay step is a call like any other.
+  assert.deepEqual(why({ model: "gpt-9" }, { [REPLAY_MODE_ATTRIBUTE]: "live" }), { costUsd: null, costNote: "unknown_model" });
+});
+
+test("the estimator stores the note next to a missing estimate, and never next to a cost", () => {
+  const estimate = createCostEstimator(BUILT_IN_PRICES.models);
+  const [priced, unknown, reported, tool] = estimate([
+    llmSpan(),
+    llmSpan({ model: "gpt-9" }),
+    llmSpan({ model: "gpt-9", costUsd: 0.5, costSource: "reported" }),
+    llmSpan({ kind: "tool", model: "gpt-9" }),
+  ]);
+  assert.deepEqual([priced?.costUsd, priced?.costSource, priced?.costNote], [MINI_COST, "estimated", null]);
+  assert.deepEqual([unknown?.costUsd, unknown?.costSource, unknown?.costNote], [null, null, "unknown_model"]);
+  assert.deepEqual([reported?.costUsd, reported?.costSource, reported?.costNote], [0.5, "reported", null]);
+  assert.deepEqual([tool?.costUsd, tool?.costNote], [null, null]);
 });

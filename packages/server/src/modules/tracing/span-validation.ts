@@ -448,8 +448,9 @@ function validateSpan(raw: unknown, index: number, issues: SpanIssue[]): IngestS
     inputTokens,
     outputTokens,
     costUsd,
-    // The server's to set: a costSource in the request is not read.
+    // The server's to set: a costSource or costNote in the request is not read.
     costSource: costUsd === null ? null : "reported",
+    costNote: null,
     attributes: attributes ?? {},
   };
 

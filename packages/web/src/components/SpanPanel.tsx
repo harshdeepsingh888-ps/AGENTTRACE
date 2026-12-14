@@ -6,7 +6,7 @@ import { formatBytes, formatDuration, formatTimestamp, formatTokens } from "../l
 import type { ReplayPlan } from "../lib/replay";
 import { FORMAT_LABELS, parseTranscript } from "../lib/transcript";
 import { CopyButton } from "./CopyButton";
-import { Cost } from "./Cost";
+import { SpanCost } from "./Cost";
 import { describeError } from "./ErrorState";
 import { JsonTree } from "./JsonTree";
 import { KindIcon } from "./KindIcon";
@@ -278,9 +278,9 @@ export function SpanPanel({ traceId, span, replay }: SpanPanelProps) {
             {formatTokens(span.inputTokens)} in / {formatTokens(span.outputTokens)} out
           </Fact>
         )}
-        {span.costUsd !== null && (
+        {(span.costUsd !== null || (span.costNote ?? null) !== null) && (
           <Fact label="Cost">
-            <Cost usd={span.costUsd} source={span.costSource} />
+            <SpanCost span={span} attributes={detail.data?.attributes} />
           </Fact>
         )}
         <Fact label="Span ID">

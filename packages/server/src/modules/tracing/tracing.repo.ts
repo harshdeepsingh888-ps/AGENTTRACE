@@ -1,7 +1,9 @@
 import type { Pool, PoolClient } from "pg";
 
 import type { JsonObject, JsonValue } from "../../shared/json";
+import { COST_NOTES } from "./types";
 import type {
+  CostNote,
   CostSource,
   DiffSource,
   DiffSpan,
@@ -129,7 +131,7 @@ const INSERT_SPANS_SQL = `
   INSERT INTO spans (
     project_id, trace_id, span_id, parent_span_id, name, kind, status,
     started_at, ended_at, sequence, input, output, error,
-    model, provider, input_tokens, output_tokens, cost_usd, cost_source, attributes
+    model, provider, input_tokens, output_tokens, cost_usd, cost_source, cost_note, attributes
   )
   SELECT
     $1::uuid,
@@ -151,6 +153,7 @@ const INSERT_SPANS_SQL = `
     (s->>'outputTokens')::integer,
     (s->>'costUsd')::numeric,
     s->>'costSource',
+    s->>'costNote',
     (s->'attributes')::jsonb
   FROM json_array_elements($2::json) AS s
   ON CONFLICT (project_id, trace_id, span_id) DO NOTHING
@@ -317,7 +320,7 @@ const GET_SPANS_SQL = `
   SELECT trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
          input IS NOT NULL AS has_input, input,
          output IS NOT NULL AS has_output, output,
-         error, model, provider, input_tokens, output_tokens, cost_usd, cost_source, attributes
+         error, model, provider, input_tokens, output_tokens, cost_usd, cost_source, cost_note, attributes
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2
   ORDER BY started_at, sequence NULLS LAST, span_id`;
@@ -333,7 +336,7 @@ const GET_SPAN_OUTLINES_SQL = `
          COALESCE(octet_length(input::text), 0)::bigint
            + COALESCE(octet_length(output::text), 0)::bigint
            + octet_length(attributes::text)::bigint AS payload_bytes,
-         error, model, provider, input_tokens, output_tokens, cost_usd, cost_source
+         error, model, provider, input_tokens, output_tokens, cost_usd, cost_source, cost_note
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2
   ORDER BY started_at, sequence NULLS LAST, span_id`;
@@ -343,7 +346,7 @@ const GET_SPAN_SQL = `
   SELECT trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
          input IS NOT NULL AS has_input, input,
          output IS NOT NULL AS has_output, output,
-         error, model, provider, input_tokens, output_tokens, cost_usd, cost_source, attributes
+         error, model, provider, input_tokens, output_tokens, cost_usd, cost_source, cost_note, attributes
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2 AND span_id = $3`;
 
@@ -426,6 +429,7 @@ interface SpanRow {
   output_tokens: number | null;
   cost_usd: string | null;
   cost_source: CostSource | null;
+  cost_note: string | null;
   attributes: JsonObject;
 }
 
@@ -448,6 +452,11 @@ function toNumberOrNull(value: string | null): number | null {
  */
 function toCostSource(source: CostSource | null, costUsd: string | null): CostSource | null {
   return source ?? (costUsd === null ? null : "reported");
+}
+
+/** A row's cost note; one this server does not know reads as none. */
+function toCostNote(note: string | null): CostNote | null {
+  return COST_NOTES.find((known) => known === note) ?? null;
 }
 
 function toTraceSummary(row: TraceRow): TraceSummary {
@@ -517,6 +526,7 @@ function toStoredSpan(row: SpanRow): StoredSpan {
     outputTokens: row.output_tokens,
     costUsd: toNumberOrNull(row.cost_usd),
     costSource: toCostSource(row.cost_source, row.cost_usd),
+    costNote: toCostNote(row.cost_note),
     attributes: row.attributes,
   };
 
@@ -549,6 +559,7 @@ function toSpanOutline(row: SpanOutlineRow): SpanOutline {
     outputTokens: row.output_tokens,
     costUsd: toNumberOrNull(row.cost_usd),
     costSource: toCostSource(row.cost_source, row.cost_usd),
+    costNote: toCostNote(row.cost_note),
     hasInput: row.has_input,
     hasOutput: row.has_output,
     payloadBytes: Number(row.payload_bytes),

@@ -32,6 +32,7 @@ function span(
     outputTokens: null,
     costUsd: null,
     costSource: null,
+    costNote: null,
     attributes: {},
   };
 }

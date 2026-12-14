@@ -15,7 +15,8 @@ import { createApiKeysRepository } from "../src/modules/auth/api-keys.repo";
 import { findProjectIdByApiKey } from "../src/modules/auth/api-keys.service";
 import { loadPricing, type PricingEnv } from "../src/modules/pricing/pricing.config";
 import { createTracingRepository } from "../src/modules/tracing/tracing.repo";
-import { getDiff, getSpan, getTraceDetail, ingestSpans } from "../src/modules/tracing/tracing.service";
+import { getDiff, getSpan, getTraceDetail, getTraceOutline, ingestSpans } from "../src/modules/tracing/tracing.service";
+import type { CostNote } from "../src/modules/tracing/types";
 
 /**
  * Cost estimation end to end: POST /v1/spans and POST /otlp/v1/traces
@@ -28,6 +29,7 @@ interface SpanJson {
   spanId: string;
   costUsd: number | null;
   costSource: string | null;
+  costNote: string | null;
   children: SpanJson[];
 }
 
@@ -91,7 +93,7 @@ describe(
           ingestSpans: (projectId, spans) => ingestSpans(projectId, spans, tracing),
           listTraces: notUsed,
           getTraceDetail: (projectId, traceId) => getTraceDetail(projectId, traceId, tracing),
-          getTraceOutline: notUsed,
+          getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId, tracing),
           getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, tracing),
           getCassette: notUsed,
           getDiff: (projectId, base, head) => getDiff(projectId, base, head, tracing),
@@ -317,7 +319,14 @@ describe(
      * claude-opus-5-5 in fast mode $8 and $40.
      */
     const SONNET = { model: "claude-sonnet-4-5", provider: "anthropic", inputTokens: 1000, outputTokens: 100 };
-    const CASES: Array<{ name: string; fields: Record<string, unknown>; attributes: Record<string, string | number>; cost: number | null }> = [
+    const CASES: Array<{
+      name: string;
+      fields: Record<string, unknown>;
+      attributes: Record<string, string | number>;
+      cost: number | null;
+      /** Why there is no estimate, when cost is null. */
+      note?: CostNote;
+    }> = [
       // (600 × $3 + 400 × $6 + 100 × $15) / 1e6: every write at the longest-lived price.
       { name: "cache writes", fields: SONNET, attributes: { "gen_ai.usage.cache_creation.input_tokens": 400 }, cost: 0.0057 },
       // 600 × $3 + 300 × $3.75 + 100 × $6 + 100 × $15.
@@ -356,6 +365,7 @@ describe(
         fields: { model: "claude-opus-5-5", provider: "anthropic", inputTokens: 1000, outputTokens: 100 },
         attributes: { "agenttrace.llm.service_tier": "priority" },
         cost: null,
+        note: "tier_unpriced",
       },
       // 1000 × $8 + 100 × $40.
       {
@@ -376,6 +386,7 @@ describe(
         fields: { model: "gpt-6.3-astra", provider: "openai", inputTokens: 1000, outputTokens: 100 },
         attributes: { "agenttrace.llm.service_tier": "turbo" },
         cost: null,
+        note: "tier_unpriced",
       },
       // A model before GPT-5.6 has no cache-write charge: a write pays the input price.
       // 500 × $2.50 + 200 × $0.25 + 300 × $2.50 + 100 × $15.
@@ -396,7 +407,64 @@ describe(
         },
         cost: 0.0071,
       },
+      // Why the others have no estimate, in the order the estimator checks.
+      { name: "no model", fields: { provider: "openai", inputTokens: 1000, outputTokens: 100 }, attributes: {}, cost: null, note: "no_model" },
+      {
+        name: "one token count",
+        fields: { model: "gpt-5.4", provider: "openai", inputTokens: 1000 },
+        attributes: {},
+        cost: null,
+        note: "no_token_count",
+      },
+      {
+        name: "a cache count that is not a number",
+        fields: SONNET,
+        attributes: { "gen_ai.usage.cache_read.input_tokens": "10" },
+        cost: null,
+        note: "cache_count_invalid",
+      },
+      {
+        name: "cache parts over the input",
+        fields: SONNET,
+        attributes: { "gen_ai.usage.cache_read.input_tokens": 900, "gen_ai.usage.cache_creation.input_tokens": 400 },
+        cost: null,
+        note: "cache_exceeds_input",
+      },
+      { name: "an unknown model", fields: { ...SONNET, model: "claude-sonnet-9" }, attributes: {}, cost: null, note: "unknown_model" },
+      {
+        name: "a tier that is not text",
+        fields: SONNET,
+        attributes: { "agenttrace.llm.service_tier": 1 },
+        cost: null,
+        note: "tier_invalid",
+      },
+      {
+        name: "a long context with no price",
+        fields: { ...SONNET, inputTokens: 200_001 },
+        attributes: {},
+        cost: null,
+        note: "long_context_unpriced",
+      },
+      {
+        name: "cache reads with no price",
+        fields: { model: "gpt-5.5-pro", provider: "openai", inputTokens: 1000, outputTokens: 100 },
+        attributes: { "gen_ai.usage.cache_read.input_tokens": 10 },
+        cost: null,
+        note: "cache_read_unpriced",
+      },
+      {
+        name: "cache writes with no price",
+        fields: { model: "gpt-5.5-cyber-preview", provider: "openai", inputTokens: 1000, outputTokens: 100 },
+        attributes: { "gen_ai.usage.cache_creation.input_tokens": 10 },
+        cost: null,
+        note: "cache_write_unpriced",
+      },
     ];
+
+    /** [cost, source, note] as the API should give them for a case. */
+    const expected = ({ cost, note }: (typeof CASES)[number]) =>
+      cost === null ? [null, null, note ?? null] : [cost, "estimated", null];
+    const actual = (found: SpanJson | undefined) => [found?.costUsd, found?.costSource, found?.costNote];
 
     test("/v1/spans: cache writes by lifetime, service tiers and speed; other names are not read", async () => {
       const api = await startServer({});
@@ -409,12 +477,20 @@ describe(
         span(traceId, "a000000000000201", { ...SONNET, attributes: { "gen_ai.usage.cache_write.input_tokens": 400 } }),
       ]);
       const spans = flatten((await api.get<TraceJson>(`/v1/traces/${traceId}`)).spans);
-      CASES.forEach(({ name, cost }, index) => {
-        const found = spans.get(ids[index] as string);
-        assert.deepEqual([found?.costUsd, found?.costSource], cost === null ? [null, null] : [cost, "estimated"], name);
+      CASES.forEach((item, index) => {
+        assert.deepEqual(actual(spans.get(ids[index] as string)), expected(item), item.name);
       });
       // 1000 × $3 + 100 × $15.
       assert.equal(spans.get("a000000000000201")?.costUsd, 0.0045);
+
+      // The outline and the one-span read carry the note too.
+      const outline = flatten((await api.get<TraceJson>(`/v1/traces/${traceId}?payloads=false`)).spans);
+      CASES.forEach((item, index) => {
+        assert.deepEqual(actual(outline.get(ids[index] as string)), expected(item), `${item.name}, outline`);
+      });
+      const unknown = CASES.findIndex(({ note }) => note === "unknown_model");
+      const one = await api.get<{ span: SpanJson }>(`/v1/traces/${traceId}/spans/${ids[unknown] as string}`);
+      assert.deepEqual([one.span.costUsd, one.span.costSource, one.span.costNote], [null, null, "unknown_model"]);
     });
 
     test("OTLP: the same rules, plus other names for the cache writes and the served tier", async () => {
@@ -430,12 +506,15 @@ describe(
         endTimeUnixNano: "1772359201000000000",
         attributes: Object.entries({
           "gen_ai.operation.name": "chat",
-          "gen_ai.provider.name": fields.provider as string,
-          "gen_ai.request.model": fields.model as string,
-          "gen_ai.usage.input_tokens": fields.inputTokens as number,
-          "gen_ai.usage.output_tokens": fields.outputTokens as number,
+          "gen_ai.provider.name": fields.provider,
+          "gen_ai.request.model": fields.model,
+          "gen_ai.usage.input_tokens": fields.inputTokens,
+          "gen_ai.usage.output_tokens": fields.outputTokens,
           ...attributes,
-        }).map(([key, item]) => ({ key, value: value(item) })),
+        })
+          // A field the case leaves out is not sent.
+          .filter((entry): entry is [string, string | number] => typeof entry[1] === "string" || typeof entry[1] === "number")
+          .map(([key, item]) => ({ key, value: value(item) })),
         status: {},
       });
       const ids = CASES.map((_, index) => `b0000000000001${String(index).padStart(2, "0")}`);
@@ -471,9 +550,8 @@ describe(
         ],
       });
       const spans = flatten((await api.get<TraceJson>(`/v1/traces/${traceId}`)).spans);
-      CASES.forEach(({ name, cost }, index) => {
-        const found = spans.get(ids[index] as string);
-        assert.deepEqual([found?.costUsd, found?.costSource], cost === null ? [null, null] : [cost, "estimated"], name);
+      CASES.forEach((item, index) => {
+        assert.deepEqual(actual(spans.get(ids[index] as string)), expected(item), item.name);
       });
       assert.deepEqual([spans.get("b000000000000201")?.costUsd, spans.get("b000000000000201")?.costSource], [0.0057, "estimated"]);
       assert.equal(spans.get("b000000000000202")?.costUsd, 0.024);
@@ -492,10 +570,13 @@ describe(
         span(traceId, "a000000000000001", { ...MINI, kind: "agent" }),
         span(traceId, "a000000000000002", MINI),
         span(traceId, "a000000000000003", { ...MINI, costUsd: 0.25 }),
+        span(traceId, "a000000000000004", { ...MINI, model: "gpt-9" }),
       ]);
       const detail = await api.get<TraceJson>(`/v1/traces/${traceId}`);
       const spans = flatten(detail.spans);
       assert.deepEqual([spans.get("a000000000000002")?.costUsd, spans.get("a000000000000002")?.costSource], [null, null]);
+      // No estimate was tried, so there is nothing to explain.
+      assert.deepEqual(actual(spans.get("a000000000000004")), [null, null, null]);
       assert.deepEqual([detail.trace.costUsd, detail.trace.costSource], [0.25, "reported"]);
 
       const otlpTrace = newTraceId();
@@ -544,6 +625,7 @@ describe(
           models: [
             { provider: "openai", model: "gpt-4o-mini", input: 1, output: 2 },
             { provider: "ollama", model: "llama3.1:8b", input: 0, output: 0 },
+            { provider: "acme", model: "big", input: 100_000, output: 0 },
           ],
         }),
       );
@@ -554,6 +636,8 @@ describe(
         span(traceId, "a000000000000002", { ...MINI, model: "gpt-4o-mini-2024-07-18" }),
         span(traceId, "a000000000000003", { model: "llama3.1:8b", provider: "ollama", inputTokens: 10, outputTokens: 5 }),
         span(traceId, "a000000000000004", { ...MINI, model: "gpt-4o" }),
+        // 10,000,000 × $100,000 per million: $1,000,000, more than a cost holds.
+        span(traceId, "a000000000000005", { model: "big", provider: "acme", inputTokens: 10_000_000, outputTokens: 0 }),
       ]);
       const spans = flatten((await api.get<TraceJson>(`/v1/traces/${traceId}`)).spans);
       // 166 × $1 + 39 × $2, per million.
@@ -561,6 +645,7 @@ describe(
       assert.deepEqual([spans.get("a000000000000003")?.costUsd, spans.get("a000000000000003")?.costSource], [0, "estimated"]);
       // Not in the file: the list price. 166 × $2.50 + 39 × $10.
       assert.equal(spans.get("a000000000000004")?.costUsd, 0.000805);
+      assert.deepEqual(actual(spans.get("a000000000000005")), [null, null, "too_large"]);
 
       assert.deepEqual(await api.get("/v1/pricing"), {
         estimating: true,
@@ -594,6 +679,33 @@ describe(
         pool.query("UPDATE spans SET cost_source = 'guessed' WHERE trace_id = $1", [traceId]),
         /spans_cost_source_chk/,
       );
+    });
+
+    test("a cost note never stands next to a cost; one this server does not know reads as none", async () => {
+      const api = await startServer({});
+      const traceId = newTraceId();
+      await api.postSpans([
+        span(traceId, "a000000000000001", { ...MINI, kind: "agent", costUsd: 0.125 }),
+        // A costNote in the request is not read.
+        span(traceId, "a000000000000002", { ...MINI, costNote: "unknown_model" }),
+        span(traceId, "a000000000000003", { ...MINI, model: "gpt-9", costNote: "too_large" }),
+      ]);
+      let spans = flatten((await api.get<TraceJson>(`/v1/traces/${traceId}`)).spans);
+      assert.deepEqual(actual(spans.get("a000000000000002")), [MINI_COST, "estimated", null]);
+      assert.deepEqual(actual(spans.get("a000000000000003")), [null, null, "unknown_model"]);
+
+      await assert.rejects(
+        pool.query("UPDATE spans SET cost_note = 'unknown_model' WHERE trace_id = $1 AND span_id = 'a000000000000001'", [traceId]),
+        /spans_cost_note_cost_chk/,
+      );
+      await assert.rejects(
+        pool.query("UPDATE spans SET cost_note = 'No price!' WHERE trace_id = $1 AND span_id = 'a000000000000003'", [traceId]),
+        /spans_cost_note_chk/,
+      );
+      // A reason a newer server stored, read by this one.
+      await pool.query("UPDATE spans SET cost_note = 'a_newer_reason' WHERE trace_id = $1 AND span_id = 'a000000000000003'", [traceId]);
+      spans = flatten((await api.get<TraceJson>(`/v1/traces/${traceId}`)).spans);
+      assert.equal(spans.get("a000000000000003")?.costNote, null);
     });
   },
 );
