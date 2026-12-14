@@ -269,14 +269,16 @@ send them with the meaning given here.
 | `openai.usage.cache_creation.ttl_30m_input_tokens` | LLM spans | The part of `gen_ai.usage.cache_creation.input_tokens` written with a 30-minute retention (OpenAI's default), a non-negative integer |
 | `openai.usage.cache_creation.ttl_12h_input_tokens` | LLM spans | The part of `gen_ai.usage.cache_creation.input_tokens` written with a 12-hour retention, a non-negative integer |
 
-The server reads two of the `agenttrace.` ones: a trace whose root span has both
+The server reads some of them. A trace whose root span has both
 `agenttrace.replay.source_trace_id` and `agenttrace.replay.from_span_id`,
 each a well-formed ID, is a replay of that trace from that span
 ([`replayOf`](#trace-summary)). A malformed value is kept in the span's
 attributes and otherwise ignored; it never rejects the span. The diff pairs
 a replay's spans with recorded ones through `agenttrace.replay.source_span_id`
 and marks served ones by `agenttrace.replay.mode`. See
-[REPLAY.md](REPLAY.md).
+[REPLAY.md](REPLAY.md). Cost estimates read `agenttrace.replay.mode`,
+`agenttrace.llm.service_tier`, `agenttrace.llm.speed` and the cache
+attributes: see [COSTS.md](COSTS.md).
 
 **Token usage on LLM spans.** `inputTokens` is every prompt token of the
 call, cached ones included, and `provider` is `"openai"` or `"anthropic"`
@@ -322,6 +324,46 @@ the cache write total, from `inputTokens.cacheWrite`.
 A call served in a replay records no tokens, no cache counts and none of
 these details: it spent nothing. The application still gets them back in
 the served response's usage.
+
+Cost estimates read the cache counts, their split, the service tier and
+the speed: see [COSTS.md](COSTS.md#how-it-is-worked-out).
+
+#### Other names, over OTLP
+
+`POST /otlp/v1/traces` also reads names other instrumentations use for
+some of these attributes. When a span does not have the attribute named
+on the left, the first of the names on the right that it has is copied to
+it. The original attribute stays, and the value is copied as it is, so a
+malformed count still means no estimate. `POST /v1/spans` reads only the
+names in the tables above.
+
+| Copied to | From |
+| --- | --- |
+| `gen_ai.usage.cache_creation.input_tokens` | `gen_ai.usage.cache_write.input_tokens`, the OpenTelemetry GenAI conventions' newer name, which Anthropic's own spans use; else `ai.usage.inputTokenDetails.cacheWriteTokens`, from the Vercel AI SDK 6 and later |
+| `gen_ai.usage.cache_read.input_tokens` | `ai.usage.inputTokenDetails.cacheReadTokens`, from the Vercel AI SDK 6 and later |
+| `agenttrace.llm.service_tier` | `openai.response.service_tier`, "the service tier used for the response" in the [OpenTelemetry semantic conventions registry](https://opentelemetry.io/docs/specs/semconv/registry/attributes/openai/); else `gen_ai.openai.response.service_tier`, its deprecated name |
+
+A cache count is copied only from instrumentations whose input count
+includes the cache parts, as `inputTokens` must (the AI SDK's
+`ai.usage.inputTokens` and the GenAI conventions'
+`gen_ai.usage.input_tokens` do). Not copied:
+
+- `ai.usage.cachedInputTokens`: Vercel AI SDK 5 sent it with an input
+  count that, for Anthropic, left the cache parts out, and a span does not
+  say which version sent it. Version 6 and later also send
+  `ai.usage.inputTokenDetails.cacheReadTokens`.
+- `openai.request.service_tier`: the tier asked for, not the one that
+  served the call.
+
+**OpenLLMetry's Anthropic instrumentation** reports Anthropic's own
+`input_tokens`, which leave the cache reads and writes out, as
+`gen_ai.usage.input_tokens`. Its cache counts use the names above. For
+spans whose instrumentation scope is `@traceloop/instrumentation-anthropic`
+at a version checked (0.23.0 to 0.27.0), `inputTokens` is
+`gen_ai.usage.input_tokens` plus both cache counts, and
+`gen_ai.usage.input_tokens` stays in the attributes as reported. Other
+versions and other packages, OpenLLMetry's Python instrumentation
+included, are taken as they are.
 
 ### Responses
 

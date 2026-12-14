@@ -95,11 +95,11 @@ This follows the mapping in `packages/server/migrations/002_create_tracing_table
 | `kind` | `gen_ai.operation.name`: `chat`, `text_completion` and `generate_content` → `llm`; `execute_tool` → `tool`; `invoke_agent` and `create_agent` → `agent`; `embeddings` → `retrieval`. With no operation name, the AI SDK's `ai.operationId`: `*.doGenerate` and `*.doStream` → `llm`, `ai.toolCall` → `tool`, `*.doEmbed` → `retrieval`, `ai.generateText`, `ai.streamText`, `ai.generateObject` and `ai.streamObject` → `agent`. Anything else → `function` |
 | `model` | `gen_ai.request.model`, else `gen_ai.response.model`, else `ai.model.id` |
 | `provider` | `gen_ai.provider.name`, else `gen_ai.system`, else `ai.model.provider` |
-| `inputTokens`, `outputTokens` | `gen_ai.usage.input_tokens` / `output_tokens`, else the older `prompt_tokens` / `completion_tokens`, else `ai.usage.promptTokens` / `completionTokens` |
+| `inputTokens`, `outputTokens` | `gen_ai.usage.input_tokens` / `output_tokens`, else the older `prompt_tokens` / `completion_tokens`, else `ai.usage.promptTokens` / `completionTokens`. For OpenLLMetry's Anthropic instrumentation, whose input count leaves the cache parts out, `inputTokens` adds them: see [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp) |
 | `input` | Tools: `gen_ai.tool.call.arguments`, else `ai.toolCall.args`. Other spans: `gen_ai.input.messages`, else `ai.prompt.messages`, else `ai.prompt`. JSON text is parsed |
 | `output` | Tools: `gen_ai.tool.call.result`, else `ai.toolCall.result`. Other spans: `gen_ai.output.messages`, else `ai.response.object`, `ai.response.text` or `ai.response.toolCalls`. JSON text is parsed |
-| `attributes` | Every other span attribute, plus the resource's `service.name` |
-| `costUsd` | None: there is no standard attribute. For an `llm` span the server estimates it from the model's list price, counting `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens` when present. See [COSTS.md](COSTS.md) |
+| `attributes` | Every other span attribute, plus the resource's `service.name`. Other names for the cache counts and the served service tier, such as `gen_ai.usage.cache_write.input_tokens` and `openai.response.service_tier`, are also copied to the names AgentTrace reads: see [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp) |
+| `costUsd` | None: there is no standard attribute. For an `llm` span the server estimates it from the model's list price, counting the cache reads and writes, and the service tier, when present. See [COSTS.md](COSTS.md) |
 
 Attribute values are converted to JSON:
 - An `intValue` too large for a JSON number stays a string.
