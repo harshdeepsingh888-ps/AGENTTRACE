@@ -35,12 +35,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Thrown by anyValue for a value nested deeper than MAX_JSON_DEPTH, before the stack can overflow. */
-class NestedTooDeepError extends Error {}
-
 /**
  * An OTLP AnyValue as JSON. 64-bit integers stay strings when a number would
  * lose digits. `depth` counts the arrays and objects around the value.
+ *
+ * Depth is the validator's to judge, by the rule of /v1/spans: input, output
+ * and attributes (the attributes object itself counting as a level) may nest
+ * MAX_JSON_DEPTH levels. A value deeper than that fits no field, so it is
+ * converted only to MAX_JSON_DEPTH + 1 levels, the last one empty: the
+ * recursion stays shallow, and its span is rejected on its own, in
+ * partialSuccess.
  */
 export function anyValue(value: unknown, depth = 0): JsonValue {
   if (!isRecord(value)) {
@@ -66,8 +70,11 @@ export function anyValue(value: unknown, depth = 0): JsonValue {
     // "NaN", "Infinity": not JSON numbers.
     return value.doubleValue;
   }
-  if ((isRecord(value.arrayValue) || isRecord(value.kvlistValue)) && depth >= MAX_JSON_DEPTH) {
-    throw new NestedTooDeepError();
+  if (isRecord(value.arrayValue) && depth >= MAX_JSON_DEPTH) {
+    return [];
+  }
+  if (isRecord(value.kvlistValue) && depth >= MAX_JSON_DEPTH) {
+    return {};
   }
   if (isRecord(value.arrayValue)) {
     const values = value.arrayValue.values;
@@ -289,17 +296,6 @@ function convertSpan(span: unknown, serviceName: JsonValue | undefined): WireSpa
 
 /** Every span of an ExportTraceServiceRequest, in the /v1/spans wire format. */
 export function convertExportRequest(body: unknown): ConvertResult {
-  try {
-    return convertRequest(body);
-  } catch (error) {
-    if (error instanceof NestedTooDeepError) {
-      return { ok: false, message: `An attribute value is nested more than ${MAX_JSON_DEPTH} levels deep` };
-    }
-    throw error;
-  }
-}
-
-function convertRequest(body: unknown): ConvertResult {
   if (!isRecord(body) || (body.resourceSpans !== undefined && !Array.isArray(body.resourceSpans))) {
     return {
       ok: false,
