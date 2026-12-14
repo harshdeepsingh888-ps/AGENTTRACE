@@ -3,6 +3,8 @@ import { safeGet, toJsonValue } from "../serialize";
 import type { RecordingSpan } from "../tracer";
 import {
   asArray,
+  CACHE_CREATION_TOKENS_ATTRIBUTE,
+  CACHE_READ_TOKENS_ATTRIBUTE,
   FINISH_REASONS_ATTRIBUTE,
   isRecord,
   patchMethod,
@@ -38,8 +40,8 @@ export interface AnthropicClientLike {
  */
 export const TOOL_INPUT_JSON_KEY = "agenttrace.input_json";
 
-const CACHE_READ_TOKENS = "gen_ai.usage.cache_read.input_tokens";
-const CACHE_CREATION_TOKENS = "gen_ai.usage.cache_creation.input_tokens";
+const CACHE_READ_TOKENS = CACHE_READ_TOKENS_ATTRIBUTE;
+const CACHE_CREATION_TOKENS = CACHE_CREATION_TOKENS_ATTRIBUTE;
 
 /**
  * Anthropic counts cached prompt tokens apart from input_tokens; the span's

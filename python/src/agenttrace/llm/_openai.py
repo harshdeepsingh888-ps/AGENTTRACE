@@ -6,6 +6,7 @@ from typing import Any
 
 from .._tracer import RecordingSpan
 from ._common import (
+    CACHE_READ_TOKENS_ATTRIBUTE,
     FINISH_REASONS_ATTRIBUTE,
     RESPONSE_ID_ATTRIBUTE,
     as_list,
@@ -21,17 +22,32 @@ from ._recorded import (
     recorded_finish_reasons,
     recorded_id,
     recorded_model,
+    recorded_number,
 )
 
 # -- chat completions --------------------------------------------------------
 
 
+def _record_openai_usage(span: RecordingSpan, usage: Any, input_key: str, output_key: str, details_key: str) -> None:
+    """The input count already includes the cached prompt tokens; the cached part is kept as an
+    attribute when the response reports it, 0 included."""
+    if not isinstance(usage, dict):
+        return
+    span.set_usage(input_tokens=read_number(usage, input_key), output_tokens=read_number(usage, output_key))
+    details = usage.get(details_key)
+    cached = read_number(details, "cached_tokens") if isinstance(details, dict) else None
+    if cached is not None:
+        span.set_sdk_attribute(CACHE_READ_TOKENS_ATTRIBUTE, cached)
+
+
+def _replay_cached_details(call: RecordedLlmCall) -> dict[str, Any] | None:
+    """The usage details a served response carries: the cached tokens recorded, if any were."""
+    cached = recorded_number(call, CACHE_READ_TOKENS_ATTRIBUTE)
+    return None if cached is None else {"cached_tokens": cached}
+
+
 def _record_usage(span: RecordingSpan, usage: Any) -> None:
-    if isinstance(usage, dict):
-        span.set_usage(
-            input_tokens=read_number(usage, "prompt_tokens"),
-            output_tokens=read_number(usage, "completion_tokens"),
-        )
+    _record_openai_usage(span, usage, "prompt_tokens", "completion_tokens", "prompt_tokens_details")
 
 
 def _choices_output(messages: list[Any]) -> Any:
@@ -126,10 +142,15 @@ def _recorded_messages(output: Any) -> list[dict[str, Any]]:
     return [output] if isinstance(output, dict) else []
 
 
-def _chat_usage(call: RecordedLlmCall) -> dict[str, int]:
+def _chat_usage(call: RecordedLlmCall) -> dict[str, Any]:
     prompt = call.input_tokens or 0
     completion = call.output_tokens or 0
-    return {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion}
+    usage: dict[str, Any] = {"prompt_tokens": prompt, "completion_tokens": completion,
+                             "total_tokens": prompt + completion}
+    details = _replay_cached_details(call)
+    if details is not None:
+        usage["prompt_tokens_details"] = details
+    return usage
 
 
 class OpenAIChatAdapter:
@@ -269,11 +290,7 @@ def _record_identity(span: RecordingSpan, response: dict[str, Any]) -> None:
 
 def _record_response_object(span: RecordingSpan, response: dict[str, Any]) -> BaseException | None:
     _record_identity(span, response)
-    usage = response.get("usage")
-    if isinstance(usage, dict):
-        span.set_usage(
-            input_tokens=read_number(usage, "input_tokens"), output_tokens=read_number(usage, "output_tokens")
-        )
+    _record_openai_usage(span, response.get("usage"), "input_tokens", "output_tokens", "input_tokens_details")
     status = read_string(response, "status")
     incomplete = response.get("incomplete_details")
     reason = (read_string(incomplete, "reason") if isinstance(incomplete, dict) else None) or status
@@ -334,6 +351,11 @@ def _wire_response(call: RecordedLlmCall, params: dict[str, Any] | None) -> dict
     incomplete = reason is not None and reason != "completed"
     tokens_in = call.input_tokens or 0
     tokens_out = call.output_tokens or 0
+    usage: dict[str, Any] = {"input_tokens": tokens_in, "output_tokens": tokens_out,
+                             "total_tokens": tokens_in + tokens_out}
+    details = _replay_cached_details(call)
+    if details is not None:
+        usage["input_tokens_details"] = details
     return {
         "id": recorded_id(call, "resp_replay_"),
         "object": "response",
@@ -341,7 +363,7 @@ def _wire_response(call: RecordedLlmCall, params: dict[str, Any] | None) -> dict
         "status": "incomplete" if incomplete else "completed",
         "model": recorded_model(call, params),
         "output": call.output if isinstance(call.output, list) else [],
-        "usage": {"input_tokens": tokens_in, "output_tokens": tokens_out, "total_tokens": tokens_in + tokens_out},
+        "usage": usage,
         "error": None,
         "incomplete_details": {"reason": reason} if incomplete else None,
     }

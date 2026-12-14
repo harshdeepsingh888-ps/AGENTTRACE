@@ -2,12 +2,16 @@ import type { SpanReplay } from "../replay/session";
 import { safeGet } from "../serialize";
 import { getDefaultTracer, tracerOf, type RecordingSpan, type Tracer } from "../tracer";
 import type { AgentTrace } from "../types";
-import { replayStream, servedApiPromise, type RecordedLlmCall } from "./replay";
+import { recordedNumber, replayStream, servedApiPromise, type RecordedLlmCall } from "./replay";
 
 /** Set on an abandoned stream's span: the consumer stopped before the end. */
 export const STREAM_INCOMPLETE_ATTRIBUTE = "agenttrace.stream.incomplete";
 export const RESPONSE_ID_ATTRIBUTE = "gen_ai.response.id";
 export const FINISH_REASONS_ATTRIBUTE = "gen_ai.response.finish_reasons";
+/** Prompt tokens read from the provider's prompt cache: a part of the span's inputTokens. */
+export const CACHE_READ_TOKENS_ATTRIBUTE = "gen_ai.usage.cache_read.input_tokens";
+/** Prompt tokens written to the provider's prompt cache: a part of the span's inputTokens. */
+export const CACHE_CREATION_TOKENS_ATTRIBUTE = "gen_ai.usage.cache_creation.input_tokens";
 
 /**
  * Marks a method this SDK wrapped. Symbol.for, so an ESM and a CJS copy
@@ -72,6 +76,34 @@ export function readString(record: Record<string, unknown>, key: string): string
 export function readNumber(record: Record<string, unknown>, key: string): number | undefined {
   const value = safeGet(record, key);
   return typeof value === "number" ? value : undefined;
+}
+
+/**
+ * Records an OpenAI usage's tokens (Chat Completions or Responses: `keys`
+ * names its fields). The input count already includes the cached prompt
+ * tokens; the cached part is kept as an attribute when the response
+ * reports it, 0 included.
+ */
+export function recordOpenAIUsage(
+  span: RecordingSpan,
+  usage: unknown,
+  keys: { input: string; output: string; details: string },
+): void {
+  if (!isRecord(usage)) {
+    return;
+  }
+  span.setUsage({ inputTokens: readNumber(usage, keys.input), outputTokens: readNumber(usage, keys.output) });
+  const details = safeGet(usage, keys.details);
+  const cached = isRecord(details) ? readNumber(details, "cached_tokens") : undefined;
+  if (cached !== undefined) {
+    span.setSdkAttribute(CACHE_READ_TOKENS_ATTRIBUTE, cached);
+  }
+}
+
+/** The usage details a served OpenAI response carries: the cached tokens recorded, if any were. */
+export function replayCachedDetails(call: RecordedLlmCall): { cached_tokens: number } | undefined {
+  const cached = recordedNumber(call, CACHE_READ_TOKENS_ATTRIBUTE);
+  return cached === undefined ? undefined : { cached_tokens: cached };
 }
 
 export function resolveTracer(options: LlmWrapperOptions | undefined): Tracer | undefined {
