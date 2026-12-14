@@ -61,6 +61,11 @@ function summarize(traceId: TraceId, spans: IngestSpan[]): TraceSummary {
     inputTokens: sumOrNull(spans.map((span) => span.inputTokens)),
     outputTokens: sumOrNull(spans.map((span) => span.outputTokens)),
     costUsd: sumOrNull(spans.map((span) => span.costUsd)),
+    costSource: spans.some((span) => span.costSource === "estimated")
+      ? "estimated"
+      : spans.some((span) => span.costUsd !== null)
+        ? "reported"
+        : null,
     updatedAt: UPDATED_AT,
     replayOf: replayOfRoot(root),
   };
@@ -111,6 +116,7 @@ function toDiffSpan(span: IngestSpan): DiffSpan {
     inputTokens: span.inputTokens,
     outputTokens: span.outputTokens,
     costUsd: span.costUsd,
+    costSource: span.costSource,
     inputHash: md5(span.input),
     outputHash: md5(span.output),
     replaySourceSpanId: stringAttribute(span, "agenttrace.replay.source_span_id"),

@@ -67,6 +67,7 @@ test("a minimal span is accepted and normalized with explicit defaults", () => {
     inputTokens: null,
     outputTokens: null,
     costUsd: null,
+    costSource: null,
     attributes: {},
   });
 });

@@ -573,6 +573,7 @@ test("GET /v1/traces/:traceId returns the summary and the span tree", async (t) 
     inputTokens: 42,
     outputTokens: 7,
     costUsd: 0.00063,
+    costSource: "reported",
     updatedAt: "2026-06-01T00:00:00.000Z",
     replayOf: null,
   });
@@ -1103,6 +1104,7 @@ test("GET /v1/traces/:traceId/spans/:spanId returns one span with every field", 
       inputTokens: null,
       outputTokens: null,
       costUsd: null,
+      costSource: null,
       attributes: { "agenttrace.truncated_fields": ["input"] },
       input: { question: "weather in Oslo?" },
       output: "Sunny",
@@ -1680,7 +1682,13 @@ test("GET /v1/diff compares a replay with its source, payloads left out", async 
   );
   assert.equal(diff.summary.firstDivergence, "a000000000000003:c000000000000003");
   // The served chat recorded input tokens and cost, but no output tokens.
-  assert.deepEqual(diff.summary.saved, { durationMs: 1000, inputTokens: 10, outputTokens: null, costUsd: 0.001 });
+  assert.deepEqual(diff.summary.saved, {
+    durationMs: 1000,
+    inputTokens: 10,
+    outputTokens: null,
+    costUsd: 0.001,
+    costSource: "reported",
+  });
   const text = JSON.stringify(response.body);
   assert.equal(text.includes("do not leak"), false, "payloads are never in a diff");
   assert.equal(text.includes("Oslo"), false);

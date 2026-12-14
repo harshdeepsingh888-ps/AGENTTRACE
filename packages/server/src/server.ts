@@ -1,10 +1,12 @@
 import "./config/env";
 
 import { createApp } from "./app";
-import { checkDatabaseConnection } from "./config/db";
+import { checkDatabaseConnection, pool } from "./config/db";
 import { parseIngestMaxBodyBytes } from "./config/limits";
 import { runMigrations } from "./config/migrate";
 import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
+import { describePricing, loadPricing } from "./modules/pricing/pricing.config";
+import { createTracingRepository } from "./modules/tracing/tracing.repo";
 import {
   getCassette,
   getDiff,
@@ -37,6 +39,14 @@ function getPort(): number {
 function startServer(): void {
   const port = getPort();
   const ingestMaxBodyBytes = parseIngestMaxBodyBytes(process.env.INGEST_MAX_BODY_BYTES);
+  // AGENTTRACE_ESTIMATE_COSTS and AGENTTRACE_PRICES_FILE: a mistake in
+  // either stops the server here, with a message saying what is wrong.
+  const pricing = loadPricing(process.env);
+  console.log(describePricing(pricing));
+  const tracing = {
+    repository: createTracingRepository(pool),
+    estimateCosts: pricing.estimateCosts,
+  };
   const ui = findUiDir();
   if (!ui.built) {
     console.log(
@@ -44,18 +54,18 @@ function startServer(): void {
     );
   }
 
-  // The service functions are called without their `deps` argument, so
-  // they use their defaults: the real PostgreSQL repositories.
+  // The real PostgreSQL repositories; API keys use their service's default.
   const app = createApp({
     v1: {
       findProjectIdByApiKey: (key) => findProjectIdByApiKey(key),
-      ingestSpans: (projectId, spans) => ingestSpans(projectId, spans),
-      listTraces: (projectId, query) => listTraces(projectId, query),
-      getTraceDetail: (projectId, traceId) => getTraceDetail(projectId, traceId),
-      getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId),
-      getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId),
-      getCassette: (projectId, traceId) => getCassette(projectId, traceId),
-      getDiff: (projectId, base, head) => getDiff(projectId, base, head),
+      ingestSpans: (projectId, spans) => ingestSpans(projectId, spans, tracing),
+      listTraces: (projectId, query) => listTraces(projectId, query, tracing),
+      getTraceDetail: (projectId, traceId) => getTraceDetail(projectId, traceId, tracing),
+      getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId, tracing),
+      getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, tracing),
+      getCassette: (projectId, traceId) => getCassette(projectId, traceId, tracing),
+      getDiff: (projectId, base, head) => getDiff(projectId, base, head, tracing),
+      pricing: pricing.info,
       ingestMaxBodyBytes,
     },
     ui: ui.built ? { dir: ui.dir } : undefined,

@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from "pg";
 
 import type { JsonObject, JsonValue } from "../../shared/json";
 import type {
+  CostSource,
   DiffSource,
   DiffSpan,
   IngestResult,
@@ -128,7 +129,7 @@ const INSERT_SPANS_SQL = `
   INSERT INTO spans (
     project_id, trace_id, span_id, parent_span_id, name, kind, status,
     started_at, ended_at, sequence, input, output, error,
-    model, provider, input_tokens, output_tokens, cost_usd, attributes
+    model, provider, input_tokens, output_tokens, cost_usd, cost_source, attributes
   )
   SELECT
     $1::uuid,
@@ -149,6 +150,7 @@ const INSERT_SPANS_SQL = `
     (s->>'inputTokens')::integer,
     (s->>'outputTokens')::integer,
     (s->>'costUsd')::numeric,
+    s->>'costSource',
     (s->'attributes')::jsonb
   FROM json_array_elements($2::json) AS s
   ON CONFLICT (project_id, trace_id, span_id) DO NOTHING
@@ -167,6 +169,10 @@ const INSERT_SPANS_SQL = `
  * failure. Until the root arrives there is nothing to defer to, so the
  * trace counts as failed if any span received so far failed.
  *
+ * The trace's cost_source is 'estimated' when any span's cost is, so a
+ * total that counts an estimate is marked as one. A span stored before
+ * migration 007 has a NULL source next to a reported cost.
+ *
  * Lineage (source_trace_id, replayed_from_span_id) comes from the root
  * span's agenttrace.replay.* attributes, and only when both are ids: a
  * malformed value is ignored, never a reason to reject the span.
@@ -174,13 +180,13 @@ const INSERT_SPANS_SQL = `
 const UPSERT_TRACE_SUMMARIES_SQL = `
   INSERT INTO traces (
     project_id, trace_id, name, root_span_id, status, started_at, ended_at,
-    span_count, error_count, input_tokens, output_tokens, cost_usd,
+    span_count, error_count, input_tokens, output_tokens, cost_usd, cost_source,
     source_trace_id, replayed_from_span_id, updated_at
   )
   SELECT
     summary.project_id, summary.trace_id, summary.name, summary.root_span_id, summary.status,
     summary.started_at, summary.ended_at, summary.span_count, summary.error_count,
-    summary.input_tokens, summary.output_tokens, summary.cost_usd,
+    summary.input_tokens, summary.output_tokens, summary.cost_usd, summary.cost_source,
     CASE WHEN lineage.lineage_ok THEN summary.root_attributes->>'agenttrace.replay.source_trace_id' END,
     CASE WHEN lineage.lineage_ok THEN summary.root_attributes->>'agenttrace.replay.from_span_id' END,
     now()
@@ -204,6 +210,10 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
     sum(s.input_tokens),
     sum(s.output_tokens),
     sum(s.cost_usd),
+    CASE
+      WHEN bool_or(s.cost_source = 'estimated') THEN 'estimated'
+      WHEN bool_or(s.cost_usd IS NOT NULL) THEN 'reported'
+    END,
     (array_agg(s.attributes ORDER BY s.started_at, s.sequence NULLS LAST, s.span_id)
       FILTER (WHERE s.parent_span_id IS NULL))[1]
   FROM spans AS s
@@ -211,7 +221,7 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
   GROUP BY s.project_id, s.trace_id
   ) AS summary (
     project_id, trace_id, name, root_span_id, status, started_at, ended_at,
-    span_count, error_count, input_tokens, output_tokens, cost_usd, root_attributes
+    span_count, error_count, input_tokens, output_tokens, cost_usd, cost_source, root_attributes
   )
   CROSS JOIN LATERAL (
     SELECT COALESCE(
@@ -231,13 +241,14 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
     input_tokens = EXCLUDED.input_tokens,
     output_tokens = EXCLUDED.output_tokens,
     cost_usd = EXCLUDED.cost_usd,
+    cost_source = EXCLUDED.cost_source,
     source_trace_id = EXCLUDED.source_trace_id,
     replayed_from_span_id = EXCLUDED.replayed_from_span_id,
     updated_at = EXCLUDED.updated_at`;
 
 const TRACE_COLUMNS = `
   trace_id, name, root_span_id, status, started_at, ended_at, span_count,
-  error_count, input_tokens, output_tokens, cost_usd, updated_at,
+  error_count, input_tokens, output_tokens, cost_usd, cost_source, updated_at,
   source_trace_id, replayed_from_span_id`;
 
 /**
@@ -306,7 +317,7 @@ const GET_SPANS_SQL = `
   SELECT trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
          input IS NOT NULL AS has_input, input,
          output IS NOT NULL AS has_output, output,
-         error, model, provider, input_tokens, output_tokens, cost_usd, attributes
+         error, model, provider, input_tokens, output_tokens, cost_usd, cost_source, attributes
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2
   ORDER BY started_at, sequence NULLS LAST, span_id`;
@@ -322,7 +333,7 @@ const GET_SPAN_OUTLINES_SQL = `
          COALESCE(octet_length(input::text), 0)::bigint
            + COALESCE(octet_length(output::text), 0)::bigint
            + octet_length(attributes::text)::bigint AS payload_bytes,
-         error, model, provider, input_tokens, output_tokens, cost_usd
+         error, model, provider, input_tokens, output_tokens, cost_usd, cost_source
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2
   ORDER BY started_at, sequence NULLS LAST, span_id`;
@@ -332,7 +343,7 @@ const GET_SPAN_SQL = `
   SELECT trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
          input IS NOT NULL AS has_input, input,
          output IS NOT NULL AS has_output, output,
-         error, model, provider, input_tokens, output_tokens, cost_usd, attributes
+         error, model, provider, input_tokens, output_tokens, cost_usd, cost_source, attributes
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2 AND span_id = $3`;
 
@@ -344,7 +355,7 @@ const GET_SPAN_SQL = `
 const GET_DIFF_SPANS_SQL = `
   SELECT span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
          error->>'type' AS error_type, error->>'message' AS error_message,
-         model, provider, input_tokens, output_tokens, cost_usd,
+         model, provider, input_tokens, output_tokens, cost_usd, cost_source,
          md5(input::jsonb::text) AS input_hash, md5(output::jsonb::text) AS output_hash,
          attributes->>'agenttrace.replay.source_span_id' AS replay_source_span_id,
          attributes->>'agenttrace.replay.mode' AS replay_mode
@@ -365,6 +376,7 @@ interface TraceRow {
   input_tokens: string | null;
   output_tokens: string | null;
   cost_usd: string | null;
+  cost_source: CostSource | null;
   updated_at: Date;
   source_trace_id: TraceId | null;
   replayed_from_span_id: SpanId | null;
@@ -386,6 +398,7 @@ interface DiffSpanRow {
   input_tokens: number | null;
   output_tokens: number | null;
   cost_usd: string | null;
+  cost_source: CostSource | null;
   input_hash: string | null;
   output_hash: string | null;
   replay_source_span_id: string | null;
@@ -412,6 +425,7 @@ interface SpanRow {
   input_tokens: number | null;
   output_tokens: number | null;
   cost_usd: string | null;
+  cost_source: CostSource | null;
   attributes: JsonObject;
 }
 
@@ -428,6 +442,14 @@ function toNumberOrNull(value: string | null): number | null {
   return value === null ? null : Number(value);
 }
 
+/**
+ * A row's cost source. Rows stored before migration 007 have none next to
+ * a cost, which the client reported: the server did not estimate then.
+ */
+function toCostSource(source: CostSource | null, costUsd: string | null): CostSource | null {
+  return source ?? (costUsd === null ? null : "reported");
+}
+
 function toTraceSummary(row: TraceRow): TraceSummary {
   return {
     traceId: row.trace_id,
@@ -442,6 +464,7 @@ function toTraceSummary(row: TraceRow): TraceSummary {
     inputTokens: toNumberOrNull(row.input_tokens),
     outputTokens: toNumberOrNull(row.output_tokens),
     costUsd: toNumberOrNull(row.cost_usd),
+    costSource: toCostSource(row.cost_source, row.cost_usd),
     updatedAt: row.updated_at.toISOString(),
     replayOf:
       row.source_trace_id !== null && row.replayed_from_span_id !== null
@@ -468,6 +491,7 @@ function toDiffSpan(row: DiffSpanRow): DiffSpan {
     inputTokens: row.input_tokens,
     outputTokens: row.output_tokens,
     costUsd: toNumberOrNull(row.cost_usd),
+    costSource: toCostSource(row.cost_source, row.cost_usd),
     inputHash: row.input_hash,
     outputHash: row.output_hash,
     replaySourceSpanId: row.replay_source_span_id,
@@ -492,6 +516,7 @@ function toStoredSpan(row: SpanRow): StoredSpan {
     inputTokens: row.input_tokens,
     outputTokens: row.output_tokens,
     costUsd: toNumberOrNull(row.cost_usd),
+    costSource: toCostSource(row.cost_source, row.cost_usd),
     attributes: row.attributes,
   };
 
@@ -523,6 +548,7 @@ function toSpanOutline(row: SpanOutlineRow): SpanOutline {
     inputTokens: row.input_tokens,
     outputTokens: row.output_tokens,
     costUsd: toNumberOrNull(row.cost_usd),
+    costSource: toCostSource(row.cost_source, row.cost_usd),
     hasInput: row.has_input,
     hasOutput: row.has_output,
     payloadBytes: Number(row.payload_bytes),

@@ -16,7 +16,7 @@ function span(
   overrides: Partial<DiffSpan> = {},
 ): DiffSpan {
   const start = Date.UTC(2026, 0, 1) + second * 1000;
-  return {
+  const built: DiffSpan = {
     spanId,
     parentSpanId,
     name,
@@ -33,16 +33,20 @@ function span(
     inputTokens: null,
     outputTokens: null,
     costUsd: null,
+    costSource: null,
     inputHash: "in",
     outputHash: "out",
     replaySourceSpanId: null,
     replayMode: null,
     ...overrides,
   };
+  // A cost is a reported one unless the test says otherwise.
+  return { ...built, costSource: overrides.costSource ?? (built.costUsd === null ? null : "reported") };
 }
 
 function trace(traceId: string, spans: DiffSpan[], overrides: Partial<TraceSummary> = {}): DiffSource {
   const root = spans.find((candidate) => candidate.parentSpanId === null);
+  const costUsd = overrides.costUsd ?? null;
   return {
     trace: {
       traceId,
@@ -60,6 +64,8 @@ function trace(traceId: string, spans: DiffSpan[], overrides: Partial<TraceSumma
       updatedAt: "2026-06-01T00:00:00.000Z",
       replayOf: null,
       ...overrides,
+      // A cost is a reported one unless the test says otherwise.
+      costSource: overrides.costSource ?? (costUsd === null ? null : "reported"),
     },
     spans,
   };
@@ -179,13 +185,20 @@ test("deltas are not changes: the second chat used more tokens and is still the 
 
   assert.equal(chat.state, "same");
   assert.deepEqual(chat.changes, []);
-  assert.deepEqual(chat.deltas, { durationMs: 0, inputTokens: 10, outputTokens: 0, costUsd: 0.0001 });
+  assert.deepEqual(chat.deltas, {
+    durationMs: 0,
+    inputTokens: 10,
+    outputTokens: 0,
+    costUsd: 0.0001,
+    costSource: "reported",
+  });
   // A row with one side has no deltas.
   assert.deepEqual(row(diff.rows, "-:c000000000000008").deltas, {
     durationMs: null,
     inputTokens: null,
     outputTokens: null,
     costUsd: null,
+    costSource: null,
   });
 });
 
@@ -197,6 +210,7 @@ test("saved counts cached spans and the skipped spans under them, for a replay o
     inputTokens: null,
     outputTokens: null,
     costUsd: null,
+    costSource: null,
   });
 
   // chat (100/20/$0.0012, 500 ms) + search (5, $0.0001, 500 ms) + fetch
@@ -206,6 +220,7 @@ test("saved counts cached spans and the skipped spans under them, for a replay o
     inputTokens: 112,
     outputTokens: 20,
     costUsd: 0.0015,
+    costSource: "reported",
   });
 
   const replay = weatherReplay();
@@ -217,10 +232,47 @@ test("saved counts cached spans and the skipped spans under them, for a replay o
 test("saved usage that no served span recorded is null, not zero", () => {
   // A model with no price: the recording has tokens but no cost.
   const base = weatherBase();
-  const unpriced = { ...base, spans: base.spans.map((each) => ({ ...each, costUsd: null })) };
+  const unpriced = {
+    ...base,
+    spans: base.spans.map((each) => ({ ...each, costUsd: null, costSource: null })),
+  };
   const diff = diffTraces(unpriced, weatherReplay());
 
-  assert.deepEqual(diff.summary.saved, { durationMs: 1000, inputTokens: 112, outputTokens: 20, costUsd: null });
+  assert.deepEqual(diff.summary.saved, {
+    durationMs: 1000,
+    inputTokens: 112,
+    outputTokens: 20,
+    costUsd: null,
+    costSource: null,
+  });
+});
+
+test("a saved cost or delta that counts an estimate is marked estimated", () => {
+  const base = weatherBase();
+  // Only the served chat's cost was estimated; search and fetch reported theirs.
+  const estimatedChat = {
+    ...base,
+    spans: base.spans.map((each) =>
+      each.spanId === "b000000000000002" ? { ...each, costSource: "estimated" as const } : each,
+    ),
+  };
+  const diff = diffTraces(estimatedChat, weatherReplay());
+  assert.equal(diff.summary.saved?.costUsd, 0.0015);
+  assert.equal(diff.summary.saved?.costSource, "estimated");
+
+  // One estimated side makes the row's delta an estimate too.
+  const replay = weatherReplay();
+  const estimatedHead = {
+    ...replay,
+    spans: replay.spans.map((each) =>
+      each.spanId === "c000000000000007" ? { ...each, costSource: "estimated" as const } : each,
+    ),
+  };
+  const chat = row(diffTraces(weatherBase(), estimatedHead).rows, "b000000000000007:c000000000000007");
+  assert.equal(chat.deltas.costUsd, 0.0001);
+  assert.equal(chat.deltas.costSource, "estimated");
+  assert.equal(chat.head?.costSource, "estimated");
+  assert.equal(chat.base?.costSource, "reported");
 });
 
 test("firstDivergence is the first differing row with nothing differing below it", () => {
@@ -408,12 +460,13 @@ test("totals per side and their delta come from the trace summaries", () => {
     inputTokens: 210,
     outputTokens: null,
     costUsd: 0.0021,
+    costSource: "estimated",
   });
 
   assert.deepEqual(diffTraces(base, head).summary.totals, {
-    base: { durationMs: 3000, inputTokens: 300, outputTokens: 50, costUsd: 0.0032 },
-    head: { durationMs: 1200, inputTokens: 210, outputTokens: null, costUsd: 0.0021 },
-    delta: { durationMs: -1800, inputTokens: -90, outputTokens: null, costUsd: -0.0011 },
+    base: { durationMs: 3000, inputTokens: 300, outputTokens: 50, costUsd: 0.0032, costSource: "reported" },
+    head: { durationMs: 1200, inputTokens: 210, outputTokens: null, costUsd: 0.0021, costSource: "estimated" },
+    delta: { durationMs: -1800, inputTokens: -90, outputTokens: null, costUsd: -0.0011, costSource: "estimated" },
   });
 });
 
