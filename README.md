@@ -8,6 +8,8 @@ agent framework, and TypeScript comes first.
 > Reproduce any agent failure from the exact step it broke, without paying again
 > for the steps before it.
 
+![A 13-second demo: the trace list shows three runs of the example agent and a replay. One run is opened and its failed get_weather call selected, showing WeatherTimeoutError. Its replay is compared with it, and Jump to first divergence selects get_weather, changed from error to ok.](docs/screenshots/demo.gif)
+
 - **Record:** an SDK captures every agent step, LLM call and tool call as
   spans.
 - **Replay from step N:** steps 1..N-1 return their recorded outputs, step N
