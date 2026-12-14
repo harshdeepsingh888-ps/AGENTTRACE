@@ -101,9 +101,10 @@ anthropic_client = wrap_anthropic(Anthropic(), agent_trace=at)  # messages.creat
 
 - **What is recorded:** each call is an `llm` span with the request as its input, and the reply as its output
   (messages, tool calls, content blocks). It also carries:
-  - the model and token usage (Anthropic cache tokens included);
+  - the model and token usage. `inputTokens` is every prompt token, cached ones included;
   - the response ID;
-  - the finish reasons.
+  - the finish reasons;
+  - the cached part of the prompt, as the attributes in the table below, when the response reports it (0 included).
 - **What you get back:** sync and async clients both work, streaming included. The objects returned are the
   provider's own, so a stream is still an `openai.Stream`, observed as you iterate it. Closing a stream early
   marks the span `agenttrace.stream.incomplete`.
@@ -111,6 +112,15 @@ anthropic_client = wrap_anthropic(Anthropic(), agent_trace=at)  # messages.creat
   `1.0`, key order), under the reserved key `agenttrace.input_json` on the recorded block, as the TypeScript SDK does.
   A replayed stream sends that text again when it still parses to the block's `input`, and the key never reaches
   your code.
+
+| Attribute | OpenAI | Anthropic |
+| --- | --- | --- |
+| `gen_ai.usage.cache_read.input_tokens` | `usage.prompt_tokens_details.cached_tokens` (Chat Completions, including a stream's final usage chunk) or `usage.input_tokens_details.cached_tokens` (Responses) | `usage.cache_read_input_tokens` |
+| `gen_ai.usage.cache_creation.input_tokens` | Not reported by OpenAI | `usage.cache_creation_input_tokens` |
+
+For Anthropic, `inputTokens` is `input_tokens` plus both cache counts; OpenAI's input count already includes its cached
+tokens. A call served in a replay hands back these counts where the response had them, but its own span records no
+tokens: nothing was spent.
 
 ## Replay
 
