@@ -91,9 +91,9 @@ whole request pays the higher prices. The threshold counts every prompt
 token, cache reads and writes included:
 
 - Claude Haiku 5.5: prompts over 100,000 tokens.
-- OpenAI models with a long-context price: prompts of 272,000 tokens or
-  more. Where the pricing page shows no long-context price, such prompts
-  get no estimate.
+- OpenAI models with a long-context price: prompts over 272,000 tokens.
+  Where the pricing page shows no long-context price, such prompts get no
+  estimate.
 - Claude Sonnet 4 and Sonnet 4.5: the pricing page gives no prices above
   their 200,000-token context window, so longer prompts get no estimate.
 
@@ -122,6 +122,11 @@ A snapshot id is assumed to cost what its undated id costs: the table
 lists `gpt-4o`, so `gpt-4o-2024-05-13` gets `gpt-4o`'s price. Where a
 provider prices an older snapshot differently, add it to the table or to
 [your own prices](#your-own-prices).
+
+Claude Opus 4, Opus 4.1 and Sonnet 4 are retired on the Claude API but
+still on its pricing page. They match by their dated ids and by their
+former aliases, `claude-opus-4-0`, `claude-opus-4-1` and
+`claude-sonnet-4-0`.
 
 ## In the API and the viewer
 
@@ -221,7 +226,7 @@ It does not know about:
 - exchange rates: everything is in USD;
 - charges that are not per token: web search and other built-in tools,
   code execution, storage;
-- which cache write was made (estimates assume the longest-lived one).
+- which cache write was made (estimates assume the longest-lived one);
 - usage counted another way: an exporter whose input tokens leave out the
   cached ones (Anthropic's API reports them apart) gets an estimate that
   is too low, or none when the cache parts are the larger. The AgentTrace

@@ -92,11 +92,34 @@ test("lookup: the exact id, then the id without one snapshot date", () => {
   assert.equal(entry("openai", "gpt-4o-mini-2024-07-18").model, "gpt-4o-mini");
   assert.equal(entry("anthropic", "claude-haiku-4-5-20251001").model, "claude-haiku-4-5");
   assert.equal(entry("anthropic", "claude-sonnet-4-5-20250929").model, "claude-sonnet-4-5");
-  // A dated id the table lists itself matches exactly.
-  assert.equal(entry("anthropic", "claude-opus-4-20250514").model, "claude-opus-4-20250514");
   // One date only, and only at the end.
   assert.equal(index.find("openai", "gpt-4o-2024-08-06-2024-08-06"), null);
   assert.equal(index.find("openai", "gpt-4o-2024-08-06-preview"), null);
+});
+
+test("lookup: the retired Claude 4 and 4.1 models match by their dated id and by their API alias", () => {
+  const spellings: Array<[model: string, key: string]> = [
+    ["claude-opus-4-1-20250805", "claude-opus-4-1"],
+    ["claude-opus-4-1", "claude-opus-4-1"],
+    ["claude-opus-4-20250514", "claude-opus-4"],
+    ["claude-opus-4-0", "claude-opus-4-0"],
+    ["claude-sonnet-4-20250514", "claude-sonnet-4"],
+    ["claude-sonnet-4-0", "claude-sonnet-4-0"],
+  ];
+  for (const [model, key] of spellings) {
+    assert.equal(entry("anthropic", model).model, key, model);
+  }
+  // Every spelling gets the same prices. Opus: 700 × $15 + 200 read × $1.50 + 100 written × $30 + 100 out × $75.
+  // Sonnet: 700 × $3 + 200 × $0.30 + 100 × $6 + 100 × $15.
+  for (const model of ["claude-opus-4-1-20250805", "claude-opus-4-1", "claude-opus-4-20250514", "claude-opus-4-0"]) {
+    assert.equal(computeCost(entry("anthropic", model), usage(1000, 100, 200, 100)), 0.0213, model);
+  }
+  for (const model of ["claude-sonnet-4-20250514", "claude-sonnet-4-0"]) {
+    assert.equal(computeCost(entry("anthropic", model), usage(1000, 100, 200, 100)), 0.00426, model);
+    // No prices above the 200K context window, whichever id the span has.
+    assert.equal(computeCost(entry("anthropic", model), usage(200_000, 0)), 0.6, model);
+    assert.equal(computeCost(entry("anthropic", model), usage(200_001, 0)), null, model);
+  }
 });
 
 test("lookup: no prefix or fuzzy matching", () => {
@@ -184,18 +207,29 @@ test("tiers: Claude Haiku 5.5 prompts over 100,000 tokens pay the higher prices,
   assert.equal(computeCost(haiku, usage(150_000, 0, 140_000, 10_000)), 0.017);
 });
 
-test("tiers: OpenAI long context from 272,000 prompt tokens", () => {
+test("tiers: OpenAI long context over 272,000 prompt tokens", () => {
+  // The page: "Short: ≤272K input tokens", "Long: >272K input tokens".
   const gpt54 = entry("openai", "gpt-5.4");
-  assert.equal(computeCost(gpt54, usage(271_999, 0)), 0.6799975);
-  assert.equal(computeCost(gpt54, usage(272_000, 0)), 1.36);
+  assert.equal(computeCost(gpt54, usage(272_000, 0)), 0.68);
+  assert.equal(computeCost(gpt54, usage(272_001, 0)), 1.360005);
   const astra = entry("openai", "gpt-6.3-astra");
-  // Long: 72,000 × $16 + 100,000 read × $0.80 + 100,000 written × $40.
-  assert.equal(computeCost(astra, usage(272_000, 0, 100_000, 100_000)), 5.232);
+  // Short: 72,000 × $8 + 100,000 read × $0.40 + 100,000 written × $20.
+  assert.equal(computeCost(astra, usage(272_000, 0, 100_000, 100_000)), 2.616);
+  // Long: 72,001 × $16 + 100,000 read × $0.80 + 100,000 written × $40.
+  assert.equal(computeCost(astra, usage(272_001, 0, 100_000, 100_000)), 5.232016);
+});
+
+test("tiers: every OpenAI long-context tier starts over 272,000 tokens", () => {
+  const openai = BUILT_IN_PRICES.models.filter((price) => price.provider === "openai" && price.longContext);
+  assert.ok(openai.length > 0);
+  for (const price of openai) {
+    assert.equal(price.longContext?.fromInputTokens, 272_001, price.model);
+  }
 });
 
 test("tiers: above a threshold the page has no prices for, no estimate", () => {
-  assert.equal(computeCost(entry("openai", "gpt-5.6-cyber"), usage(271_999, 0)), 3.3999875);
-  assert.equal(computeCost(entry("openai", "gpt-5.6-cyber"), usage(272_000, 0)), null);
+  assert.equal(computeCost(entry("openai", "gpt-5.6-cyber"), usage(272_000, 0)), 3.4);
+  assert.equal(computeCost(entry("openai", "gpt-5.6-cyber"), usage(272_001, 0)), null);
   assert.equal(computeCost(entry("anthropic", "claude-sonnet-4-5"), usage(200_000, 0)), 0.6);
   assert.equal(computeCost(entry("anthropic", "claude-sonnet-4-5"), usage(200_001, 0)), null);
 });
