@@ -33,6 +33,38 @@ interface SpanJson {
   children: SpanJson[];
 }
 
+/** What an outline span carries to tell an unpriced LLM call. */
+interface OutlineSpanJson {
+  spanId: string;
+  kind: string;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+  replayMode: string | null;
+  children: OutlineSpanJson[];
+}
+
+/**
+ * The outline spans the trace's unpricedLlmSpanCount counts, by the rule
+ * the web UI marks them with (isUnpricedCall in packages/web), in span ID order.
+ */
+function unpricedInOutline(spans: OutlineSpanJson[]): string[] {
+  const found: string[] = [];
+  const stack = [...spans];
+  for (let span = stack.pop(); span !== undefined; span = stack.pop()) {
+    if (
+      span.kind === "llm" &&
+      span.costUsd === null &&
+      (span.inputTokens !== null || span.outputTokens !== null) &&
+      (span.replayMode === null || span.replayMode === "live")
+    ) {
+      found.push(span.spanId);
+    }
+    stack.push(...span.children);
+  }
+  return found.sort();
+}
+
 interface CoverageJson {
   llmSpanCount: number;
   unpricedLlmSpanCount: number;
@@ -695,7 +727,15 @@ describe(
         unpricedCostNote,
       });
       assert.deepEqual(coverage((await api.get<TraceJson>(`/v1/traces/${traceId}`)).trace), expected);
-      assert.deepEqual(coverage((await api.get<TraceJson>(`/v1/traces/${traceId}?payloads=false`)).trace), expected);
+      const outline = await api.get<{ trace: CoverageJson; spans: OutlineSpanJson[] }>(`/v1/traces/${traceId}?payloads=false`);
+      assert.deepEqual(coverage(outline.trace), expected);
+      // The outline has what it takes to find the same spans, the one stored before cost notes included.
+      assert.deepEqual(unpricedInOutline(outline.spans), [
+        "a000000000000004",
+        "a000000000000005",
+        "a000000000000006",
+        "a000000000000009",
+      ]);
       const page = await api.get<{ traces: Array<CoverageJson & { traceId: string }> }>(
         `/v1/traces?q=${encodeURIComponent(root)}`,
       );
@@ -740,6 +780,8 @@ describe(
       ]);
       const { trace } = await api.get<TraceJson>(`/v1/traces/${traceId}`);
       assert.deepEqual([trace.llmSpanCount, trace.unpricedLlmSpanCount, trace.unpricedCostNote], [2, 1, null]);
+      const outline = await api.get<{ spans: OutlineSpanJson[] }>(`/v1/traces/${traceId}?payloads=false`);
+      assert.deepEqual(unpricedInOutline(outline.spans), ["a000000000000002"]);
     });
 
     test("rows stored before migration 007 have no source; a cost among them reads as reported", async () => {

@@ -440,3 +440,104 @@ describe("the trace's cost", () => {
     }
   });
 });
+
+describe("LLM calls the trace's cost leaves out, in the tree", () => {
+  /** The example trace with some spans changed, by span ID. */
+  function withSpans(changes: Record<string, Partial<SpanOutlineNode>>, counts: Partial<TraceOutline["trace"]> = {}): TraceOutline {
+    const outline = exampleOutline();
+    const change = (span: SpanOutlineNode): SpanOutlineNode => ({
+      ...span,
+      ...changes[span.spanId],
+      children: span.children.map(change),
+    });
+    return { ...outline, trace: { ...outline.trace, ...counts }, spans: outline.spans.map(change) };
+  }
+
+  const UNPRICED = { costUsd: null, costSource: null, replayMode: null };
+  const COUNTS = { llmSpanCount: 2, unpricedLlmSpanCount: 2, unpricedCostNote: "unknown_model" };
+
+  test("marks each one, with its reason in the row's name: a note, or none for a call stored before notes", async () => {
+    renderApp(`/traces/${TRACE_ID}`, {
+      fetchImpl: traceServer(
+        withSpans(
+          {
+            a000000000000002: { ...UNPRICED, model: "gpt-9", costNote: "unknown_model" },
+            a000000000000005: { ...UNPRICED, costNote: null },
+          },
+          COUNTS,
+        ),
+      ),
+      storage: connectedStorage(),
+    });
+
+    const first = await screen.findByRole("treeitem", {
+      name: /^openai\.chat\.completions\.create, llm, unpriced: no list price for this model, /,
+    });
+    expect(first).toHaveTextContent("no $");
+    expect(within(first).getByText("no $")).toHaveAttribute(
+      "title",
+      "Left out of the trace's cost: no list price for this model",
+    );
+    expect(treeRow(/^openai\.chat\.completions\.create, llm, unpriced: no cost recorded, /)).toHaveTextContent("no $");
+    expect(within(screen.getByRole("tree")).getAllByText("no $")).toHaveLength(2);
+    expect(treeRow(/^weather-agent, agent, /)).not.toHaveTextContent("no $");
+  });
+
+  test("not a priced call, nor a replay's served step, nor a call from a server that sends no replayMode and no note", async () => {
+    const { replayMode: _replayMode, ...older } = UNPRICED;
+    renderApp(`/traces/${TRACE_ID}`, {
+      fetchImpl: traceServer(
+        withSpans({
+          a000000000000002: { ...UNPRICED, replayMode: "cached" },
+          a000000000000005: older,
+        }),
+      ),
+      storage: connectedStorage(),
+    });
+
+    await screen.findByRole("tree", { name: "Spans" });
+    expect(within(screen.getByRole("tree")).queryAllByText("no $")).toHaveLength(0);
+    expect(within(screen.getByRole("tree")).queryAllByRole("treeitem", { name: /unpriced/ })).toHaveLength(0);
+  });
+
+  test("the header's count goes to the first one in the tree, even inside a collapsed parent", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp(`/traces/${TRACE_ID}`, {
+      fetchImpl: traceServer(
+        withSpans(
+          {
+            a000000000000002: { ...UNPRICED, model: "gpt-9", costNote: "unknown_model" },
+            a000000000000005: { ...UNPRICED, model: "gpt-9", costNote: "unknown_model" },
+          },
+          COUNTS,
+        ),
+      ),
+      storage: connectedStorage(),
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Collapse weather-agent" }));
+    const jump = screen.getByRole("button", { name: "2 of 2 LLM calls unpriced" });
+    expect(jump).toHaveAttribute(
+      "title",
+      "2 of 2 LLM calls have token counts but no cost, so the total leaves them out. Most often: no list price for this model. Click to go to the first one.",
+    );
+    await user.click(jump);
+
+    expect(router.state.location.search).toBe("?span=a000000000000002");
+    const tree = screen.getByRole("tree", { name: "Spans" });
+    expect(within(tree).getAllByRole("treeitem")).toHaveLength(5);
+    expect(tree).toHaveAttribute("aria-activedescendant", "span-row-a000000000000002");
+    expect(document.activeElement).toBe(tree);
+    expect(within(tree).getByRole("treeitem", { selected: true })).toHaveAttribute("id", "span-row-a000000000000002");
+  });
+
+  test("with a count but no span the outline can point to, the count is text, not a button", async () => {
+    renderApp(`/traces/${TRACE_ID}`, {
+      fetchImpl: traceServer(withSpans({}, { llmSpanCount: 2, unpricedLlmSpanCount: 1, unpricedCostNote: null })),
+      storage: connectedStorage(),
+    });
+
+    expect(await screen.findByText("· 1 of 2 LLM calls unpriced")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /LLM calls? unpriced/ })).toBeNull();
+  });
+});

@@ -95,12 +95,36 @@ export function SpanCost({
 /**
  * " · 3 of 27 LLM calls unpriced" after a trace's cost, " · 3 unpriced"
  * when `compact`, muted, with the most common reason on hover; nothing
- * when the total leaves no LLM call out.
+ * when the total leaves no LLM call out. With `onJump`, the count is a
+ * button that goes to the first of them.
  */
-export function UnpricedCalls({ trace, compact = false }: { trace: LlmCallCounts; compact?: boolean }) {
+export function UnpricedCalls({
+  trace,
+  compact = false,
+  onJump,
+}: {
+  trace: LlmCallCounts;
+  compact?: boolean;
+  onJump?: (() => void) | undefined;
+}) {
   const unpriced = unpricedCalls(trace, compact);
   if (unpriced === null) {
     return null;
+  }
+  if (onJump !== undefined) {
+    return (
+      <span className="text-gray-500 dark:text-gray-400" data-unpriced-llm-calls="">
+        {" · "}
+        <button
+          type="button"
+          onClick={onJump}
+          title={`${unpriced.title} Click to go to the first one.`}
+          className="underline decoration-dotted underline-offset-2 hover:text-gray-700 dark:hover:text-gray-200"
+        >
+          {unpriced.text}
+        </button>
+      </span>
+    );
   }
   return (
     <span className="cursor-help text-gray-500 dark:text-gray-400" title={unpriced.title} data-unpriced-llm-calls="">

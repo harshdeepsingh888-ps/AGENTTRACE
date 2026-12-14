@@ -1,6 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 
+import { isUnpricedCall, unpricedReason } from "../lib/costNotes";
 import { formatDuration } from "../lib/format";
 import type { SpanRow, TreeRow } from "../lib/tree";
 import { axisTicks, barLayout, isOutsideParent, type TimeWindow } from "../lib/waterfall";
@@ -243,6 +244,7 @@ function SpanTreeRow({ row, timeline, style, selected, active, onClick, onToggle
   const failed = span.status === "error";
   const bar = barLayout(span, timeline);
   const outside = isOutsideParent(span, row.parent);
+  const unpriced = isUnpricedCall(span) ? unpricedReason(span) : null;
 
   const background = selected
     ? "bg-indigo-100 dark:bg-indigo-950"
@@ -259,7 +261,9 @@ function SpanTreeRow({ row, timeline, style, selected, active, onClick, onToggle
       aria-selected={selected}
       aria-setsize={row.siblings}
       aria-posinset={row.position}
-      aria-label={`${span.name}, ${span.kind}${failed ? ", failed" : ""}, ${formatDuration(span.durationMs)}`}
+      aria-label={`${span.name}, ${span.kind}${failed ? ", failed" : ""}${
+        unpriced === null ? "" : `, unpriced: ${unpriced}`
+      }, ${formatDuration(span.durationMs)}`}
       data-span-id={span.spanId}
       onClick={onClick}
       style={style}
@@ -306,6 +310,16 @@ function SpanTreeRow({ row, timeline, style, selected, active, onClick, onToggle
             title="Runs outside its parent's time span (async work or clock skew)"
           >
             ⚠
+          </span>
+        )}
+        {unpriced !== null && (
+          <span
+            aria-hidden="true"
+            data-unpriced-call=""
+            className="shrink-0 rounded border border-gray-300 px-1 text-[10px] leading-4 text-gray-500 dark:border-gray-600 dark:text-gray-400"
+            title={`Left out of the trace's cost: ${unpriced}`}
+          >
+            no $
           </span>
         )}
         <span className="ml-auto shrink-0 text-xs tabular-nums text-gray-500 dark:text-gray-400">
