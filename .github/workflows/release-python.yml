@@ -1,0 +1,128 @@
+name: Release Python SDK
+
+# Pull requests: build the distributions, check them, and smoke-test the built wheel. Nothing is published.
+# A tag python-v<version>: the same, then publish to TestPyPI and, after that, to PyPI, by trusted
+# publishing (OIDC). No API tokens. Each publish job waits for its GitHub environment's approval.
+# The package name and version are read from python/pyproject.toml, never written here.
+# One-time setup and the release steps: python/RELEASING.md.
+
+on:
+  pull_request:
+    paths: ["python/**", ".github/workflows/release-python.yml"]
+  push:
+    tags: ["python-v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-python-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build and check
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.project.outputs.name }}
+      version: ${{ steps.project.outputs.version }}
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Read the name and version from pyproject.toml
+        id: project
+        run: |
+          python - <<'EOF' >> "$GITHUB_OUTPUT"
+          import tomllib
+          with open("pyproject.toml", "rb") as file:
+              project = tomllib.load(file)["project"]
+          print(f"name={project['name']}")
+          print(f"version={project['version']}")
+          EOF
+      - name: The tag must match the version
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.project.outputs.version }}
+        run: |
+          if [ "$TAG" != "python-v$VERSION" ]; then
+            echo "::error::Tag $TAG does not match the version in python/pyproject.toml (expected python-v$VERSION)"
+            exit 1
+          fi
+      - name: Build the sdist and the wheel
+        run: python -m pip install --upgrade pip build twine && python -m build
+      - name: Twine check
+        run: python -m twine check --strict dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python-dist
+          path: python/dist/
+          if-no-files-found: error
+
+  smoke:
+    name: Wheel smoke test on Python ${{ matrix.python }}
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          allow-prereleases: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: python-dist
+          path: dist
+      - name: Check the distributions and smoke-test the built wheel in a new venv
+        run: python python/scripts/check_dist.py dist
+      - name: The same, run from inside a virtual environment, as from a dev venv
+        run: |
+          python -m venv "$RUNNER_TEMP/dev-venv"
+          "$RUNNER_TEMP/dev-venv/bin/python" python/scripts/check_dist.py dist
+
+  publish-testpypi:
+    name: Publish to TestPyPI
+    if: startsWith(github.ref, 'refs/tags/python-v')
+    needs: [build, smoke]
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/${{ needs.build.outputs.name }}/${{ needs.build.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: python-dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          # A re-run after PyPI failed finds the files already on TestPyPI.
+          skip-existing: true
+
+  publish-pypi:
+    name: Publish to PyPI
+    if: startsWith(github.ref, 'refs/tags/python-v')
+    needs: [build, publish-testpypi]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/${{ needs.build.outputs.name }}/${{ needs.build.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: python-dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
