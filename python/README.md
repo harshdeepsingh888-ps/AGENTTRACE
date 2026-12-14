@@ -119,8 +119,19 @@ anthropic_client = wrap_anthropic(Anthropic(), agent_trace=at)  # messages.creat
 | `gen_ai.usage.cache_creation.input_tokens` | Not reported by OpenAI | `usage.cache_creation_input_tokens` |
 
 For Anthropic, `inputTokens` is `input_tokens` plus both cache counts; OpenAI's input count already includes its cached
-tokens. A call served in a replay hands back these counts where the response had them, but its own span records no
-tokens: nothing was spent.
+tokens. So that a cost can use the rate the call was actually billed at, the span also keeps what the response says
+about how it was served, each only when reported (0 included):
+
+| Attribute | OpenAI | Anthropic |
+| --- | --- | --- |
+| `anthropic.usage.cache_creation.ephemeral_5m_input_tokens` | Not reported by OpenAI | `usage.cache_creation.ephemeral_5m_input_tokens` |
+| `anthropic.usage.cache_creation.ephemeral_1h_input_tokens` | Not reported by OpenAI | `usage.cache_creation.ephemeral_1h_input_tokens` |
+| `agenttrace.llm.service_tier` | `service_tier` of the response (for a stream, the last chunk that has it); `"auto"` is never recorded | `usage.service_tier` |
+| `agenttrace.llm.speed` | Not reported by OpenAI | `usage.speed` |
+
+For an Anthropic stream these are read from `message_start` and updated by `message_delta`; a field a later event
+leaves out or sends as `None` keeps its earlier value. A call served in a replay hands back these counts and details
+where the response had them, but its own span records no tokens and none of these attributes: nothing was spent.
 
 ## Replay
 
