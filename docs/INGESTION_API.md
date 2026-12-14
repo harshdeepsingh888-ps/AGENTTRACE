@@ -753,6 +753,8 @@ sides have one.
 - `counts`: rows per state.
 - `totals`: the two traces' durations and usage, and head − base. Each
   has a `costSource`, `"estimated"` when the cost counts an estimate.
+  How many LLM calls each cost leaves out is in the `base` and `head`
+  summaries' `unpricedLlmSpanCount`.
 - `saved`: for a replay, what serving steps saved: the recorded duration of
   `cached` rows, and the recorded tokens and cost of `cached` and
   `skipped` rows, each `null` when none of them recorded it (a model with

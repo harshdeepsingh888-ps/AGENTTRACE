@@ -234,6 +234,11 @@ for one stored before cost notes or with estimation off). Clicking the
 header's count selects the first of them in tree order, opening its
 parents.
 
+Comparing two traces, each side's cost total says the same, `≈$0.42 ·
+2 unpriced`, and a replay's saving adds that the totals leave those calls
+out: "The totals leave out 3 LLM calls with no price (2 in base, 1 in
+head)."
+
 ## Your own prices
 
 Set `AGENTTRACE_PRICES_FILE` to a JSON file with the same schema as the

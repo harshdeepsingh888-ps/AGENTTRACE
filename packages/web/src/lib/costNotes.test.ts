@@ -8,6 +8,7 @@ import {
   isUnpricedCall,
   pricingTerms,
   unpricedCalls,
+  unpricedCaution,
   unpricedReason,
   type CallCost,
 } from "./costNotes";
@@ -168,5 +169,21 @@ describe("isUnpricedCall", () => {
     expect(unpricedReason({ costNote: "a_newer_reason" })).toBe("no estimate");
     expect(unpricedReason({ costNote: null })).toBe("no cost recorded");
     expect(unpricedReason({})).toBe("no cost recorded");
+  });
+});
+
+describe("unpricedCaution", () => {
+  const counts = (unpricedLlmSpanCount: number) => ({ llmSpanCount: 9, unpricedLlmSpanCount, unpricedCostNote: null });
+
+  test("how many LLM calls the two totals leave out, and on which side", () => {
+    expect(unpricedCaution(counts(2), counts(1))).toBe("The totals leave out 3 LLM calls with no price (2 in base, 1 in head).");
+    expect(unpricedCaution(counts(2), counts(0))).toBe("The totals leave out 2 LLM calls with no price (in base).");
+    expect(unpricedCaution(counts(0), counts(1))).toBe("The totals leave out 1 LLM call with no price (in head).");
+    expect(unpricedCaution(counts(1200), counts(0))).toBe("The totals leave out 1,200 LLM calls with no price (in base).");
+  });
+
+  test("nothing when neither total leaves a call out, or the server does not count them", () => {
+    expect(unpricedCaution(counts(0), counts(0))).toBeNull();
+    expect(unpricedCaution({}, {})).toBeNull();
   });
 });

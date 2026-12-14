@@ -253,3 +253,21 @@ export function unpricedReason(span: Pick<CallCost, "costNote">): string {
   const note = span.costNote ?? null;
   return note === null ? "no cost recorded" : costNoteText(note);
 }
+
+/**
+ * For a diff of two traces: "The totals leave out 3 LLM calls with no
+ * price (2 in base, 1 in head)." Null when neither trace leaves a call
+ * out, or the server does not count them.
+ */
+export function unpricedCaution(base: LlmCallCounts, head: LlmCallCounts): string | null {
+  const inBase = Math.max(base.unpricedLlmSpanCount ?? 0, 0);
+  const inHead = Math.max(head.unpricedLlmSpanCount ?? 0, 0);
+  const total = inBase + inHead;
+  if (total === 0) {
+    return null;
+  }
+  const count = (value: number) => value.toLocaleString("en-US");
+  const where =
+    inBase > 0 && inHead > 0 ? `${count(inBase)} in base, ${count(inHead)} in head` : inBase > 0 ? "in base" : "in head";
+  return `The totals leave out ${count(total)} LLM ${total === 1 ? "call" : "calls"} with no price (${where}).`;
+}

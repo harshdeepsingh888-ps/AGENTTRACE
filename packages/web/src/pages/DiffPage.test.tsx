@@ -476,3 +476,62 @@ describe("the diff page", () => {
     expect(none.calls).toEqual([]);
   });
 });
+
+describe("LLM calls the totals leave out", () => {
+  function withUnpriced(base: number, head: number, overrides: Partial<TraceDiff> = {}): TraceDiff {
+    const fixture = diffFixture(overrides);
+    return {
+      ...fixture,
+      base: { ...fixture.base, llmSpanCount: 5, unpricedLlmSpanCount: base, unpricedCostNote: base > 0 ? "unknown_model" : null },
+      head: { ...fixture.head, llmSpanCount: 4, unpricedLlmSpanCount: head, unpricedCostNote: head > 0 ? "tier_unpriced" : null },
+    };
+  }
+
+  test("each side's total says how many, with the reason on hover, and the saving says the totals leave them out", async () => {
+    renderApp(PATH, { fetchImpl: diffServer(withUnpriced(2, 1)), storage: connectedStorage() });
+
+    const totals = within(await screen.findByRole("table", { name: "Totals" }));
+    const cost = totals.getByRole("row", { name: /Cost/ });
+    expect(cost).toHaveTextContent("$0.000085 · 2 unpriced$0.000041 · 1 unpriced−$0.000044");
+    expect(within(cost).getByText("· 2 unpriced")).toHaveAttribute(
+      "title",
+      "2 of 5 LLM calls have token counts but no cost, so the total leaves them out. Most often: no list price for this model.",
+    );
+    expect(within(cost).getByText("· 1 unpriced")).toHaveAttribute(
+      "title",
+      "1 of 4 LLM calls has token counts but no cost, so the total leaves it out. Why: no list price for this tier or speed.",
+    );
+    expect(screen.getByTestId("diff-saved")).toHaveTextContent(
+      "Served 1 step from the recording, saving 200 tokens, $0.000039 and 1.19 s. The totals leave out 3 LLM calls with no price (2 in base, 1 in head).",
+    );
+  });
+
+  test("only the side that leaves calls out is marked", async () => {
+    renderApp(PATH, { fetchImpl: diffServer(withUnpriced(0, 1)), storage: connectedStorage() });
+
+    const cost = within(await screen.findByRole("table", { name: "Totals" })).getByRole("row", { name: /Cost/ });
+    expect(cost).toHaveTextContent("$0.000085$0.000041 · 1 unpriced−$0.000044");
+    expect(screen.getByTestId("diff-unpriced")).toHaveTextContent("The totals leave out 1 LLM call with no price (in head).");
+  });
+
+  test("nothing when every call is priced, or the server does not count them", async () => {
+    for (const diff of [withUnpriced(0, 0), diffFixture()]) {
+      const view = renderApp(PATH, { fetchImpl: diffServer(diff), storage: connectedStorage() });
+      const cost = within(await screen.findByRole("table", { name: "Totals" })).getByRole("row", { name: /Cost/ });
+      expect(cost).toHaveTextContent(/^Cost\$0\.000085\$0\.000041−\$0\.000044$/);
+      expect(screen.queryByTestId("diff-unpriced")).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  test("an unrelated comparison has no saving to caution, so each side's total carries it alone", async () => {
+    renderApp(PATH, {
+      fetchImpl: diffServer(withUnpriced(2, 0, { relation: "unrelated", summary: { ...diffFixture().summary, saved: null } })),
+      storage: connectedStorage(),
+    });
+
+    const cost = within(await screen.findByRole("table", { name: "Totals" })).getByRole("row", { name: /Cost/ });
+    expect(cost).toHaveTextContent("$0.000085 · 2 unpriced$0.000041−$0.000044");
+    expect(screen.queryByTestId("diff-unpriced")).not.toBeInTheDocument();
+  });
+});
