@@ -148,6 +148,7 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - OpenAI cached prompt tokens are recorded as `gen_ai.usage.cache_read.input_tokens`, and a served call returns them to the application. (#16)
 - The same served-call attributes as the TypeScript SDK: cache-write totals and TTL split, `agenttrace.llm.service_tier` and `agenttrace.llm.speed`. (#19)
 - The OpenAI Agents SDK (`openai-agents`): a run over a `wrap_openai`-wrapped `AsyncOpenAI` records an `llm` span per model call, with `Runner.run` and `Runner.run_streamed`, and function tools under `@at.wrap` record `tool` spans; `at.replay`, `at.record` and `acassette_test` work on the run. See the "OpenAI Agents SDK" section of `python/README.md`. (#25)
+- `python -m agenttrace pull <traceId> [-o <file>]` and `python -m agenttrace inspect <file>`: the TypeScript CLI's commands, with the same flags, messages, exit codes and output (a pulled cassette is byte for byte the file `@agenttrace/cli` writes), and no dependencies. See the "Command line" section of `python/README.md`. (#27)
 
 #### Changed
 
