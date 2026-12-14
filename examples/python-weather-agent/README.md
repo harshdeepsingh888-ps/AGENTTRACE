@@ -95,12 +95,21 @@ export AGENTTRACE_API_KEY=at_...     # or put it in the root .env
 .venv/bin/python main.py
 ```
 
-It prints the answer and the trace ID:
+It prints the answer, the trace ID, the command that replays it and the trace's page in the web UI:
 
 ```text
 Answer: It's 14°C with light rain in Oslo, so yes, take an umbrella.
 Trace ID: 3f2a... (5 spans sent, 0 dropped)
+
+Replay it from the failed get_weather call, with the weather API fixed:
+  .venv/bin/python replay.py 3f2a...
+
+Or open it in the web UI:
+  http://localhost:4000/traces/3f2a...
 ```
+
+The replay command names the Python that ran `main.py` (`.venv\Scripts\python.exe` on Windows), so you can
+copy it as it is.
 
 ## 4. Replay it from the failed call
 
@@ -123,7 +132,7 @@ bash:
 Replaying trace 3f2a... from span 9c1d..., with the weather API fixed.
 
   agent weather-agent     ran live (89 ms)
-    llm chat gpt-4o-mini  served from recording (0 ms, $0)
+    llm chat gpt-4o-mini  served from recording (41 ms, $0)
     tool get_weather      ran live (21 ms)
     llm chat gpt-4o-mini  ran live (40 ms)
 
@@ -140,7 +149,9 @@ Compare it with the recording in the web UI:
 ```
 
 - **Before the failed call:** the first model call is served from the recording. It isn't sent again and
-  costs nothing.
+  costs nothing. Its time is what serving took: building the `ChatCompletion` your code gets back. In a
+  fresh process the first one built pays the `openai` package's one-time model setup, so it takes tens of
+  milliseconds; later ones take about 1 ms.
 - **From the failed call on:** everything runs live. `get_weather` now succeeds, so the retry is gone,
   which is the `missing_call` after the replay point.
 

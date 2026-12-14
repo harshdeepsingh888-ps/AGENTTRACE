@@ -8,12 +8,26 @@ the repository's root .env. Prints the trace ID to pass to replay.py.
 
 from __future__ import annotations
 
+import os
 import sys
 
 from config import base_url, load_root_env
 from weather_agent import FakeOpenAI, run_agent
 
 from agenttrace import AgentTrace
+
+
+def interpreter() -> str:
+    """The Python running this script, as a command to type: relative when it is under the current
+    folder (.venv\\Scripts\\python.exe, .venv/bin/python), so the replay hint runs the same venv."""
+    command = sys.executable
+    try:
+        relative = os.path.relpath(command)
+        if not relative.startswith(".."):
+            command = relative if os.sep in relative else os.path.join(".", relative)
+    except ValueError:  # Windows: another drive
+        pass
+    return f'"{command}"' if " " in command else command
 
 
 def main() -> int:
@@ -36,7 +50,7 @@ def main() -> int:
     stats = at.stats()
     print(f"Trace ID: {trace_id} ({stats.exported_spans} spans sent, {stats.dropped_spans} dropped)")
     print("\nReplay it from the failed get_weather call, with the weather API fixed:")
-    print(f"  python replay.py {trace_id}")
+    print(f"  {interpreter()} replay.py {trace_id}")
     print("\nOr open it in the web UI:")
     print(f"  {base_url()}/traces/{trace_id}")
     return 0 if stats.dropped_spans == 0 else 1
