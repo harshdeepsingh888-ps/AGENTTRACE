@@ -829,7 +829,7 @@ def get_default_tracer() -> Tracer | None:
 def _flush_at_exit() -> None:
     for instance in list(_instances):
         try:
-            instance.shutdown(timeout=EXIT_FLUSH_TIMEOUT)
+            instance._shutdown_at_exit()
         except Exception:
             pass
 
@@ -953,6 +953,13 @@ class AgentTrace:
         self._tracer.recording = False
         exporter = self._tracer.exporter
         return True if exporter is None else exporter.shutdown(timeout)
+
+    def _shutdown_at_exit(self) -> bool:
+        """shutdown() for the interpreter-exit hook: a server that cannot be reached
+        gets the queued spans dropped rather than retried."""
+        self._tracer.recording = False
+        exporter = self._tracer.exporter
+        return True if exporter is None else exporter.shutdown(EXIT_FLUSH_TIMEOUT, exiting=True)
 
     def replay(
         self,

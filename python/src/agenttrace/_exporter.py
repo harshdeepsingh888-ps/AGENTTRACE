@@ -3,7 +3,10 @@
 A port of packages/sdk/src/exporter.ts: a bounded queue, flushed when a
 batch fills or after flush_interval, one request at a time; gzip above
 16 KiB; retries with backoff that honours Retry-After; a 401 stops all
-sending; a 413 splits the batch. Nothing here raises into the caller.
+sending; a 413 splits the batch. When the queue is full, the oldest queued
+span makes room. At interpreter exit each batch is tried once, and a server
+that cannot be reached gets the rest of the queue dropped, so a down server
+never holds the process open. Nothing here raises into the caller.
 """
 
 from __future__ import annotations
@@ -52,7 +55,7 @@ class Stats:
     queued_spans: int
     #: Spans the server accepted.
     exported_spans: int
-    #: Spans given up on: queue full, rejected by the server, or retries exhausted.
+    #: Spans given up on: pushed out of a full queue, rejected by the server, or retries exhausted.
     dropped_spans: int
 
 
@@ -111,13 +114,15 @@ class Exporter:
         config: ExporterConfig,
         report: Report,
         transport: Transport | None = None,
-        sleep: Callable[[float], None] = time.sleep,
+        sleep: Callable[[float], None] | None = None,
         jitter: Callable[[], float] = _random.random,
     ) -> None:
         self._config = config
         self._report = report
         self._transport = transport or urllib_transport
-        self._sleep = sleep
+        #: Set at interpreter exit: ends a retry wait early.
+        self._wake = threading.Event()
+        self._sleep = sleep or self._wait
         self._jitter = jitter
         self._queue: deque[_Queued] = deque()
         self._cond = threading.Condition()
@@ -132,6 +137,10 @@ class Exporter:
         self._unauthorized = False
         self._closing = False
         self._closed = False
+        #: Set by the exit hook: each batch is tried once, then the queue is dropped.
+        self._exiting = False
+        #: queue_full was reported and the queue has not emptied since.
+        self._full_reported = False
         self._thread: threading.Thread | None = None
 
     # -- the caller's side -------------------------------------------------
@@ -148,22 +157,27 @@ class Exporter:
             if self._unauthorized or self._closed:
                 self._dropped += 1
                 return
+            report_full = False
             if len(self._queue) >= self._config.max_queue_size:
+                # The newest spans are the likeliest to matter (the run that just
+                # failed), so the oldest queued one makes room.
+                self._queue.popleft()
                 self._dropped += 1
-                full = True
-            else:
-                full = False
-                self._queue.append(_Queued(json))
-                self._accepted += 1
-                if self._due is None:
-                    self._due = time.monotonic() + self._config.flush_interval
-                self._ensure_thread()
-                self._cond.notify_all()
-        if full:
+                self._settled += 1
+                # Once per episode: until the queue has emptied again.
+                report_full = not self._full_reported
+                self._full_reported = True
+            self._queue.append(_Queued(json))
+            self._accepted += 1
+            if self._due is None:
+                self._due = time.monotonic() + self._config.flush_interval
+            self._ensure_thread()
+            self._cond.notify_all()
+        if report_full:
             self._report(
                 "queue_full",
-                f"The span queue is full ({self._config.max_queue_size} spans): new spans are dropped "
-                "until it drains. stats().dropped_spans counts them",
+                f"The span queue is full ({self._config.max_queue_size} spans): the oldest queued spans "
+                "are dropped to make room. stats().dropped_spans counts them",
             )
 
     def flush(self, timeout: float | None = None) -> bool:
@@ -183,10 +197,17 @@ class Exporter:
             self._report("internal", "Unexpected error while flushing spans", error)
             return False
 
-    def shutdown(self, timeout: float | None = None) -> bool:
-        """Flushes, then stops: later spans are dropped."""
+    def shutdown(self, timeout: float | None = None, *, exiting: bool = False) -> bool:
+        """Flushes, then stops: later spans are dropped.
+
+        exiting, for the interpreter-exit hook: each batch is tried once, and when one
+        cannot be sent the rest of the queue is dropped instead of retried.
+        """
         with self._cond:
             self._closing = True
+            if exiting:
+                self._exiting = True
+                self._wake.set()
         done = self.flush(timeout)
         with self._cond:
             self._closed = True
@@ -198,6 +219,10 @@ class Exporter:
             return Stats(len(self._queue), self._exported, self._dropped)
 
     # -- the background thread ----------------------------------------------
+
+    def _wait(self, seconds: float) -> None:
+        """The default retry wait; the exit hook ends it early."""
+        self._wake.wait(seconds)
 
     def _ensure_thread(self) -> None:
         if self._thread is None or not self._thread.is_alive():
@@ -249,6 +274,8 @@ class Exporter:
                     break
                 size += added
                 batch.append(self._queue.popleft())
+            if not self._queue:
+                self._full_reported = False
             return batch
 
     def _drain(self, remaining: int) -> None:
@@ -290,6 +317,7 @@ class Exporter:
                 self._unauthorized = True
                 lost = len(self._queue)
                 self._queue.clear()
+                self._full_reported = False
             self._settle(dropped=len(batch) + lost)
             self._report(
                 "unauthorized",
@@ -301,6 +329,18 @@ class Exporter:
             self._report(
                 "export_rejected",
                 f"The server rejected a batch of {len(batch)} span(s) with {detail}; they were dropped",
+            )
+        elif self._exiting:
+            with self._cond:
+                lost = len(self._queue)
+                self._queue.clear()
+                self._full_reported = False
+            count = len(batch) + lost
+            self._settle(dropped=count)
+            self._report(
+                "export_failed",
+                f"Could not send spans to {self._config.endpoint} as the process exited ({detail}); "
+                f"the {count} span(s) still queued were dropped",
             )
         else:
             self._settle(dropped=len(batch))
@@ -348,7 +388,10 @@ class Exporter:
                     if isinstance(error, TimeoutError)
                     else f"{type(error).__name__}: {error}"
                 )
-            if attempt >= MAX_ATTEMPTS:
+            if attempt >= MAX_ATTEMPTS or self._exiting:
                 return "failed", problem
             self._sleep(retry_after if retry_after is not None else self._backoff(attempt))
             attempt += 1
+            # The exit hook ran during the wait: one last try, then give up.
+            if self._exiting:
+                attempt = MAX_ATTEMPTS

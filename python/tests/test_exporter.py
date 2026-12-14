@@ -132,14 +132,83 @@ def test_rejected_batches_are_dropped() -> None:
     assert "HTTP 400: bad" in problems[0]
 
 
-def test_queue_full_drops_new_spans() -> None:
+def test_queue_full_drops_the_oldest_spans_and_reports_once_per_episode() -> None:
     problems = []
-    exporter = Exporter(config(max_queue_size=2), lambda t, m, e=None: problems.append(t), FakeTransport())
+    transport = FakeTransport()
+    exporter = Exporter(config(max_queue_size=2), lambda t, m, e=None: problems.append((t, m)), transport)
+    start_thread = exporter._ensure_thread
     exporter._ensure_thread = lambda: None  # keep spans queued
-    for name in "abc":
+    for name in "abcd":
         exporter.enqueue(span(name))
-    assert exporter.stats().queued_spans == 2 and exporter.stats().dropped_spans == 1
-    assert problems == ["queue_full"]
+    assert exporter.stats().queued_spans == 2 and exporter.stats().dropped_spans == 2
+    assert [t for t, _m in problems] == ["queue_full"]
+    assert "oldest" in problems[0][1]
+    # The dropped spans count as settled, so flush() still returns.
+    exporter._ensure_thread = start_thread
+    assert exporter.flush(5)
+    assert [s["name"] for s in transport.spans] == ["c", "d"]
+    # The queue emptied: the next overflow is a new episode, reported again.
+    exporter._ensure_thread = lambda: None
+    for name in "efg":
+        exporter.enqueue(span(name))
+    assert [t for t, _m in problems] == ["queue_full", "queue_full"]
+
+
+def test_at_exit_each_batch_is_tried_once_and_the_rest_dropped() -> None:
+    problems = []
+    attempts = []
+
+    def refuse(url, headers, body):
+        attempts.append(body)
+        raise ConnectionRefusedError("refused")
+
+    exporter = Exporter(
+        config(max_batch_size=10), lambda t, m, e=None: problems.append((t, m)), refuse,
+        sleep=lambda _s: (_ for _ in ()).throw(AssertionError("no retry wait at exit")),
+    )
+    exporter._ensure_thread = lambda: None
+    for index in range(35):
+        exporter.enqueue(span(str(index)))
+    exporter._ensure_thread = Exporter._ensure_thread.__get__(exporter)
+    assert exporter.shutdown(5, exiting=True)
+    assert len(attempts) == 1
+    assert exporter.stats().dropped_spans == 35 and exporter.stats().queued_spans == 0
+    assert [t for t, _m in problems] == ["export_failed"]
+    assert "as the process exited" in problems[0][1] and "35 span(s)" in problems[0][1]
+
+
+def test_the_exit_hook_ends_a_retry_wait_early() -> None:
+    import threading
+    import time
+
+    attempts = []
+    waiting = threading.Event()
+
+    def refuse(url, headers, body):
+        attempts.append(time.monotonic())
+        if len(attempts) == 1:
+            waiting.set()
+        raise ConnectionRefusedError("refused")
+
+    exporter = Exporter(config(), lambda *a: None, refuse, jitter=lambda: 1.0)
+    exporter.enqueue(span("a"))
+    exporter.flush(0)
+    assert waiting.wait(5)
+    started = time.monotonic()
+    assert exporter.shutdown(5, exiting=True)
+    # Without the wake-up this waited out a 1 s backoff, then a 2 s one.
+    assert time.monotonic() - started < 0.5
+    assert len(attempts) == 2
+    assert exporter.stats().dropped_spans == 1
+
+
+def test_a_plain_shutdown_still_retries() -> None:
+    sleeps = []
+    transport = FakeTransport(lambda n: Response(503, {}, "") if n < 3 else Response(200, {}, ""))
+    exporter = Exporter(config(), lambda *a: None, transport, sleep=sleeps.append, jitter=lambda: 0.0)
+    exporter.enqueue(span("a"))
+    assert exporter.shutdown(5)
+    assert len(sleeps) == 2 and exporter.stats().exported_spans == 1
 
 
 def test_flush_interval_sends_without_flush() -> None:
