@@ -1,0 +1,4 @@
+# Run from this folder: the SDK is installed from this repository's python/ folder.
+-e ../../python
+openai>=1.40
+pytest>=8

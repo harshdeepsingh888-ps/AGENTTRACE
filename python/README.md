@@ -157,9 +157,10 @@ def test_with_fixture(agenttrace_cassette):        # cassette: tests/cassettes/t
 
 ## Example
 
-`examples/weather_agent.py` mirrors `examples/basic-agent`. The agent asks the model, the weather API times out once
-and is retried, then the model answers. The run is then replayed from the second model call. It runs offline with a
-fake model unless `OPENAI_API_KEY` is set.
+[`examples/python-weather-agent`](../examples/python-weather-agent/README.md) mirrors `examples/basic-agent`.
+`main.py` records a run in which the weather API times out once and is retried. `replay.py <trace_id>` then
+replays it from the failed call with the API fixed, and prints the link to the diff. Its cassette test replays
+offline with the pytest plugin. The model is a scripted fake, so it needs no network and no OpenAI key.
 
 ## Development
 

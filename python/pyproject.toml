@@ -52,7 +52,7 @@ packages = ["src/agenttrace"]
 
 [tool.hatch.build.targets.sdist]
 # Not the tests: they read fixtures from the repository root (fixtures/contract), outside the sdist.
-include = ["src/agenttrace", "examples", "README.md", "LICENSE", "pyproject.toml"]
+include = ["src/agenttrace", "README.md", "LICENSE", "pyproject.toml"]
 # Local virtual environments sit in python/; the repository .gitignore is outside the project root.
 exclude = [".venv*", "dist"]
 
