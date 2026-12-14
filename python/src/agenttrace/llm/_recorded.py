@@ -50,3 +50,8 @@ def created_seconds(call: RecordedLlmCall) -> int:
 def recorded_number(call: RecordedLlmCall, key: str) -> int | float | None:
     value = call.attributes.get(key)
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def recorded_string(call: RecordedLlmCall, key: str) -> str | None:
+    value = call.attributes.get(key)
+    return value if isinstance(value, str) else None
