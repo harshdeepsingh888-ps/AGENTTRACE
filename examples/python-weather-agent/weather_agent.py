@@ -11,13 +11,13 @@ so the example needs no network and no OpenAI API key.
 
 from __future__ import annotations
 
+import importlib
 import json
 import re
 import time
 from collections.abc import Callable
 from typing import Any
 
-import httpx
 import openai
 
 from agenttrace import AgentTrace, wrap_openai
@@ -115,14 +115,21 @@ def run_agent(
 # -- the scripted fake model -----------------------------------------------------
 
 
+def http_library() -> Any:
+    """The HTTP library the installed openai package is built on: httpx2 from openai 3, httpx before."""
+    base = importlib.import_module("openai._base_client")
+    return getattr(base, "httpx2", None) or base.httpx
+
+
 class FakeOpenAI:
     """Answers chat completions without a network: it asks for get_weather first, then answers from
     its result. Counts the requests it gets."""
 
     def __init__(self) -> None:
         self.requests = 0
+        self.http = http_library()
 
-    def _handle(self, request: httpx.Request) -> httpx.Response:
+    def _handle(self, request: Any) -> Any:
         self.requests += 1
         body = json.loads(request.content)
         tool_result = next((m for m in reversed(body["messages"]) if m.get("role") == "tool"), None)
@@ -152,7 +159,7 @@ class FakeOpenAI:
             }
             finish, usage = "stop", FAKE_USAGE[1]
         time.sleep(0.03)
-        return httpx.Response(
+        return self.http.Response(
             200,
             json={
                 "id": f"chatcmpl-fake-{self.requests}",
@@ -169,5 +176,5 @@ class FakeOpenAI:
             api_key="sk-fake",
             base_url="http://fake-openai.invalid/v1",
             max_retries=0,
-            http_client=httpx.Client(transport=httpx.MockTransport(self._handle)),
+            http_client=self.http.Client(transport=self.http.MockTransport(self._handle)),
         )
