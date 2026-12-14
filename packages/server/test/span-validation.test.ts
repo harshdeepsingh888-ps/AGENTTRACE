@@ -104,6 +104,12 @@ test("a full span keeps every field", () => {
   assert.deepEqual(span.attributes, { temperature: 0.2, tags: ["a"] });
 });
 
+test("costSource is the server's: a cost is reported, and a costSource in the request is not read", () => {
+  assert.equal(acceptOne(validSpan({ costUsd: 0.25, costSource: "estimated" })).costSource, "reported");
+  assert.equal(acceptOne(validSpan({ costUsd: 0 })).costSource, "reported");
+  assert.equal(acceptOne(validSpan({ costSource: "reported" })).costSource, null);
+});
+
 test("input and output: absent means not recorded, null is a recorded value", () => {
   const span = acceptOne(validSpan({ input: null }));
 

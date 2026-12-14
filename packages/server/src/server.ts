@@ -5,7 +5,7 @@ import { checkDatabaseConnection, pool } from "./config/db";
 import { parseIngestMaxBodyBytes } from "./config/limits";
 import { runMigrations } from "./config/migrate";
 import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
-import { describePricing, loadPricing } from "./modules/pricing/pricing.config";
+import { describePricing, loadPricing, type Pricing } from "./modules/pricing/pricing.config";
 import { createTracingRepository } from "./modules/tracing/tracing.repo";
 import {
   getCassette,
@@ -36,12 +36,26 @@ function getPort(): number {
   return port;
 }
 
-function startServer(): void {
-  const port = getPort();
-  const ingestMaxBodyBytes = parseIngestMaxBodyBytes(process.env.INGEST_MAX_BODY_BYTES);
-  // AGENTTRACE_ESTIMATE_COSTS and AGENTTRACE_PRICES_FILE: a mistake in
-  // either stops the server here, with a message saying what is wrong.
-  const pricing = loadPricing(process.env);
+interface ServerConfig {
+  port: number;
+  ingestMaxBodyBytes: number;
+  pricing: Pricing;
+}
+
+/**
+ * Every setting read from the environment, checked before anything else
+ * runs. AGENTTRACE_ESTIMATE_COSTS and AGENTTRACE_PRICES_FILE included: a
+ * mistake in either throws, with a message saying what is wrong.
+ */
+function loadConfig(): ServerConfig {
+  return {
+    port: getPort(),
+    ingestMaxBodyBytes: parseIngestMaxBodyBytes(process.env.INGEST_MAX_BODY_BYTES),
+    pricing: loadPricing(process.env),
+  };
+}
+
+function startServer({ port, ingestMaxBodyBytes, pricing }: ServerConfig): void {
   console.log(describePricing(pricing));
   const tracing = {
     repository: createTracingRepository(pool),
@@ -88,6 +102,14 @@ function startServer(): void {
  * several replicas starting at once apply each migration once.
  */
 async function main(): Promise<void> {
+  let config: ServerConfig;
+  try {
+    config = loadConfig();
+  } catch (error) {
+    console.error(`AgentTrace did not start: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+    return;
+  }
   if (process.env.MIGRATE_ON_START === "1") {
     try {
       const applied = await runMigrations();
@@ -104,7 +126,7 @@ async function main(): Promise<void> {
       return;
     }
   }
-  startServer();
+  startServer(config);
 }
 
 void main();
