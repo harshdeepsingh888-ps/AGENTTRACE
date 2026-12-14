@@ -61,7 +61,10 @@ def default_span_id(trace_id: str) -> str:
 
 def describe(step: Any) -> str:
     if step.mode == "cached":
-        return "served from recording (0 ms, $0)"
+        # Not 0 ms: serving builds the provider's response object, and the first one a process
+        # builds pays the openai package's one-time model setup (pydantic builds its schema then).
+        took = "" if step.duration_ms is None else f"{round(step.duration_ms)} ms, "
+        return f"served from recording ({took}$0)"
     if step.mode == "live":
         return "ran live" if step.duration_ms is None else f"ran live ({round(step.duration_ms)} ms)"
     return "blocked: a tool not allowed to run live (live_tools)"

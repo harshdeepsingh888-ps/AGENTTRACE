@@ -132,7 +132,7 @@ bash:
 Replaying trace 3f2a... from span 9c1d..., with the weather API fixed.
 
   agent weather-agent     ran live (89 ms)
-    llm chat gpt-4o-mini  served from recording (0 ms, $0)
+    llm chat gpt-4o-mini  served from recording (41 ms, $0)
     tool get_weather      ran live (21 ms)
     llm chat gpt-4o-mini  ran live (40 ms)
 
@@ -149,7 +149,9 @@ Compare it with the recording in the web UI:
 ```
 
 - **Before the failed call:** the first model call is served from the recording. It isn't sent again and
-  costs nothing.
+  costs nothing. Its time is what serving took: building the `ChatCompletion` your code gets back. In a
+  fresh process the first one built pays the `openai` package's one-time model setup, so it takes tens of
+  milliseconds; later ones take about 1 ms.
 - **From the failed call on:** everything runs live. `get_weather` now succeeds, so the retry is gone,
   which is the `missing_call` after the replay point.
 

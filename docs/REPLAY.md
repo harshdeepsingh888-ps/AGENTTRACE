@@ -44,7 +44,7 @@ npm run replay -w examples/basic-agent -- <traceId>
 Replaying trace e38b03f481a90be7afca1039d1a27b8a from span 98c0f8d81ebc5d34, with the weather API fixed.
 
   agent weather-agent     ran live (95 ms)
-    llm chat gpt-4o-mini  served from recording (0 ms, $0)
+    llm chat gpt-4o-mini  served from recording (4 ms, $0)
     tool get_weather      ran live (25 ms)
     llm chat gpt-4o-mini  ran live (37 ms)
 

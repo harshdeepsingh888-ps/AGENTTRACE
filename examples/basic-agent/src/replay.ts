@@ -67,11 +67,14 @@ async function defaultSpanId(baseUrl: string, apiKey: string, traceId: string): 
   return failed.spanId;
 }
 
-/** "served from recording (0 ms, $0)", "ran live (21 ms)" or "blocked". */
+/** "served from recording (1 ms, $0)", "ran live (21 ms)" or "blocked". */
 function describeStep(step: ReplayStep): string {
   switch (step.mode) {
     case "cached":
-      return "served from recording (0 ms, $0)";
+      // The time it took to serve the call from the recording: no model was called.
+      return step.durationMs === null
+        ? "served from recording ($0)"
+        : `served from recording (${Math.round(step.durationMs)} ms, $0)`;
     case "live":
       return step.durationMs === null ? "ran live" : `ran live (${Math.round(step.durationMs)} ms)`;
     case "blocked":
