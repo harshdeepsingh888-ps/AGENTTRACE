@@ -143,6 +143,7 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - Package metadata for PyPI: MIT license, classifiers, project URLs, and a typed wheel (`py.typed`). (#11)
 - OpenAI cached prompt tokens are recorded as `gen_ai.usage.cache_read.input_tokens`, and a served call returns them to the application. (#16)
 - The same served-call attributes as the TypeScript SDK: cache-write totals and TTL split, `agenttrace.llm.service_tier` and `agenttrace.llm.speed`. (#19)
+- The OpenAI Agents SDK (`openai-agents`): a run over a `wrap_openai`-wrapped `AsyncOpenAI` records an `llm` span per model call, with `Runner.run` and `Runner.run_streamed`, and function tools under `@at.wrap` record `tool` spans; `at.replay`, `at.record` and `acassette_test` work on the run. See the "OpenAI Agents SDK" section of `python/README.md`. (#25)
 
 #### Changed
 
@@ -151,6 +152,10 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - When the queue is full, the oldest queued span is dropped (it was the new one), and `queue_full` is reported once per episode, until the queue has emptied again. (#13)
 - At interpreter exit, each pending batch is tried once; when one cannot be sent, the rest of the queue is dropped with one `export_failed` report. A plain `shutdown()` keeps its retries. (#13)
 - The sdist no longer ships `tests/` or `examples/`. (#11, #14)
+
+#### Fixed
+
+- A call made through `with_raw_response` or `with_streaming_response` recorded the raw HTTP response as its output, with no tokens, and a replay handed back the served value where a raw response was expected. The span now reads the value `parse()` returns, and a served call returns a stand-in whose `parse()` gives the served value. (#25)
 
 ### Examples and docs
 
