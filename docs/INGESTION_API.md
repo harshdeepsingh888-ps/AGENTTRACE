@@ -686,6 +686,7 @@ curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
     "inputTokens": 412,
     "outputTokens": 38,
     "costUsd": 0.001806,
+    "costSource": "reported",
     "updatedAt": "2026-12-12T10:28:06.753Z"
   },
   "spans": [
@@ -705,6 +706,7 @@ curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
       "inputTokens": null,
       "outputTokens": null,
       "costUsd": null,
+      "costSource": null,
       "attributes": {},
       "input": { "question": "Do I need an umbrella in Oslo today?" },
       "output": { "answer": "I couldn't reach the weather service, so I can't say for sure." },
@@ -726,6 +728,7 @@ curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
           "inputTokens": 412,
           "outputTokens": 38,
           "costUsd": 0.001806,
+          "costSource": "reported",
           "attributes": { "gen_ai.request.temperature": 0.2 },
           "input": [{ "role": "user", "content": "Do I need an umbrella in Oslo today?" }],
           "output": [
@@ -749,6 +752,7 @@ curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
               "inputTokens": null,
               "outputTokens": null,
               "costUsd": null,
+              "costSource": null,
               "attributes": {},
               "input": { "city": "Oslo" },
               "durationMs": 5000,

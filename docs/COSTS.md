@@ -222,6 +222,10 @@ It does not know about:
 - charges that are not per token: web search and other built-in tools,
   code execution, storage;
 - which cache write was made (estimates assume the longest-lived one).
+- usage counted another way: an exporter whose input tokens leave out the
+  cached ones (Anthropic's API reports them apart) gets an estimate that
+  is too low, or none when the cache parts are the larger. The AgentTrace
+  SDKs count the whole prompt.
 
 ## Updating the table
 
