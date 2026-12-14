@@ -178,6 +178,7 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - A `## Python` section in the root README and an Install section in `python/README.md`, with the warning that `pip install agenttrace` installs an unrelated package. (#14)
 - `npm run demo:capture` regenerates the README screenshots and a new hero GIF (`docs/screenshots/demo.gif`). `AGENTTRACE_CAPTURE_CHROMIUM` points it at another Chromium build. (#15, #18)
 - `docs/COSTS.md`: how costs are estimated, the price sources and date, overrides, service tiers and the limits. (#17, #20)
+- `examples/python-openai-agents`, an OpenAI Agents SDK weather agent: `main.py` records a run in which the tool times out once, `replay.py <trace_id>` replays it from the failed tool call with the tool fixed and prints the diff link, and a committed cassette test replays it offline. It runs on a scripted fake model, with no network and no OpenAI key, and pins `openai-agents` 0.27.0 and `openai` 3.69.0. (#29)
 
 #### Changed
 
