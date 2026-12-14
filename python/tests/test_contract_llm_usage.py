@@ -26,6 +26,8 @@ USAGE_DETAIL_KEYS = (
     "gen_ai.usage.cache_creation.input_tokens",
     "anthropic.usage.cache_creation.ephemeral_5m_input_tokens",
     "anthropic.usage.cache_creation.ephemeral_1h_input_tokens",
+    "openai.usage.cache_creation.ttl_30m_input_tokens",
+    "openai.usage.cache_creation.ttl_12h_input_tokens",
     "agenttrace.llm.service_tier",
     "agenttrace.llm.speed",
 )
@@ -127,7 +129,10 @@ def test_llm_usage_contract(case: dict[str, Any]) -> None:
     served = result.outcome.value["usage"]
     assert_includes(served, case["servedUsage"])
     for key in case["servedUsageAbsent"]:
-        assert served.get(key) is None, f"served usage has {key}"
+        value: Any = served
+        for part in key.split("."):  # A dotted key names a nested field.
+            value = value.get(part) if isinstance(value, dict) else None
+        assert value is None, f"served usage has {key}"
     if "servedServiceTier" in case:
         assert result.outcome.value.get("service_tier") == case["servedServiceTier"]
 

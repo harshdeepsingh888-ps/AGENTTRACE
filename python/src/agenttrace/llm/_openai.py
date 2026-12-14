@@ -6,8 +6,11 @@ from typing import Any
 
 from .._tracer import RecordingSpan
 from ._common import (
+    CACHE_CREATION_TOKENS_ATTRIBUTE,
     CACHE_READ_TOKENS_ATTRIBUTE,
     FINISH_REASONS_ATTRIBUTE,
+    OPENAI_CACHE_CREATION_12H_TOKENS_ATTRIBUTE,
+    OPENAI_CACHE_CREATION_30M_TOKENS_ATTRIBUTE,
     RESPONSE_ID_ATTRIBUTE,
     SERVICE_TIER_ATTRIBUTE,
     as_list,
@@ -29,10 +32,17 @@ from ._recorded import (
 
 # -- chat completions --------------------------------------------------------
 
+#: cache_write_tokens_details keys, and the attributes they are recorded as.
+_CACHE_WRITE_SPLIT = (
+    ("ttl_30m_tokens", OPENAI_CACHE_CREATION_30M_TOKENS_ATTRIBUTE),
+    ("ttl_12h_tokens", OPENAI_CACHE_CREATION_12H_TOKENS_ATTRIBUTE),
+)
+
 
 def _record_openai_usage(span: RecordingSpan, usage: Any, input_key: str, output_key: str, details_key: str) -> None:
-    """The input count already includes the cached prompt tokens; the cached part is kept as an
-    attribute when the response reports it, 0 included."""
+    """The input count already includes the cached prompt tokens and the tokens written to the cache
+    (OpenAI bills each input token at one rate: uncached, cached or cache write); those parts are kept
+    as attributes when the response reports them, 0 included."""
     if not isinstance(usage, dict):
         return
     span.set_usage(input_tokens=read_number(usage, input_key), output_tokens=read_number(usage, output_key))
@@ -40,12 +50,35 @@ def _record_openai_usage(span: RecordingSpan, usage: Any, input_key: str, output
     cached = read_number(details, "cached_tokens") if isinstance(details, dict) else None
     if cached is not None:
         span.set_sdk_attribute(CACHE_READ_TOKENS_ATTRIBUTE, cached)
+    if not isinstance(details, dict):
+        return
+    written = read_number(details, "cache_write_tokens")
+    if written is not None:
+        span.set_sdk_attribute(CACHE_CREATION_TOKENS_ATTRIBUTE, written)
+    split = details.get("cache_write_tokens_details")
+    if isinstance(split, dict):
+        for key, attribute in _CACHE_WRITE_SPLIT:
+            tokens = read_number(split, key)
+            if tokens is not None:
+                span.set_sdk_attribute(attribute, tokens)
 
 
 def _replay_cached_details(call: RecordedLlmCall) -> dict[str, Any] | None:
-    """The usage details a served response carries: the cached tokens recorded, if any were."""
+    """The prompt or input token details a served response carries: the cached and cache-write
+    counts recorded, if any were."""
+    details: dict[str, Any] = {}
     cached = recorded_number(call, CACHE_READ_TOKENS_ATTRIBUTE)
-    return None if cached is None else {"cached_tokens": cached}
+    if cached is not None:
+        details["cached_tokens"] = cached
+    written = recorded_number(call, CACHE_CREATION_TOKENS_ATTRIBUTE)
+    if written is not None:
+        details["cache_write_tokens"] = written
+    split = {
+        key: tokens for key, attribute in _CACHE_WRITE_SPLIT if (tokens := recorded_number(call, attribute)) is not None
+    }
+    if split:
+        details["cache_write_tokens_details"] = split
+    return details or None
 
 
 def _record_service_tier(span: RecordingSpan, tier: str | None) -> None:

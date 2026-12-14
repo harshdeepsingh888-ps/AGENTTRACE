@@ -28,6 +28,10 @@ CACHE_CREATION_TOKENS_ATTRIBUTE = "gen_ai.usage.cache_creation.input_tokens"
 CACHE_CREATION_5M_TOKENS_ATTRIBUTE = "anthropic.usage.cache_creation.ephemeral_5m_input_tokens"
 #: Anthropic: the part of the cache write kept for 1 hour.
 CACHE_CREATION_1H_TOKENS_ATTRIBUTE = "anthropic.usage.cache_creation.ephemeral_1h_input_tokens"
+#: OpenAI: the part of the cache write kept for 30 minutes (the default).
+OPENAI_CACHE_CREATION_30M_TOKENS_ATTRIBUTE = "openai.usage.cache_creation.ttl_30m_input_tokens"
+#: OpenAI: the part of the cache write kept for 12 hours.
+OPENAI_CACHE_CREATION_12H_TOKENS_ATTRIBUTE = "openai.usage.cache_creation.ttl_12h_input_tokens"
 #: The service tier the provider says served the call ("default", "flex", "priority", "standard", ...).
 SERVICE_TIER_ATTRIBUTE = "agenttrace.llm.service_tier"
 #: Anthropic: the speed mode the provider says served the call ("standard" or "fast").

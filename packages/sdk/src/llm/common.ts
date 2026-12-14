@@ -16,6 +16,10 @@ export const CACHE_CREATION_TOKENS_ATTRIBUTE = "gen_ai.usage.cache_creation.inpu
 export const CACHE_CREATION_5M_TOKENS_ATTRIBUTE = "anthropic.usage.cache_creation.ephemeral_5m_input_tokens";
 /** Anthropic: the part of the cache write kept for 1 hour. */
 export const CACHE_CREATION_1H_TOKENS_ATTRIBUTE = "anthropic.usage.cache_creation.ephemeral_1h_input_tokens";
+/** OpenAI: the part of the cache write kept for 30 minutes (the default). */
+export const OPENAI_CACHE_CREATION_30M_TOKENS_ATTRIBUTE = "openai.usage.cache_creation.ttl_30m_input_tokens";
+/** OpenAI: the part of the cache write kept for 12 hours. */
+export const OPENAI_CACHE_CREATION_12H_TOKENS_ATTRIBUTE = "openai.usage.cache_creation.ttl_12h_input_tokens";
 /** The service tier the provider says served the call ("default", "flex", "priority", "standard", ...). */
 export const SERVICE_TIER_ATTRIBUTE = "agenttrace.llm.service_tier";
 /** Anthropic: the speed mode the provider says served the call ("standard" or "fast"). */
@@ -86,11 +90,18 @@ export function readNumber(record: Record<string, unknown>, key: string): number
   return typeof value === "number" ? value : undefined;
 }
 
+/** OpenAI cache_write_tokens_details keys, and the attributes they are recorded as. */
+const OPENAI_CACHE_WRITE_SPLIT: ReadonlyArray<readonly [string, string]> = [
+  ["ttl_30m_tokens", OPENAI_CACHE_CREATION_30M_TOKENS_ATTRIBUTE],
+  ["ttl_12h_tokens", OPENAI_CACHE_CREATION_12H_TOKENS_ATTRIBUTE],
+];
+
 /**
  * Records an OpenAI usage's tokens (Chat Completions or Responses: `keys`
  * names its fields). The input count already includes the cached prompt
- * tokens; the cached part is kept as an attribute when the response
- * reports it, 0 included.
+ * tokens and the tokens written to the cache (OpenAI bills each input
+ * token at one rate: uncached, cached or cache write); those parts are
+ * kept as attributes when the response reports them, 0 included.
  */
 export function recordOpenAIUsage(
   span: RecordingSpan,
@@ -106,12 +117,49 @@ export function recordOpenAIUsage(
   if (cached !== undefined) {
     span.setSdkAttribute(CACHE_READ_TOKENS_ATTRIBUTE, cached);
   }
+  if (!isRecord(details)) {
+    return;
+  }
+  const written = readNumber(details, "cache_write_tokens");
+  if (written !== undefined) {
+    span.setSdkAttribute(CACHE_CREATION_TOKENS_ATTRIBUTE, written);
+  }
+  const split = safeGet(details, "cache_write_tokens_details");
+  if (isRecord(split)) {
+    for (const [key, attribute] of OPENAI_CACHE_WRITE_SPLIT) {
+      const tokens = readNumber(split, key);
+      if (tokens !== undefined) {
+        span.setSdkAttribute(attribute, tokens);
+      }
+    }
+  }
 }
 
-/** The usage details a served OpenAI response carries: the cached tokens recorded, if any were. */
-export function replayCachedDetails(call: RecordedLlmCall): { cached_tokens: number } | undefined {
+/**
+ * The prompt or input token details a served OpenAI response carries: the
+ * cached and cache-write counts recorded, if any were.
+ */
+export function replayCachedDetails(call: RecordedLlmCall): Record<string, unknown> | undefined {
+  const details: Record<string, unknown> = {};
   const cached = recordedNumber(call, CACHE_READ_TOKENS_ATTRIBUTE);
-  return cached === undefined ? undefined : { cached_tokens: cached };
+  if (cached !== undefined) {
+    details.cached_tokens = cached;
+  }
+  const written = recordedNumber(call, CACHE_CREATION_TOKENS_ATTRIBUTE);
+  if (written !== undefined) {
+    details.cache_write_tokens = written;
+  }
+  const split: Record<string, number> = {};
+  for (const [key, attribute] of OPENAI_CACHE_WRITE_SPLIT) {
+    const tokens = recordedNumber(call, attribute);
+    if (tokens !== undefined) {
+      split[key] = tokens;
+    }
+  }
+  if (Object.keys(split).length > 0) {
+    details.cache_write_tokens_details = split;
+  }
+  return Object.keys(details).length > 0 ? details : undefined;
 }
 
 /**

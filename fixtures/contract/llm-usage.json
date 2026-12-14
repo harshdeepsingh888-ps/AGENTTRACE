@@ -1,5 +1,5 @@
 {
-  "description": "Provider responses and the llm span both SDKs record for them: inputTokens is every prompt token, cached ones included; the cached parts are attributes, and so are the details that change the price: the Anthropic cache write split by TTL, the service tier the provider says served the call, and Anthropic's speed mode. packages/sdk/test/contract-llm-usage.test.ts and python/tests/test_contract_llm_usage.py send each reply through the real provider client, compare the span with `expected`, then replay it and check the served usage carries `servedUsage` (and none of `servedUsageAbsent`), and, for OpenAI, that the served response has the `servedServiceTier` (null: none).",
+  "description": "Provider responses and the llm span both SDKs record for them: inputTokens is every prompt token, cached ones included; the cached parts are attributes, and so are the details that change the price: the cache write split by TTL (Anthropic 5m/1h, OpenAI 30m/12h), the service tier the provider says served the call, and Anthropic's speed mode. packages/sdk/test/contract-llm-usage.test.ts and python/tests/test_contract_llm_usage.py send each reply through the real provider client, compare the span with `expected`, then replay it and check the served usage carries `servedUsage` (and none of `servedUsageAbsent`, a dotted key naming a nested field), and, for OpenAI, that the served response has the `servedServiceTier` (null: none).",
   "cases": [
     {
       "name": "chat completion, cached_tokens 0",
@@ -781,6 +781,259 @@
         "cache_creation": { "ephemeral_5m_input_tokens": 100, "ephemeral_1h_input_tokens": 64 }
       },
       "servedUsageAbsent": ["service_tier", "speed"]
+    },
+    {
+      "name": "chat completion with cache_write_tokens",
+      "api": "openai.chat",
+      "request": { "model": "gpt-5.6", "messages": [{ "role": "user", "content": "Review the contract." }] },
+      "reply": {
+        "json": {
+          "id": "chatcmpl-usage-8",
+          "object": "chat.completion",
+          "created": 1767225600,
+          "model": "gpt-5.6",
+          "choices": [
+            {
+              "index": 0,
+              "message": { "role": "assistant", "content": "It is fine." },
+              "finish_reason": "stop",
+              "logprobs": null
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 3000,
+            "completion_tokens": 10,
+            "total_tokens": 3010,
+            "prompt_tokens_details": { "cached_tokens": 0, "cache_write_tokens": 2800, "audio_tokens": 0 },
+            "completion_tokens_details": { "reasoning_tokens": 0 }
+          }
+        }
+      },
+      "expected": {
+        "provider": "openai",
+        "model": "gpt-5.6",
+        "inputTokens": 3000,
+        "outputTokens": 10,
+        "attributes": {
+          "gen_ai.response.id": "chatcmpl-usage-8",
+          "gen_ai.response.finish_reasons": ["stop"],
+          "gen_ai.usage.cache_read.input_tokens": 0,
+          "gen_ai.usage.cache_creation.input_tokens": 2800
+        }
+      },
+      "servedUsage": {
+        "prompt_tokens": 3000,
+        "completion_tokens": 10,
+        "prompt_tokens_details": { "cached_tokens": 0, "cache_write_tokens": 2800 }
+      },
+      "servedUsageAbsent": []
+    },
+    {
+      "name": "responses API, cache write split 30m and 12h",
+      "api": "openai.responses",
+      "request": { "model": "gpt-5.6", "input": "Review the handbook." },
+      "reply": {
+        "json": {
+          "id": "resp_usage_4",
+          "object": "response",
+          "created_at": 1767225600,
+          "status": "completed",
+          "model": "gpt-5.6",
+          "output": [
+            {
+              "type": "message",
+              "id": "msg_usage_r4",
+              "status": "completed",
+              "role": "assistant",
+              "content": [{ "type": "output_text", "text": "Reviewed.", "annotations": [] }]
+            }
+          ],
+          "usage": {
+            "input_tokens": 5000,
+            "output_tokens": 4,
+            "total_tokens": 5004,
+            "input_tokens_details": {
+              "cached_tokens": 1000,
+              "cache_write_tokens": 3000,
+              "cache_write_tokens_details": { "ttl_30m_tokens": 1000, "ttl_12h_tokens": 2000 }
+            },
+            "output_tokens_details": { "reasoning_tokens": 0 }
+          },
+          "error": null,
+          "incomplete_details": null,
+          "parallel_tool_calls": true,
+          "tool_choice": "auto",
+          "tools": []
+        }
+      },
+      "expected": {
+        "provider": "openai",
+        "model": "gpt-5.6",
+        "inputTokens": 5000,
+        "outputTokens": 4,
+        "attributes": {
+          "gen_ai.response.id": "resp_usage_4",
+          "gen_ai.response.finish_reasons": ["completed"],
+          "gen_ai.usage.cache_read.input_tokens": 1000,
+          "gen_ai.usage.cache_creation.input_tokens": 3000,
+          "openai.usage.cache_creation.ttl_30m_input_tokens": 1000,
+          "openai.usage.cache_creation.ttl_12h_input_tokens": 2000
+        }
+      },
+      "servedUsage": {
+        "input_tokens": 5000,
+        "output_tokens": 4,
+        "input_tokens_details": {
+          "cached_tokens": 1000,
+          "cache_write_tokens": 3000,
+          "cache_write_tokens_details": { "ttl_30m_tokens": 1000, "ttl_12h_tokens": 2000 }
+        }
+      },
+      "servedUsageAbsent": []
+    },
+    {
+      "name": "responses API stream with cache writes",
+      "api": "openai.responses",
+      "request": { "model": "gpt-5.6", "input": "Say hello", "stream": true },
+      "reply": {
+        "sse": [
+          {
+            "type": "response.created",
+            "sequence_number": 0,
+            "response": {
+              "id": "resp_usage_5",
+              "object": "response",
+              "created_at": 1767225600,
+              "status": "in_progress",
+              "model": "gpt-5.6",
+              "output": [],
+              "usage": null,
+              "error": null,
+              "incomplete_details": null,
+              "parallel_tool_calls": true,
+              "tool_choice": "auto",
+              "tools": []
+            }
+          },
+          {
+            "type": "response.output_text.delta",
+            "sequence_number": 1,
+            "item_id": "msg_usage_r5",
+            "output_index": 0,
+            "content_index": 0,
+            "delta": "Hello!",
+            "logprobs": []
+          },
+          {
+            "type": "response.completed",
+            "sequence_number": 2,
+            "response": {
+              "id": "resp_usage_5",
+              "object": "response",
+              "created_at": 1767225600,
+              "status": "completed",
+              "model": "gpt-5.6",
+              "output": [
+                {
+                  "type": "message",
+                  "id": "msg_usage_r5",
+                  "status": "completed",
+                  "role": "assistant",
+                  "content": [{ "type": "output_text", "text": "Hello!", "annotations": [] }]
+                }
+              ],
+              "usage": {
+                "input_tokens": 1200,
+                "output_tokens": 2,
+                "total_tokens": 1202,
+                "input_tokens_details": {
+                  "cached_tokens": 0,
+                  "cache_write_tokens": 1024,
+                  "cache_write_tokens_details": { "ttl_30m_tokens": 1024, "ttl_12h_tokens": 0 }
+                },
+                "output_tokens_details": { "reasoning_tokens": 0 }
+              },
+              "error": null,
+              "incomplete_details": null,
+              "parallel_tool_calls": true,
+              "tool_choice": "auto",
+              "tools": []
+            }
+          }
+        ]
+      },
+      "expected": {
+        "provider": "openai",
+        "model": "gpt-5.6",
+        "inputTokens": 1200,
+        "outputTokens": 2,
+        "attributes": {
+          "gen_ai.response.id": "resp_usage_5",
+          "gen_ai.response.finish_reasons": ["completed"],
+          "gen_ai.usage.cache_read.input_tokens": 0,
+          "gen_ai.usage.cache_creation.input_tokens": 1024,
+          "openai.usage.cache_creation.ttl_30m_input_tokens": 1024,
+          "openai.usage.cache_creation.ttl_12h_input_tokens": 0
+        }
+      },
+      "servedUsage": {
+        "input_tokens": 1200,
+        "output_tokens": 2,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 1024,
+          "cache_write_tokens_details": { "ttl_30m_tokens": 1024, "ttl_12h_tokens": 0 }
+        }
+      },
+      "servedUsageAbsent": []
+    },
+    {
+      "name": "responses API from before cache writes were reported: no cache_creation attribute",
+      "api": "openai.responses",
+      "request": { "model": "gpt-4.1", "input": "Summarize the memo." },
+      "reply": {
+        "json": {
+          "id": "resp_usage_6",
+          "object": "response",
+          "created_at": 1767225600,
+          "status": "completed",
+          "model": "gpt-4.1-2025-04-14",
+          "output": [
+            {
+              "type": "message",
+              "id": "msg_usage_r6",
+              "status": "completed",
+              "role": "assistant",
+              "content": [{ "type": "output_text", "text": "Short memo.", "annotations": [] }]
+            }
+          ],
+          "usage": {
+            "input_tokens": 400,
+            "output_tokens": 3,
+            "total_tokens": 403,
+            "input_tokens_details": { "cached_tokens": 256 },
+            "output_tokens_details": { "reasoning_tokens": 0 }
+          },
+          "error": null,
+          "incomplete_details": null,
+          "parallel_tool_calls": true,
+          "tool_choice": "auto",
+          "tools": []
+        }
+      },
+      "expected": {
+        "provider": "openai",
+        "model": "gpt-4.1-2025-04-14",
+        "inputTokens": 400,
+        "outputTokens": 3,
+        "attributes": {
+          "gen_ai.response.id": "resp_usage_6",
+          "gen_ai.response.finish_reasons": ["completed"],
+          "gen_ai.usage.cache_read.input_tokens": 256
+        }
+      },
+      "servedUsage": { "input_tokens": 400, "output_tokens": 3, "input_tokens_details": { "cached_tokens": 256 } },
+      "servedUsageAbsent": ["input_tokens_details.cache_write_tokens", "input_tokens_details.cache_write_tokens_details"]
     },
     {
       "name": "chat completion stream, priority tier",

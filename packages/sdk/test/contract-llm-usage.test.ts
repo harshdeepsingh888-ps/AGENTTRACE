@@ -12,6 +12,8 @@ import {
   CACHE_CREATION_5M_TOKENS_ATTRIBUTE,
   CACHE_CREATION_TOKENS_ATTRIBUTE,
   CACHE_READ_TOKENS_ATTRIBUTE,
+  OPENAI_CACHE_CREATION_12H_TOKENS_ATTRIBUTE,
+  OPENAI_CACHE_CREATION_30M_TOKENS_ATTRIBUTE,
   SERVICE_TIER_ATTRIBUTE,
   SPEED_ATTRIBUTE,
 } from "../src/llm/common";
@@ -35,6 +37,8 @@ const USAGE_DETAIL_ATTRIBUTES = [
   CACHE_CREATION_TOKENS_ATTRIBUTE,
   CACHE_CREATION_5M_TOKENS_ATTRIBUTE,
   CACHE_CREATION_1H_TOKENS_ATTRIBUTE,
+  OPENAI_CACHE_CREATION_30M_TOKENS_ATTRIBUTE,
+  OPENAI_CACHE_CREATION_12H_TOKENS_ATTRIBUTE,
   SERVICE_TIER_ATTRIBUTE,
   SPEED_ATTRIBUTE,
 ];
@@ -198,7 +202,9 @@ for (const usageCase of cases) {
     const served = result.outcome.value.usage;
     assertIncludes(served, usageCase.servedUsage);
     for (const key of usageCase.servedUsageAbsent) {
-      assert.equal((served as Record_)[key], undefined, `served usage has ${key}`);
+      // A dotted key names a nested field.
+      const value = key.split(".").reduce<unknown>((at, part) => (at as Record_ | undefined)?.[part], served);
+      assert.equal(value, undefined, `served usage has ${key}`);
     }
     if (usageCase.servedServiceTier !== undefined) {
       assert.equal(result.outcome.value.serviceTier ?? null, usageCase.servedServiceTier, "served service_tier");
