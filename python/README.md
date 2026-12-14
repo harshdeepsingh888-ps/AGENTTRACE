@@ -108,6 +108,9 @@ anthropic_client = wrap_anthropic(Anthropic(), agent_trace=at)  # messages.creat
 - **What you get back:** sync and async clients both work, streaming included. The objects returned are the
   provider's own, so a stream is still an `openai.Stream`, observed as you iterate it. Closing a stream early
   marks the span `agenttrace.stream.incomplete`.
+- **Raw responses:** a call made through `with_raw_response` or `with_streaming_response` is recorded from the value
+  its `parse()` returns, so it gets the same span as a plain call; a raw response never parsed sends no span. Served in
+  a replay, such a call returns a stand-in whose `parse()` gives the served value, with no request ID and no headers.
 - **Recorded Anthropic streams** keep each tool block's input JSON text exactly as the model streamed it (spacing,
   `1.0`, key order), under the reserved key `agenttrace.input_json` on the recorded block, as the TypeScript SDK does.
   A replayed stream sends that text again when it still parses to the block's `input`, and the key never reaches
