@@ -5,21 +5,21 @@ import threading
 
 import pytest
 
-from agenttrace import AgentTrace
 from helpers import make_trace, spans_by_name
+from obsyra import Obsyra
 
 
 def test_context_managers_build_a_tree_with_sequences() -> None:
-    at, transport = make_trace()
-    with at.trace("root", input={"q": "hi"}) as root:
-        with at.span("child", kind="tool", input=[1, 2]) as child:
+    obs, transport = make_trace()
+    with obs.trace("root", input={"q": "hi"}) as root:
+        with obs.span("child", kind="tool", input=[1, 2]) as child:
             child.set_output({"ok": True})
             child.set_usage(input_tokens=3, output_tokens=4.6, cost_usd=0.5)
             child.set_model("gpt-4o", "openai")
             child.set_attributes({"custom": "x"})
-        with at.span("second"):
+        with obs.span("second"):
             pass
-    assert at.flush(5)
+    assert obs.flush(5)
     spans = spans_by_name(transport)
     assert spans["root"]["kind"] == "agent" and spans["root"]["sequence"] == 0
     assert "parentSpanId" not in spans["root"]
@@ -33,16 +33,16 @@ def test_context_managers_build_a_tree_with_sequences() -> None:
     assert child_span["inputTokens"] == 3 and child_span["outputTokens"] == 5
     assert child_span["costUsd"] == 0.5
     assert child_span["model"] == "gpt-4o" and child_span["provider"] == "openai"
-    assert child_span["attributes"] == {"custom": "x", "agenttrace.output.source": "set_output"}
+    assert child_span["attributes"] == {"custom": "x", "obsyra.output.source": "set_output"}
     assert spans["second"]["kind"] == "function"
     assert child_span["startTime"].endswith("Z") and len(child_span["startTime"]) == 24
 
 
 def test_errors_are_recorded_and_reraised() -> None:
-    at, transport = make_trace()
-    with pytest.raises(ValueError, match="boom"), at.trace("fails"):
+    obs, transport = make_trace()
+    with pytest.raises(ValueError, match="boom"), obs.trace("fails"):
         raise ValueError("boom")
-    at.flush(5)
+    obs.flush(5)
     span = transport.spans[0]
     assert span["status"] == "error"
     assert span["error"]["type"] == "ValueError"
@@ -51,26 +51,26 @@ def test_errors_are_recorded_and_reraised() -> None:
 
 
 def test_decorators_record_arguments_and_return_values() -> None:
-    at, transport = make_trace()
+    obs, transport = make_trace()
 
-    @at.span(kind="tool")
+    @obs.span(kind="tool")
     def get_weather(city: str, unit: str = "c") -> dict:
         return {"city": city, "temp": 21.0}
 
-    @at.wrap
+    @obs.wrap
     def plain(x: int) -> int:
         return x * 2
 
-    @at.trace
+    @obs.trace
     def agent(question: str) -> str:
         get_weather("Paris", unit="f")
         plain(2)
-        assert at.current_span().span_id != "0" * 16
+        assert obs.current_span().span_id != "0" * 16
         return "done"
 
     assert agent("weather?") == "done"
     assert agent.__name__ == "agent"
-    at.flush(5)
+    obs.flush(5)
     spans = spans_by_name(transport)
     assert spans["agent"]["input"] == ["weather?"] and spans["agent"]["output"] == "done"
     assert spans["get_weather"]["input"] == ["Paris", {"unit": "f"}]
@@ -78,26 +78,26 @@ def test_decorators_record_arguments_and_return_values() -> None:
     assert spans["get_weather"]["kind"] == "tool"
     assert spans["plain"]["input"] == [2] and spans["plain"]["output"] == 4
     assert spans["plain"]["parentSpanId"] == spans["agent"]["spanId"]
-    assert "agenttrace.output.source" not in spans["agent"].get("attributes", {})
+    assert "obsyra.output.source" not in spans["agent"].get("attributes", {})
 
 
 async def test_async_decorators_and_context_managers_follow_await() -> None:
-    at, transport = make_trace()
+    obs, transport = make_trace()
 
-    @at.span(kind="retrieval")
+    @obs.span(kind="retrieval")
     async def search(query: str) -> list[str]:
         await asyncio.sleep(0)
         return [query]
 
-    @at.trace("async agent")
+    @obs.trace("async agent")
     async def agent() -> int:
         results = await asyncio.gather(search("a"), search("b"))
-        async with at.span("inner") as span:
+        async with obs.span("inner") as span:
             span.set_output("x")
         return len(results)
 
     assert await agent() == 2
-    at.flush(5)
+    obs.flush(5)
     spans = transport.spans
     root = next(s for s in spans if s["name"] == "async agent")
     assert sorted(s["sequence"] for s in spans) == [0, 1, 2, 3]
@@ -108,118 +108,118 @@ async def test_async_decorators_and_context_managers_follow_await() -> None:
 
 
 def test_threads_start_without_an_active_span() -> None:
-    at, _transport = make_trace()
+    obs, _transport = make_trace()
     seen = []
-    with at.trace("main"):
-        thread = threading.Thread(target=lambda: seen.append(at.current_span().span_id))
+    with obs.trace("main"):
+        thread = threading.Thread(target=lambda: seen.append(obs.current_span().span_id))
         thread.start()
         thread.join()
     assert seen == ["0" * 16]
 
 
 def test_disabled_without_api_key_runs_everything(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("AGENTTRACE_API_KEY", raising=False)
+    monkeypatch.delenv("OBSYRA_API_KEY", raising=False)
     problems = []
-    at = AgentTrace(logger=problems.append)
-    with at.trace("x") as span:
+    obs = Obsyra(logger=problems.append)
+    with obs.trace("x") as span:
         span.set_output(1)
         assert span.trace_id == "0" * 32
 
-    @at.wrap
+    @obs.wrap
     def f(x):
         return x + 1
 
     assert f(1) == 2
-    assert at.flush() is True
+    assert obs.flush() is True
     assert [p.type for p in problems] == ["disabled"]
-    assert at.stats().exported_spans == 0
+    assert obs.stats().exported_spans == 0
 
 
 def test_environment_variables_configure_the_sdk() -> None:
-    at = AgentTrace(_deps={"env": {"AGENTTRACE_API_KEY": "k", "AGENTTRACE_BASE_URL": "http://h:1/"}})
-    assert at.tracer.config.enabled and at.tracer.config.endpoint == "http://h:1/v1/spans"
+    obs = Obsyra(_deps={"env": {"OBSYRA_API_KEY": "k", "OBSYRA_BASE_URL": "http://h:1/"}})
+    assert obs.tracer.config.enabled and obs.tracer.config.endpoint == "http://h:1/v1/spans"
 
 
 def test_handle_calls_after_end_are_ignored_and_reported() -> None:
     problems = []
-    at, transport = make_trace(problems=problems)
-    with at.trace("x") as span:
+    obs, transport = make_trace(problems=problems)
+    with obs.trace("x") as span:
         pass
     span.set_output("late")
-    at.flush(5)
+    obs.flush(5)
     assert "output" not in transport.spans[0]
     assert [p.type for p in problems] == ["span_already_ended"]
 
 
 def test_capture_content_false_records_no_payloads() -> None:
-    at, transport = make_trace(capture_content=False)
-    with at.trace("x", input="secret") as span:
+    obs, transport = make_trace(capture_content=False)
+    with obs.trace("x", input="secret") as span:
         span.set_output("secret")
-    at.flush(5)
+    obs.flush(5)
     span_json = transport.spans[0]
     assert "input" not in span_json and "output" not in span_json
     assert "attributes" not in span_json
 
 
 def test_large_payloads_are_truncated_with_a_hash() -> None:
-    at, transport = make_trace(max_payload_bytes=1024)
-    with at.trace("x", input="a" * 5000):
+    obs, transport = make_trace(max_payload_bytes=1024)
+    with obs.trace("x", input="a" * 5000):
         pass
-    at.flush(5)
+    obs.flush(5)
     span = transport.spans[0]
-    assert span["input"]["agenttrace.truncated"] is True
+    assert span["input"]["obsyra.truncated"] is True
     assert len(span["input"]["sha256"]) == 64
-    assert span["attributes"]["agenttrace.truncated_fields"] == ["input"]
+    assert span["attributes"]["obsyra.truncated_fields"] == ["input"]
 
 
 def test_shutdown_stops_recording() -> None:
-    at, transport = make_trace()
-    with at.trace("before"):
+    obs, transport = make_trace()
+    with obs.trace("before"):
         pass
-    assert at.shutdown(5)
-    with at.trace("after"):
+    assert obs.shutdown(5)
+    with obs.trace("after"):
         pass
-    at.flush(5)
+    obs.flush(5)
     assert [s["name"] for s in transport.spans] == ["before"]
 
 
 def test_a_span_keeps_at_most_224_of_its_own_attributes_and_counts_the_rest() -> None:
     # The server rejects a span with more than 256 attribute keys, and the whole batch with it.
-    at, transport = make_trace()
+    obs, transport = make_trace()
     many = {f"user.{index}": index for index in range(300)}
-    with at.trace("agent", attributes=many) as root:
+    with obs.trace("agent", attributes=many) as root:
         root.set_attributes({"user.late": True})
-    assert at.flush(5)
+    assert obs.flush(5)
     (span,) = transport.spans
     attributes = span["attributes"]
     assert attributes["user.0"] == 0
     assert attributes["user.223"] == 223
     assert "user.224" not in attributes
     assert "user.late" not in attributes
-    assert attributes["agenttrace.dropped_attributes"] == 77
+    assert attributes["obsyra.dropped_attributes"] == 77
     assert len(attributes) == 225
 
 
 def test_the_attribute_cut_keeps_the_same_keys_as_typescript() -> None:
     # JavaScript puts integer-like keys first, in numeric order; the cut follows that order.
-    at, transport = make_trace()
+    obs, transport = make_trace()
     many: dict[str, int] = {f"k{index}": index for index in range(224)}
     many["7"] = 7
     many["3"] = 3
-    with at.trace("agent", attributes=many):
+    with obs.trace("agent", attributes=many):
         pass
-    assert at.flush(5)
+    assert obs.flush(5)
     attributes = transport.spans[0]["attributes"]
     assert list(attributes)[:2] == ["3", "7"]
     assert "k221" in attributes and "k222" not in attributes
-    assert attributes["agenttrace.dropped_attributes"] == 2
+    assert attributes["obsyra.dropped_attributes"] == 2
 
 
 def test_224_attributes_are_kept_whole() -> None:
-    at, transport = make_trace()
-    with at.trace("agent", attributes={f"k{index}": index for index in range(224)}):
+    obs, transport = make_trace()
+    with obs.trace("agent", attributes={f"k{index}": index for index in range(224)}):
         pass
-    assert at.flush(5)
+    assert obs.flush(5)
     attributes = transport.spans[0]["attributes"]
     assert len(attributes) == 224
-    assert "agenttrace.dropped_attributes" not in attributes
+    assert "obsyra.dropped_attributes" not in attributes

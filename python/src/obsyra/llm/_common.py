@@ -17,7 +17,7 @@ from typing import Any, Protocol
 from .._serialize import UNDEFINED, safe_getattr
 from .._tracer import RecordingSpan, StartSpanRequest, Tracer, get_default_tracer
 
-STREAM_INCOMPLETE_ATTRIBUTE = "agenttrace.stream.incomplete"
+STREAM_INCOMPLETE_ATTRIBUTE = "obsyra.stream.incomplete"
 RESPONSE_ID_ATTRIBUTE = "gen_ai.response.id"
 FINISH_REASONS_ATTRIBUTE = "gen_ai.response.finish_reasons"
 #: Prompt tokens read from the provider's prompt cache: a part of the span's inputTokens.
@@ -33,11 +33,11 @@ OPENAI_CACHE_CREATION_30M_TOKENS_ATTRIBUTE = "openai.usage.cache_creation.ttl_30
 #: OpenAI: the part of the cache write kept for 12 hours.
 OPENAI_CACHE_CREATION_12H_TOKENS_ATTRIBUTE = "openai.usage.cache_creation.ttl_12h_input_tokens"
 #: The service tier the provider says served the call ("default", "flex", "priority", "standard", ...).
-SERVICE_TIER_ATTRIBUTE = "agenttrace.llm.service_tier"
+SERVICE_TIER_ATTRIBUTE = "obsyra.llm.service_tier"
 #: Anthropic: the speed mode the provider says served the call ("standard" or "fast").
-SPEED_ATTRIBUTE = "agenttrace.llm.speed"
+SPEED_ATTRIBUTE = "obsyra.llm.speed"
 
-_WRAPPED_MARK = "__agenttrace_wrapped__"
+_WRAPPED_MARK = "__obsyra_wrapped__"
 #: The header the providers' with_raw_response ("true", "raw") and with_streaming_response ("stream") add to a call:
 #: the method then returns the raw HTTP response, whose parse() gives the usual value.
 RAW_RESPONSE_HEADER = "X-Stainless-Raw-Response"
@@ -221,10 +221,10 @@ def _observe_raw(
         _on_response(adapter, tracer, span, streamed, raw, is_async)
 
 
-def _resolve_tracer(agent_trace: Any) -> Tracer | None:
-    if agent_trace is None:
+def _resolve_tracer(obsyra: Any) -> Tracer | None:
+    if obsyra is None:
         return get_default_tracer()
-    tracer = safe_getattr(agent_trace, "tracer")
+    tracer = safe_getattr(obsyra, "tracer")
     return tracer if isinstance(tracer, Tracer) else None
 
 
@@ -381,9 +381,9 @@ def _settle_from_recording(
 
 def trace_llm_call(
     adapter: LlmAdapter, original: Callable[..., Any], args: tuple[Any, ...], kwargs: dict[str, Any],
-    agent_trace: Any,
+    obsyra: Any,
 ) -> Any:
-    tracer = _resolve_tracer(agent_trace)
+    tracer = _resolve_tracer(obsyra)
     if tracer is None or not tracer.active:
         return original(*args, **kwargs)
     params = dict(kwargs)
@@ -430,9 +430,9 @@ async def _finish_when_awaited(
 
 async def trace_llm_call_async(
     adapter: LlmAdapter, original: Callable[..., Any], args: tuple[Any, ...], kwargs: dict[str, Any],
-    agent_trace: Any,
+    obsyra: Any,
 ) -> Any:
-    tracer = _resolve_tracer(agent_trace)
+    tracer = _resolve_tracer(obsyra)
     if tracer is None or not tracer.active:
         return await original(*args, **kwargs)
     params = dict(kwargs)
@@ -468,7 +468,7 @@ def resource_at(root: Any, path: tuple[str, ...]) -> Any:
     return current
 
 
-def patch_method(resource: Any, method: str, adapter: LlmAdapter, agent_trace: Any) -> None:
+def patch_method(resource: Any, method: str, adapter: LlmAdapter, obsyra: Any) -> None:
     """Replaces resource.method on this instance with a traced version; idempotent."""
     if resource is None:
         return
@@ -483,14 +483,14 @@ def patch_method(resource: Any, method: str, adapter: LlmAdapter, agent_trace: A
 
         @functools.wraps(original)
         async def traced_async(*args: Any, **kwargs: Any) -> Any:
-            return await trace_llm_call_async(adapter, original, args, kwargs, agent_trace)
+            return await trace_llm_call_async(adapter, original, args, kwargs, obsyra)
 
         traced: Any = traced_async
     else:
 
         @functools.wraps(original)
         def traced_sync(*args: Any, **kwargs: Any) -> Any:
-            return trace_llm_call(adapter, original, args, kwargs, agent_trace)
+            return trace_llm_call(adapter, original, args, kwargs, obsyra)
 
         traced = traced_sync
     try:

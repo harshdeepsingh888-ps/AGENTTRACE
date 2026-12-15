@@ -8,7 +8,7 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-from agenttrace import AgentTrace, Problem, Response
+from obsyra import Obsyra, Problem, Response
 
 
 class FakeTransport:
@@ -34,20 +34,20 @@ def counter_random() -> Callable[[int], bytes]:
 
 def make_trace(
     transport: FakeTransport | None = None, problems: list[Problem] | None = None, **options: Any
-) -> tuple[AgentTrace, FakeTransport]:
+) -> tuple[Obsyra, FakeTransport]:
     transport = transport or FakeTransport()
     deps = options.pop("_deps", {})
     deps.setdefault("sleep", lambda _s: None)
-    at = AgentTrace(
+    obs = Obsyra(
         api_key="at_test",
-        base_url="http://agenttrace.test",
+        base_url="http://obsyra.test",
         transport=transport,
         flush_interval=3600,
         logger=(problems.append if problems is not None else (lambda _p: None)),
         _deps=deps,
         **options,
     )
-    return at, transport
+    return obs, transport
 
 
 def spans_by_name(transport: FakeTransport) -> dict[str, dict[str, Any]]:

@@ -1,10 +1,10 @@
-"""AgentTrace for Python: trace agent runs, wrap LLM clients, replay recorded traces.
+"""Obsyra for Python: trace agent runs, wrap LLM clients, replay recorded traces.
 
-    from agenttrace import AgentTrace
+    from obsyra import Obsyra
 
-    at = AgentTrace()  # AGENTTRACE_API_KEY, AGENTTRACE_BASE_URL
+    obs = Obsyra()  # OBSYRA_API_KEY, OBSYRA_BASE_URL
 
-    with at.trace("answer", input=question) as span:
+    with obs.trace("answer", input=question) as span:
         ...
 """
 
@@ -21,7 +21,7 @@ from ._replay_session import (
     ReplayStep,
 )
 from ._report import Problem
-from ._tracer import AgentTrace, SpanHandle
+from ._tracer import Obsyra, SpanHandle
 from ._version import SDK_VERSION
 from .llm import wrap_anthropic, wrap_openai
 
@@ -29,8 +29,8 @@ __version__ = SDK_VERSION
 
 __all__ = [
     "SDK_VERSION",
-    "AgentTrace",
     "Divergence",
+    "Obsyra",
     "Outcome",
     "Problem",
     "RecordResult",

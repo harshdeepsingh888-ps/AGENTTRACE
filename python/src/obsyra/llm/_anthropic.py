@@ -39,7 +39,7 @@ CACHE_CREATION_TOKENS = CACHE_CREATION_TOKENS_ATTRIBUTE
 #: message: the input JSON text exactly as the model streamed it. `input` holds the parsed value,
 #: which has lost the text's spacing, number forms (1.0) and key order; a replayed stream sends
 #: this text again. Never handed to user code. Same key as the TypeScript SDK.
-TOOL_INPUT_JSON_KEY = "agenttrace.input_json"
+TOOL_INPUT_JSON_KEY = "obsyra.input_json"
 
 _TOOL_INPUT_BLOCKS = {"tool_use", "server_tool_use", "mcp_tool_use"}
 #: usage.cache_creation keys, and the attributes they are recorded as.
@@ -347,9 +347,9 @@ def _construct(module: str, name: str, data: dict[str, Any]) -> Any:
 ADAPTER = AnthropicAdapter()
 
 
-def wrap_anthropic(client: Any, agent_trace: Any = None) -> Any:
+def wrap_anthropic(client: Any, obsyra: Any = None) -> Any:
     """Records messages.create (and beta.messages.create) calls of an Anthropic or AsyncAnthropic
     client as llm spans. Returns the same client."""
-    patch_method(resource_at(client, ("messages",)), "create", ADAPTER, agent_trace)
-    patch_method(resource_at(client, ("beta", "messages")), "create", ADAPTER, agent_trace)
+    patch_method(resource_at(client, ("messages",)), "create", ADAPTER, obsyra)
+    patch_method(resource_at(client, ("beta", "messages")), "create", ADAPTER, obsyra)
     return client

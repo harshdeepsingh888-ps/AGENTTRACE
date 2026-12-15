@@ -1,4 +1,4 @@
-"""Spans, their context, and the AgentTrace entry point.
+"""Spans, their context, and the Obsyra entry point.
 
 A port of packages/sdk/src/tracer.ts. The active span lives in a
 contextvars.ContextVar, Python's counterpart of AsyncLocalStorage: it follows
@@ -105,7 +105,7 @@ def resolve_config(options: Mapping[str, Any], env: Mapping[str, str], report: R
         interval = None
     config = Config(
         enabled=options.get("enabled") is not False,
-        api_key=_read_text(options.get("api_key")) or _read_text(env.get("AGENTTRACE_API_KEY")) or "",
+        api_key=_read_text(options.get("api_key")) or _read_text(env.get("OBSYRA_API_KEY")) or "",
         endpoint="",
         capture_content=options.get("capture_content") is not False,
         max_payload_bytes=_read_integer(
@@ -125,20 +125,20 @@ def resolve_config(options: Mapping[str, Any], env: Mapping[str, str], report: R
         flush_interval=DEFAULT_FLUSH_INTERVAL if interval is None else float(interval),
     )
     if not config.enabled:
-        report("disabled", "AgentTrace is disabled (enabled=False): nothing is recorded")
+        report("disabled", "Obsyra is disabled (enabled=False): nothing is recorded")
         return config
     if not config.api_key:
         report(
             "disabled",
-            "AgentTrace is disabled: no API key. Pass api_key or set AGENTTRACE_API_KEY. Nothing is recorded",
+            "Obsyra is disabled: no API key. Pass api_key or set OBSYRA_API_KEY. Nothing is recorded",
         )
         config.enabled = False
         return config
     base_url = (
-        _read_text(options.get("base_url")) or _read_text(env.get("AGENTTRACE_BASE_URL")) or DEFAULT_BASE_URL
+        _read_text(options.get("base_url")) or _read_text(env.get("OBSYRA_BASE_URL")) or DEFAULT_BASE_URL
     )
     if not (base_url.startswith("http://") or base_url.startswith("https://")) or len(base_url) <= 8:
-        report("disabled", f"AgentTrace is disabled: base_url {base_url!r} is not an http(s) URL")
+        report("disabled", f"Obsyra is disabled: base_url {base_url!r} is not an http(s) URL")
         config.enabled = False
         return config
     config.endpoint = base_url.rstrip("/") + "/v1/spans"
@@ -156,7 +156,7 @@ class TraceState:
     sequence: itertools.count = field(default_factory=itertools.count)
     #: Set on the trace a replay runs as.
     replay: Any = None
-    #: Set on the trace at.record runs as: every ended span is also kept here.
+    #: Set on the trace obs.record runs as: every ended span is also kept here.
     capture: list[dict[str, Any]] | None = None
 
 
@@ -421,7 +421,7 @@ class RecordingSpan:
 
 
 class Tracer:
-    """The part of an AgentTrace the LLM wrappers and replay build on."""
+    """The part of an Obsyra the LLM wrappers and replay build on."""
 
     def __init__(
         self,
@@ -441,16 +441,16 @@ class Tracer:
         self.monotonic_ms = monotonic or (lambda: time.perf_counter() * 1000)
         self.recording = config.enabled and exporter is not None
         self.storage: contextvars.ContextVar[SpanContext | None] = contextvars.ContextVar(
-            "agenttrace_span", default=None
+            "obsyra_span", default=None
         )
         #: The replay whose function is running, until its root span claims it.
         self.replay_scope: contextvars.ContextVar[Any] = contextvars.ContextVar(
-            "agenttrace_replay", default=None
+            "obsyra_replay", default=None
         )
         self.active_replays = 0
-        #: at.record calls in progress, and the one whose function is running (until its root claims it).
+        #: obs.record calls in progress, and the one whose function is running (until its root claims it).
         self.active_captures = 0
-        self.capture_scope: contextvars.ContextVar[Any] = contextvars.ContextVar("agenttrace_capture", default=None)
+        self.capture_scope: contextvars.ContextVar[Any] = contextvars.ContextVar("obsyra_capture", default=None)
         self._lock = threading.Lock()
 
     @property
@@ -459,7 +459,7 @@ class Tracer:
 
     @property
     def active(self) -> bool:
-        """Whether spans are made at all: recording, or inside a replay or at.record."""
+        """Whether spans are made at all: recording, or inside a replay or obs.record."""
         return self.recording or self.active_replays > 0 or self.active_captures > 0
 
     def active_span(self) -> RecordingSpan | None:
@@ -524,7 +524,7 @@ class Tracer:
             span.set_model(source_span.get("model"), source_span.get("provider"))
             ok, value = replay.session.served_outcome(replay.source)
         else:
-            ok, value = False, replay.error or RuntimeError("agenttrace: replay refused this call")
+            ok, value = False, replay.error or RuntimeError("obsyra: replay refused this call")
         if ok:
             span.end(True, value)
             return value
@@ -599,12 +599,12 @@ class Tracer:
         from ._replay_session import ReplaySession, ReplaySetupError
 
         def invalid(message: str) -> ReplaySetupError:
-            return ReplaySetupError("invalid_options", f"at.replay: {message}")
+            return ReplaySetupError("invalid_options", f"obs.replay: {message}")
 
         if self.replay_scope.get() is not None or (
             self.storage.get() is not None and self.storage.get().trace.replay is not None
         ):
-            raise ReplaySetupError("nested_replay", "at.replay cannot run inside another replay")
+            raise ReplaySetupError("nested_replay", "obs.replay cannot run inside another replay")
         if not callable(fn):
             raise invalid("fn must be the function to replay")
         source_trace_id = options.get("source_trace_id")
@@ -728,7 +728,7 @@ def _call_input(args: tuple[Any, ...], kwargs: dict[str, Any]) -> list[Any]:
 class SpanScope:
     """What trace(), span() and wrap() return: a context manager and a decorator in one.
 
-    `with at.span("x") as span:` records the block; `@at.span("x")` records
+    `with obs.span("x") as span:` records the block; `@obs.span("x")` records
     each call of the function. A `with` block cannot be skipped, so in a
     replay only decorated functions can be served from the recording.
     """
@@ -809,21 +809,21 @@ class SpanScope:
         return wrapper  # type: ignore[return-value]
 
 
-_instances: weakref.WeakSet[AgentTrace] = weakref.WeakSet()
+_instances: weakref.WeakSet[Obsyra] = weakref.WeakSet()
 _default_tracer: Tracer | None = None
 
 
-_latest_agent_trace: Any = None
+_latest_obsyra: Any = None
 
 
-def get_default_agent_trace() -> AgentTrace | None:
-    """The most recently created AgentTrace."""
-    found = _latest_agent_trace() if _latest_agent_trace is not None else None
+def get_default_obsyra() -> Obsyra | None:
+    """The most recently created Obsyra."""
+    found = _latest_obsyra() if _latest_obsyra is not None else None
     return found
 
 
 def get_default_tracer() -> Tracer | None:
-    """The most recently created AgentTrace's tracer: the LLM wrappers' default."""
+    """The most recently created Obsyra's tracer: the LLM wrappers' default."""
     return _default_tracer
 
 
@@ -836,12 +836,12 @@ def _flush_at_exit() -> None:
             pass
 
 
-class AgentTrace:
+class Obsyra:
     """The SDK. Never raises: without an API key, or with enabled=False, it records nothing
     and only runs what it is given.
 
-    Options (all optional): api_key, base_url (default AGENTTRACE_API_KEY and
-    AGENTTRACE_BASE_URL, then http://127.0.0.1:4000), enabled, capture_content,
+    Options (all optional): api_key, base_url (default OBSYRA_API_KEY and
+    OBSYRA_BASE_URL, then http://127.0.0.1:4000), enabled, capture_content,
     max_payload_bytes, max_queue_size, max_batch_size, max_batch_bytes,
     flush_interval (seconds), logger, transport.
     """
@@ -897,7 +897,7 @@ class AgentTrace:
                     **{k: deps[k] for k in ("sleep", "jitter") if k in deps},
                 )
         except Exception as error:
-            report("internal", "AgentTrace could not start and records nothing", error)
+            report("internal", "Obsyra could not start and records nothing", error)
             config = resolve_config({"enabled": False}, {}, lambda *_: None)
             exporter = None
         self._tracer = Tracer(
@@ -909,9 +909,9 @@ class AgentTrace:
             monotonic=deps.get("monotonic"),
         )
         self._cassette_fetch = deps.get("cassette_fetch")
-        global _latest_agent_trace
+        global _latest_obsyra
         _default_tracer = self._tracer
-        _latest_agent_trace = weakref.ref(self)
+        _latest_obsyra = weakref.ref(self)
         _instances.add(self)
 
     @property
@@ -919,22 +919,22 @@ class AgentTrace:
         return self._tracer
 
     def trace(self, name: Any = None, **options: Any) -> Any:
-        """The root span of a new trace: `with at.trace("name", input=...) as span:`,
-        `@at.trace` or `@at.trace("name", kind="agent")`."""
+        """The root span of a new trace: `with obs.trace("name", input=...) as span:`,
+        `@obs.trace` or `@obs.trace("name", kind="agent")`."""
         if callable(name) and not isinstance(name, str):
             return SpanScope(self._tracer, None, options, True, "agent")(name)
         return SpanScope(self._tracer, name, options, True, "agent")
 
     def span(self, name: Any = None, **options: Any) -> Any:
-        """A child of the active span (a new trace if there is none): `with at.span("x", kind="tool"):`,
-        `@at.span` or `@at.span(kind="tool")`."""
+        """A child of the active span (a new trace if there is none): `with obs.span("x", kind="tool"):`,
+        `@obs.span` or `@obs.span(kind="tool")`."""
         if callable(name) and not isinstance(name, str):
             return SpanScope(self._tracer, None, options, False, "function")(name)
         return SpanScope(self._tracer, name, options, False, "function")
 
     def wrap(self, fn: Any = None, *, name: str | None = None, **options: Any) -> Any:
         """A traced version of fn: each call is a span with the arguments as its input and the
-        return value as its output. `at.wrap(fn)`, `@at.wrap` or `@at.wrap(kind="tool")`."""
+        return value as its output. `obs.wrap(fn)`, `@obs.wrap` or `@obs.wrap(kind="tool")`."""
         options.pop("input", None)
         if fn is None:
             return SpanScope(self._tracer, name, options, False, "function")
@@ -993,7 +993,7 @@ class AgentTrace:
         live_tools: Any = (),
         on_divergence: str = "error",
     ) -> Any:
-        """replay() for an async function: `await at.areplay(agent, cassette=...)`."""
+        """replay() for an async function: `await obs.areplay(agent, cassette=...)`."""
         return await self._tracer.areplay(
             fn,
             {"source_trace_id": source_trace_id, "cassette": cassette, "from_span_id": from_span_id,

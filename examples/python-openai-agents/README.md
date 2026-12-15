@@ -2,7 +2,7 @@
 
 The [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) twin of
 [`examples/python-weather-agent`](../python-weather-agent). It has three parts:
-- an Agents SDK agent traced with the [AgentTrace Python SDK](../../python/README.md#openai-agents-sdk);
+- an Agents SDK agent traced with the [Obsyra Python SDK](../../python/README.md#openai-agents-sdk);
 - a script that replays it from the tool call that failed;
 - an offline cassette test.
 
@@ -19,15 +19,15 @@ agent weather-agent
   llm   chat gpt-4.1-mini     "It's 14°C with light rain in Oslo, so yes, take an umbrella."
 ```
 
-AgentTrace sees each step:
-- the run, through `at.trace`;
+Obsyra sees each step:
+- the run, through `obs.trace`;
 - each model call, through a `wrap_openai`-wrapped `AsyncOpenAI` given to `OpenAIResponsesModel`;
-- the tool, through `@at.wrap(kind="tool")` under `@function_tool`.
+- the tool, through `@obs.wrap(kind="tool")` under `@function_tool`.
 
 The model is a scripted fake: a real `openai.AsyncOpenAI` client whose Responses API requests are answered by
 [`agents_weather.py`](agents_weather.py). The example needs no network and no OpenAI API key, and costs nothing.
 
-The Agents SDK's own tracing, which sends traces to OpenAI's platform, is turned off in `agents_weather.py`. AgentTrace doesn't use it.
+The Agents SDK's own tracing, which sends traces to OpenAI's platform, is turned off in `agents_weather.py`. Obsyra doesn't use it.
 
 | File | What it does |
 | --- | --- |
@@ -81,23 +81,23 @@ An upgrade of `openai-agents` keeps the cassette valid as long as what it sends 
 `User-Agent` header isn't recorded. After an intended change, record the cassette again:
 
 ```powershell
-$env:AGENTTRACE_RECORD = "all"; .venv\Scripts\python.exe -m pytest; Remove-Item Env:AGENTTRACE_RECORD
+$env:OBSYRA_RECORD = "all"; .venv\Scripts\python.exe -m pytest; Remove-Item Env:OBSYRA_RECORD
 ```
 
 ```bash
-AGENTTRACE_RECORD=all .venv/bin/python -m pytest
+OBSYRA_RECORD=all .venv/bin/python -m pytest
 ```
 
 ## 3. Record a run to the server
 
 Start the server and create an API key first, as in the main [README's quickstart](../../README.md#quickstart).
-The scripts read `AGENTTRACE_API_KEY` and `AGENTTRACE_BASE_URL` (default `http://localhost:4000`) from the shell, or
+The scripts read `OBSYRA_API_KEY` and `OBSYRA_BASE_URL` (default `http://localhost:4000`) from the shell, or
 from the repository's root `.env`.
 
 PowerShell:
 
 ```powershell
-$env:AGENTTRACE_API_KEY = "at_..."   # or put it in the root .env
+$env:OBSYRA_API_KEY = "at_..."   # or put it in the root .env
 $env:PYTHONUTF8 = "1"                # print the ° in the answer correctly
 .venv\Scripts\python.exe main.py
 ```
@@ -105,7 +105,7 @@ $env:PYTHONUTF8 = "1"                # print the ° in the answer correctly
 bash:
 
 ```bash
-export AGENTTRACE_API_KEY=at_...     # or put it in the root .env
+export OBSYRA_API_KEY=at_...     # or put it in the root .env
 .venv/bin/python main.py
 ```
 
