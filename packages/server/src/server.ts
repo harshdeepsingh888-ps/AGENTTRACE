@@ -6,6 +6,7 @@ import { parseIngestMaxBodyBytes } from "./config/limits";
 import { runMigrations } from "./config/migrate";
 import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
 import { describePricing, loadPricing, type Pricing } from "./modules/pricing/pricing.config";
+import { parseRetentionDays, startRetention } from "./modules/retention/retention";
 import { createTracingRepository } from "./modules/tracing/tracing.repo";
 import {
   getCassette,
@@ -40,23 +41,33 @@ interface ServerConfig {
   port: number;
   ingestMaxBodyBytes: number;
   pricing: Pricing;
+  /** Days to keep traces, or null to keep them forever. */
+  retentionDays: number | null;
 }
 
 /**
  * Every setting read from the environment, checked before anything else
- * runs. AGENTTRACE_ESTIMATE_COSTS and AGENTTRACE_PRICES_FILE included: a
- * mistake in either throws, with a message saying what is wrong.
+ * runs. AGENTTRACE_ESTIMATE_COSTS, AGENTTRACE_PRICES_FILE and
+ * AGENTTRACE_RETENTION_DAYS included: a mistake in any of them throws,
+ * with a message saying what is wrong.
  */
 function loadConfig(): ServerConfig {
   return {
     port: getPort(),
     ingestMaxBodyBytes: parseIngestMaxBodyBytes(process.env.INGEST_MAX_BODY_BYTES),
     pricing: loadPricing(process.env),
+    retentionDays: parseRetentionDays(process.env.AGENTTRACE_RETENTION_DAYS),
   };
 }
 
-function startServer({ port, ingestMaxBodyBytes, pricing }: ServerConfig): void {
+function startServer({ port, ingestMaxBodyBytes, pricing, retentionDays }: ServerConfig): void {
   console.log(describePricing(pricing));
+  if (retentionDays !== null) {
+    console.log(
+      `Retention: traces that started more than ${retentionDays} day${retentionDays === 1 ? "" : "s"} ago are deleted hourly, first a minute after start.`,
+    );
+    startRetention({ pool, days: retentionDays });
+  }
   const tracing = {
     repository: createTracingRepository(pool),
     estimateCosts: pricing.estimateCosts,

@@ -40,8 +40,10 @@ COPY --from=build /app/packages/web/dist packages/web/dist
 
 WORKDIR /app/packages/server
 # tsx is a dev tool and is not installed here: the admin scripts run the
-# compiled code, so `npm run keys:create -- --project x` works as in a checkout.
+# compiled code, so `npm run keys:create -- --project x` and
+# `npm run traces:prune -- --older-than 30` work as in a checkout.
 RUN npm pkg set "scripts.keys:create=node dist/scripts/create-key.js" \
+                "scripts.traces:prune=node dist/scripts/prune-traces.js" \
                 "scripts.db:migrate=node dist/config/migrate.js" \
                 "scripts.start=node dist/server.js"
 
