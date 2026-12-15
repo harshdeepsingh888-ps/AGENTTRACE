@@ -17,6 +17,9 @@ server in the background.
 npm install @agenttrace/sdk
 ```
 
+> **Warning:** This package is not on npm yet. The `@agenttrace/sdk` there now belongs to an **unrelated** project
+> with the same name. Until this one is published, use it from a clone of the repository.
+
 Inside the AgentTrace repository it is a workspace package, and `npm
 install` at the root links it. To use a build of your checkout from
 another project, build it and install the folder:

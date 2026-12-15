@@ -10,6 +10,9 @@ It runs on Node 20 or later and has no dependencies.
 npm install --save-dev @agenttrace/cli
 ```
 
+> **Warning:** This package is not on npm yet. The `@agenttrace/cli` there now belongs to an **unrelated** project
+> with the same name. Until this one is published, use it from a clone of the repository.
+
 ## Commands
 
 ```bash
