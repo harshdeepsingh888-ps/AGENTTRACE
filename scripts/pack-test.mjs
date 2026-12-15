@@ -40,7 +40,7 @@ try {
       for (const required of ["LICENSE", "README.md", "package.json"]) {
         if (!files.includes(required)) throw new Error(`${packed.name}: the tarball has no ${required}`);
       }
-      const strays = files.filter((file) => !/^(dist\/|LICENSE$|README\.md$|package\.json$)/.test(file));
+      const strays = files.filter((file) => !/^(bin\/|dist\/|LICENSE$|README\.md$|package\.json$)/.test(file));
       if (strays.length > 0) throw new Error(`${packed.name}: unexpected files in the tarball: ${strays.join(", ")}`);
       tarballs.push(path.join(dir, packed.filename));
     }

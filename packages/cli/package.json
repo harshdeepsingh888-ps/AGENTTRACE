@@ -22,9 +22,10 @@
     "url": "https://github.com/harshdeepsingh888-ps/AGENTTRACE/issues"
   },
   "bin": {
-    "agenttrace": "dist/cli.js"
+    "agenttrace": "bin/agenttrace.js"
   },
   "files": [
+    "bin",
     "dist",
     "README.md",
     "LICENSE"
