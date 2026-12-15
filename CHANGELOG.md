@@ -62,6 +62,7 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
   - `gen_ai.usage.cache_write.input_tokens` and `ai.usage.inputTokenDetails.cacheWriteTokens` → `gen_ai.usage.cache_creation.input_tokens`;
   - `ai.usage.inputTokenDetails.cacheReadTokens` → `gen_ai.usage.cache_read.input_tokens`;
   - `openai.response.service_tier` and `gen_ai.openai.response.service_tier` → `agenttrace.llm.service_tier`.
+- The server keeps running when PostgreSQL restarts. It used to exit as soon as a connection closed; now it logs the lost connection and opens a new one, and only requests in progress fail. (#32)
 
 ### Web UI
 
