@@ -20,7 +20,7 @@ from ._cassette import urllib_cassette_fetch
 from ._version import SDK_VERSION
 
 PROG = "python -m agenttrace"
-DEFAULT_BASE_URL = "http://localhost:4000"
+DEFAULT_BASE_URL = "http://127.0.0.1:4000"  # not localhost: see _tracer.py
 TRACE_ID = re.compile(r"^[0-9a-f]{32}$")
 
 #: Exit codes: 0 done, 1 the command failed, 2 it was called wrongly.
