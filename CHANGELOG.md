@@ -42,6 +42,8 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - `costNote` on spans (migration 008): why an LLM span that reports token counts got no estimate, one of 11 codes (`no_model`, `no_token_count`, `cache_count_invalid`, `cache_exceeds_input`, `unknown_model`, `tier_invalid`, `tier_unpriced`, `long_context_unpriced`, `cache_read_unpriced`, `cache_write_unpriced`, `too_large`), checked in that order. Set by the server only; null when the span has a cost, for spans not estimated, and when estimation is off. No backfill. See [docs/INGESTION_API.md](docs/INGESTION_API.md#cost-notes). (#22)
 - Trace summaries count the LLM calls their cost leaves out: `llmSpanCount`, `unpricedLlmSpanCount` (calls that were made, with token counts and no cost, including those stored before cost notes or with estimation off) and `unpricedCostNote`, the most common reason. Worked out when the trace is read, so older traces have them too, with no schema change. (#24)
 - Span outlines (`?payloads=false`) carry `replayMode`, the span's `agenttrace.replay.mode` attribute, so a client can tell a replay's served step from a call that was made. (#26)
+- `AGENTTRACE_RETENTION_DAYS` deletes traces, with their spans, that started more than that many days ago: a minute after the server starts and then hourly. Unset or `0` keeps everything; a bad value stops the server at startup. See `docs/SELF_HOSTING.md`. (#31)
+- `npm run traces:prune -- --older-than <days> [--project <id>] [--dry-run]` deletes old traces once, or says what it would delete. (#31)
 
 #### Changed
 
@@ -80,6 +82,7 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 #### Changed
 
 - Costs are shown down to $0.00000001 (the floor was $0.000001). (#17)
+- A replay whose source trace is gone says that it may have been deleted. (#31)
 
 #### Fixed
 
