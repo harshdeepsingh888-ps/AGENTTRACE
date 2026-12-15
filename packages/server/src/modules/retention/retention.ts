@@ -188,6 +188,10 @@ export async function pruneTraces(pool: Pool, options: PruneOptions): Promise<Pr
           return { picked: picked.rows.length, traces: 0, spans: 0 };
         }
         const traces = await client.query<{ trace_id: string }>(DELETE_TRACES_SQL, [projectId, free, options.cutoff]);
+        for (const row of traces.rows) {
+          // Busy in an earlier batch, free in this one.
+          busy.delete(row.trace_id);
+        }
         const spans = await client.query(DELETE_SPANS_SQL, [projectId, traces.rows.map((row) => row.trace_id)]);
         return { picked: picked.rows.length, traces: traces.rows.length, spans: spans.rowCount ?? 0 };
       });

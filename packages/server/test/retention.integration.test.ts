@@ -222,6 +222,69 @@ describe(
       assert.deepEqual(await stored(projectId), { traces: [], spans: 0 });
     });
 
+    test("a trace that was busy in one batch and deleted by a later one is not counted as waiting", async () => {
+      const projectId = await newProject();
+      const busy = await seedTrace(projectId, OLD);
+      const free = await seedTrace(projectId, OLD);
+      const writer = await pool.connect();
+      try {
+        await writer.query("BEGIN");
+        await lockTraces(writer, projectId, [busy]);
+        // The first batch deletes the free trace; the writer finishes during the rest after it.
+        const pruning = pruneTraces(pool, { cutoff: CUTOFF, projectId, batchSize: 2, restRatio: 100 });
+        while ((await stored(projectId)).traces.includes(free)) {
+          await delay(5);
+        }
+        await writer.query("ROLLBACK");
+        const result = await pruning;
+        assert.deepEqual([result.traces, result.spans, result.busy], [2, 6, 0]);
+        assert.deepEqual(await stored(projectId), { traces: [], spans: 0 });
+      } finally {
+        await writer.query("ROLLBACK");
+        writer.release();
+      }
+    });
+
+    test("a trace that started again after the batch was picked is kept, with its spans", async () => {
+      const projectId = await newProject();
+      const restarted = await seedTrace(projectId, OLD);
+      await seedTrace(projectId, OLD);
+      // Moves the trace past the cutoff between the batch's pick and its delete, as another
+      // server's sweep and then a late span would.
+      const racing = new Proxy(pool, {
+        get(target, key) {
+          if (key !== "connect") {
+            return Reflect.get(target, key) as unknown;
+          }
+          return async () => {
+            const client = await target.connect();
+            return new Proxy(client, {
+              get(inner, name) {
+                const value: unknown = Reflect.get(inner, name);
+                if (typeof value !== "function") {
+                  return value;
+                }
+                return async (...args: unknown[]) => {
+                  const result: unknown = await Reflect.apply(value, inner, args);
+                  if (name === "query" && String(args[0]).includes("pg_try_advisory_xact_lock")) {
+                    await pool.query("UPDATE traces SET started_at = $3 WHERE project_id = $1 AND trace_id = $2", [
+                      projectId,
+                      restarted,
+                      NEW,
+                    ]);
+                  }
+                  return result;
+                };
+              },
+            });
+          };
+        },
+      });
+      const result = await pruneTraces(racing, { cutoff: CUTOFF, projectId });
+      assert.deepEqual([result.traces, result.spans], [1, 3]);
+      assert.deepEqual(await stored(projectId), { traces: [restarted], spans: 3 });
+    });
+
     test("a span that arrives after its trace was pruned starts the trace again, with only that span", async () => {
       const projectId = await newProject();
       const traceId = await seedTrace(projectId, OLD);
