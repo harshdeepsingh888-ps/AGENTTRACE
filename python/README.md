@@ -28,7 +28,7 @@ From a clone, install it in editable mode instead: `pip install -e python` from 
 from agenttrace import AgentTrace, wrap_openai
 from openai import OpenAI
 
-at = AgentTrace()  # reads AGENTTRACE_API_KEY and AGENTTRACE_BASE_URL (default http://localhost:4000)
+at = AgentTrace()  # reads AGENTTRACE_API_KEY and AGENTTRACE_BASE_URL (default http://127.0.0.1:4000)
 client = wrap_openai(OpenAI(), agent_trace=at)
 
 @at.span(kind="tool")
@@ -48,6 +48,9 @@ at.flush()
 ```
 
 Without an API key, or with `enabled=False`, the SDK records nothing and only runs your code.
+
+On Windows, write `127.0.0.1` rather than `localhost` in `AGENTTRACE_BASE_URL` when the server runs in Docker. It is
+published on IPv4 only, and Python tries `localhost` as `::1` first, which adds about 2 seconds to every request.
 
 ## Spans
 
@@ -259,7 +262,7 @@ python -m agenttrace --help
 ```
 
 - **`pull`** downloads `GET /v1/traces/<traceId>/cassette` with `AGENTTRACE_API_KEY` from `AGENTTRACE_BASE_URL`
-  (default `http://localhost:4000`), and writes it to
+  (default `http://127.0.0.1:4000`), and writes it to
   `.agenttrace/cassettes/<root span name>-<first 8 characters of the trace id>.cassette.json`, or to the file `-o`
   names. The file is pretty JSON with LF line endings, byte for byte what the TypeScript CLI writes, ready to commit
   and to replay with `cassette_test`.

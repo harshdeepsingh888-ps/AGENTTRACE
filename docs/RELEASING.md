@@ -19,7 +19,8 @@ These steps are yours to do once, on npmjs.com and on your machine. Nothing in t
 
 1. **Create the `agenttrace` npm organization.**
    - At https://www.npmjs.com/org/create, create the organization `agenttrace` (the free plan publishes public packages). Its scope is `@agenttrace`.
-   - If the name is taken, rename both packages before going further. For example, use `agenttrace-sdk` and `agenttrace-cli`, or a scope you own. A rename touches:
+   - **The scope is taken** (checked 2026-12-15): `@agenttrace/sdk` and `@agenttrace/cli` on npm belong to another project, https://github.com/agenttrace/agenttrace.
+   - So rename both packages before going further, unless that scope is yours. For example, use `agenttrace-sdk` and `agenttrace-cli`, or a scope you own. A rename touches:
      - the `name` fields;
      - every import of `@agenttrace/sdk` and `@agenttrace/sdk/testing` in the docs, the examples and the tests;
      - the examples' `tsconfig.json` paths;

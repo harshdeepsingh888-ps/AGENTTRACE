@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
-// These tests run the built bin, dist/cli.js, as a user would.
-const BIN = path.resolve("dist/cli.js");
+// These tests run the package's command, bin/agenttrace.js, which loads the
+// built dist/cli.js, as a user would.
+const BIN = path.resolve("bin/agenttrace.js");
 const TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 const KEY = "at_test_key";
 
@@ -195,4 +196,22 @@ test("inspect fails with exit 1 on a missing file, bad JSON or another format", 
   const otherRun = await run(["inspect", other]);
   assert.equal(otherRun.code, 1);
   assert.match(otherRun.stderr, /not an AgentTrace cassette/);
+});
+
+test("the command's file is committed, so npm links it in a fresh clone", () => {
+  const manifest = JSON.parse(readFileSync("package.json", "utf8")) as { bin: Record<string, string>; files: string[] };
+  assert.deepEqual(manifest.bin, { agenttrace: "bin/agenttrace.js" });
+  assert.ok(manifest.files.includes("bin"));
+});
+
+test("before the build, the command says what to run", async () => {
+  const bin = path.join(scratch, "unbuilt", "bin");
+  mkdirSync(bin, { recursive: true });
+  copyFileSync(BIN, path.join(bin, "agenttrace.js"));
+  const child = spawn(process.execPath, [path.join(bin, "agenttrace.js"), "--help"]);
+  let stderr = "";
+  child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+  const code = await new Promise((resolve) => child.on("close", resolve));
+  assert.equal(code, 1);
+  assert.match(stderr, /npm run build/);
 });

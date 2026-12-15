@@ -5,6 +5,7 @@ import { createAgentTrace } from "@agenttrace/sdk";
 
 import { runAgent } from "./agent";
 import { createFakeOpenAI } from "./fake-openai";
+import { fetchCommand } from "./fetch-command";
 
 const DEFAULT_BASE_URL = "http://localhost:4000";
 
@@ -38,7 +39,7 @@ async function main(): Promise<void> {
   const baseUrl = (process.env.AGENTTRACE_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
   console.log(`Trace ID: ${traceId} (${exportedSpans} spans sent, ${droppedSpans} dropped)`);
   console.log("\nFetch it with:");
-  console.log(`  curl -H "Authorization: Bearer $AGENTTRACE_API_KEY" ${baseUrl}/v1/traces/${traceId}`);
+  console.log(`  ${fetchCommand(`${baseUrl}/v1/traces/${traceId}`)}`);
 }
 
 void main();

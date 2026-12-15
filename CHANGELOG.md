@@ -139,6 +139,7 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - A wrapped client broke `.asResponse()` followed by `response.json()`, and OpenAI's `chat.completions.parse()` and `responses.parse()` (`Body is unusable`); `responses.stream()` sent no span. (#3)
 - An OpenAI stream split with `tee()` lost its span. (#3)
 - In a streamed Anthropic response, a `message_delta` that carried `input_tokens` erased the earlier cache-creation count when it sent `cache_creation_input_tokens` as `null`. (#19)
+- `npx agenttrace` failed in a clone, even after `npm run build`, because npm does not link a command whose file is missing at install. The command is now a committed file that loads the built CLI. (#30)
 
 ### Python SDK
 
@@ -162,6 +163,7 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - At interpreter exit, each pending batch is tried once; when one cannot be sent, the rest of the queue is dropped with one `export_failed` report. A plain `shutdown()` keeps its retries. (#13)
 - The sdist no longer ships `tests/` or `examples/`. (#11, #14)
 - Transport options (`extra_headers`, `extra_query`, `timeout`) are no longer part of a call's recorded input, matching the TypeScript SDK, so a header such as the OpenAI Agents SDK's versioned `User-Agent` no longer changes the input hash. `extra_body` is still recorded. Recordings made with `extra_headers` before this replay with `input_mismatch`. (#25)
+- The default server URL is `http://127.0.0.1:4000`; it was `http://localhost:4000`. On Windows, each request to a server in Docker through `localhost` took about 2 seconds longer. `AGENTTRACE_BASE_URL` is still used as given. (#30)
 
 #### Fixed
 
@@ -195,3 +197,6 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - Two Python blocks in `python/README.md` did not run: "LLM wrappers" did not import `OpenAI` and `Anthropic`, and "Replay" passed placeholder IDs that `at.replay` rejects. (#14)
 - `main.py` in the Python example printed `python replay.py <id>`; it now prints the interpreter that ran it, so the hint uses the venv's Python. (#21)
 - The replay scripts in both examples printed a fixed "served from recording (0 ms, $0)"; they now print the served step's real duration. (#21)
+- The command `npm run example` prints to fetch its trace failed in PowerShell; on Windows it is now `curl.exe` with `$env:AGENTTRACE_API_KEY`. (#30)
+- The README has PowerShell forms of the `POSTGRES_PORT` and `TEST_DATABASE_URL` commands, and says that `npx agenttrace` needs a build in a clone. (#30)
+- The docs warn that `@agenttrace/sdk` and `@agenttrace/cli` on npm currently belong to an unrelated project. (#30)

@@ -1,5 +1,8 @@
 *.cassette.json text eol=lf
 
+# npm rewrites a command's CRLF line endings at install: keep the file LF.
+packages/cli/bin/*.js text eol=lf
+
 # Fixtures are generated (npm run contract:fixture and the like) with LF line endings:
 # keep them LF in every checkout, so a regenerated fixture is not shown as modified.
 fixtures/** text eol=lf

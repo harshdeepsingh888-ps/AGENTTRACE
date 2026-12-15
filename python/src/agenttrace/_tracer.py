@@ -47,7 +47,9 @@ from ._serialize import (
 
 SPAN_KINDS = ("agent", "llm", "tool", "retrieval", "function")
 DEFAULT_SPAN_NAME = "unnamed"
-DEFAULT_BASE_URL = "http://localhost:4000"
+# 127.0.0.1, not localhost: Docker publishes the server on IPv4 only, and on Windows a connection to localhost
+# tries ::1 first and waits about 2 seconds before it falls back. Every request opens a connection.
+DEFAULT_BASE_URL = "http://127.0.0.1:4000"
 DEFAULT_MAX_PAYLOAD_BYTES = 1024 * 1024
 DEFAULT_MAX_QUEUE_SIZE = 10_000
 DEFAULT_MAX_BATCH_SIZE = 200
@@ -839,7 +841,7 @@ class AgentTrace:
     and only runs what it is given.
 
     Options (all optional): api_key, base_url (default AGENTTRACE_API_KEY and
-    AGENTTRACE_BASE_URL, then http://localhost:4000), enabled, capture_content,
+    AGENTTRACE_BASE_URL, then http://127.0.0.1:4000), enabled, capture_content,
     max_payload_bytes, max_queue_size, max_batch_size, max_batch_bytes,
     flush_interval (seconds), logger, transport.
     """

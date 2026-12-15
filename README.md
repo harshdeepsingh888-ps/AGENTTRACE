@@ -95,7 +95,12 @@ You need Node.js 20.19 or later (or 22.12 or later) and Docker.
 
    It listens on `127.0.0.1:5432`. If something else already uses that port,
    run `POSTGRES_PORT=55432 docker compose up -d` instead, and change the port
-   in `DATABASE_URL` in step 2 to match.
+   in `DATABASE_URL` in step 2 to match. In PowerShell:
+
+   ```powershell
+   $env:POSTGRES_PORT = "55432"
+   docker compose up -d
+   ```
 
 2. Create your `.env` (on Windows: `copy .env.example .env`):
 
@@ -159,8 +164,10 @@ Fetch it with:
   curl -H "Authorization: Bearer $AGENTTRACE_API_KEY" http://localhost:4000/v1/traces/e1d55672316a44ac0881f7b9636d65bb
 ```
 
-The curl command reads the key from your shell, so export it first, as in
-the next section.
+The curl command reads the key from your shell, so export it first
+(`export AGENTTRACE_API_KEY=at_...`). On Windows the example prints the
+PowerShell form instead, `curl.exe` with `$env:AGENTTRACE_API_KEY`; set the
+key with `$env:AGENTTRACE_API_KEY = "at_..."`.
 
 The trace has status `ok`, 5 spans and 1 error. The first `get_weather`
 call failed, but the retry succeeded and the agent answered. Its 4 steps
@@ -321,12 +328,16 @@ ends another way. No model is called. Record or re-record the cassette with
 - [`examples/basic-agent/test/weather.cassette.test.ts`](examples/basic-agent/test/weather.cassette.test.ts);
 - [`examples/study-agent`](examples/study-agent/README.md).
 
-To turn a trace from the viewer into a test, pull it with the CLI:
+To turn a trace from the viewer into a test, pull it with the CLI. In a
+clone, run `npm install` and `npm run build` first:
 
 ```bash
 npx agenttrace pull <traceId>        # .agenttrace/cassettes/<name>-<id>.cassette.json
 npx agenttrace inspect <file>        # the span tree, in the terminal
 ```
+
+> **Warning:** This project's npm packages are not published yet. `@agenttrace/sdk` and `@agenttrace/cli` on npm
+> currently belong to an **unrelated** project with the same name, so use them from a clone for now.
 
 In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) does three things:
 - runs the tests with `AGENTTRACE_RECORD=none`;
@@ -366,7 +377,7 @@ pip install "git+https://github.com/harshdeepsingh888-ps/AGENTTRACE#subdirectory
 [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) agent: `Runner.run` over a wrapped `AsyncOpenAI`,
 with its function tool traced.
 
-The example's README gives the commands for PowerShell and bash.
+Each example's README gives the commands for PowerShell and bash.
 
 ## Self-hosting
 
@@ -542,6 +553,14 @@ With the compose database:
 ```bash
 docker compose exec postgres createdb -U postgres agenttrace_test
 TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/agenttrace_test npm test
+```
+
+In PowerShell:
+
+```powershell
+docker compose exec postgres createdb -U postgres agenttrace_test
+$env:TEST_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:5432/agenttrace_test"
+npm test
 ```
 
 ### Browser tests
