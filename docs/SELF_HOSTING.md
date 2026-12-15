@@ -64,6 +64,7 @@ What happens on start:
 | `AGENTTRACE_UI_DIR` | the built UI in the image | Serve the web UI from another folder |
 | `AGENTTRACE_ESTIMATE_COSTS` | `true` | `false` stops estimating the cost of LLM calls that report none. See [COSTS.md](COSTS.md) |
 | `AGENTTRACE_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [COSTS.md](COSTS.md#your-own-prices) |
+| `AGENTTRACE_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago. Checked hourly. `0` or unset keeps everything. See [Retention](#retention) |
 
 `docker-compose.full.yml` reads two more variables:
 - `POSTGRES_PASSWORD`, default `agenttrace`. Change it.
@@ -105,6 +106,39 @@ docker compose -f docker-compose.full.yml exec postgres pg_restore -U postgres -
 ```
 
 API keys are stored as hashes, so a backup holds no usable key. It does hold every recorded prompt, input and output: protect it like the database itself.
+
+## Retention
+
+Traces keep their full prompts and responses, so the database grows for as long as agents send them. AgentTrace keeps everything by default.
+
+Set `AGENTTRACE_RETENTION_DAYS=30` to delete traces that started more than 30 days ago, with their spans:
+
+- **When:** the server sweeps a minute after it starts, then every hour.
+- **In batches:** it deletes at most 500 traces per transaction, oldest first, project by project.
+- **With pauses:** after each batch it rests about as long as the batch took, to leave the disk to ingestion. Ingestion is still slower while a large sweep runs. That is mostly the first one, which deletes the whole backlog; after that, each sweep deletes about an hour's worth.
+- **Never waits on ingestion:** a trace that a batch of spans is being written to at that moment is left for the next sweep.
+- **Logging:** each sweep that deletes something logs one line, for example `Retention: deleted 1,234 traces and 12,340 spans started before 2026-11-15T12:00:00.000Z in 4.1 s.` A sweep that deletes nothing logs nothing.
+- **Validation:** the value is checked at startup like the other settings. A value that is not a whole number of days from 0 to 36500 stops the server with one line.
+
+To delete once, without the setting, use the prune command. It runs in the container too:
+
+```bash
+npm run traces:prune -- --older-than 90 --dry-run        # says what it would delete
+npm run traces:prune -- --older-than 90                  # deletes it
+npm run traces:prune -- --older-than 90 --project <id>   # one project only
+```
+
+It deletes in the same batches, with the same pauses.
+
+`--project` takes a project's ID, which `npm run keys:create` prints when it makes a key for that project.
+
+With Docker Compose, run it in the server container: `docker compose -f docker-compose.full.yml exec server npm run traces:prune -- --older-than 90`. On other platforms, run it in a shell on the running service, from the folder `/app/packages/server`.
+
+What deletion means for the rest of AgentTrace:
+
+- **Late spans:** a span that arrives for a trace after it was deleted starts that trace again, with only the spans that arrive from then on.
+- **Replays:** a replay whose source trace was deleted keeps working. Its banner says the server no longer has the source and offers no comparison. A diff with a deleted trace is a 404, as for any trace the server does not have.
+- **Disk space:** deleted rows free space for PostgreSQL to reuse, but the files do not shrink. Autovacuum reclaims the space for new traces. Only `VACUUM FULL` returns it to the operating system, and it locks the tables while it runs.
 
 ## Upgrading
 

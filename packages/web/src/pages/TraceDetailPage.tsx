@@ -106,7 +106,7 @@ function ReplayBanner({ traceId, replayOf }: { traceId: string; replayOf: Replay
       {missing ? (
         <p className="min-w-0 break-words">
           Replay of trace <code className="text-xs">{replayOf.traceId}</code> from span{" "}
-          <code className="text-xs">{replayOf.spanId}</code>. This server does not have that trace.
+          <code className="text-xs">{replayOf.spanId}</code>. This server does not have that trace: it may have been deleted.
         </p>
       ) : (
         <>

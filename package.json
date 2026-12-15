@@ -17,6 +17,7 @@
     "start": "npm run start -w @agenttrace/server",
     "db:migrate": "npm run db:migrate -w @agenttrace/server",
     "keys:create": "npm run keys:create -w @agenttrace/server --",
+    "traces:prune": "npm run traces:prune -w @agenttrace/server --",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present && npm run test:actions",

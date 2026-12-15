@@ -87,7 +87,7 @@ describe("replays on the trace detail page", () => {
     });
 
     const banner = await screen.findByRole("note", { name: "Replay" });
-    await waitFor(() => expect(banner).toHaveTextContent("This server does not have that trace."));
+    await waitFor(() => expect(banner).toHaveTextContent("This server does not have that trace: it may have been deleted."));
     expect(banner).toHaveTextContent(TRACE_ID);
     expect(within(banner).queryByRole("link")).not.toBeInTheDocument();
   });
