@@ -117,6 +117,7 @@ If you ran it before the rename:
 - The server keeps running when PostgreSQL restarts. It used to exit as soon as a connection closed; now it logs the lost connection and opens a new one, and only requests in progress fail. (#32)
 - A corrupt or cut-short compressed body caused a 500 on `/v1/spans` and OTLP; it is now a 400. (#37)
 - An OTLP export with far more than 1000 spans held up the whole server for seconds before its 400. The spans are now counted before they are converted. (#37)
+- When its port was already in use, the server said it was listening and then exited with code 0. It now says that the port is in use and exits with code 1. (#40)
 
 ### Web UI
 
@@ -259,3 +260,5 @@ If you ran it before the rename:
 - `npm install` no longer changes `package-lock.json` in a fresh clone. (#35)
 - The docs say that `reincarn8 pull` reads `REINCARN8_API_KEY` from the shell, not from `.env`. (#35)
 - The Python examples' install steps say to run them from the repository root. (#35)
+- The README says to stop the Docker server and clear its API key before running from source. Otherwise the two servers share a port, and the old key is used instead of the one in `.env`. (#40)
+- The quick start in `python/README.md` says what it needs: a server and its key, the `openai` package and an OpenAI key. (#40)
