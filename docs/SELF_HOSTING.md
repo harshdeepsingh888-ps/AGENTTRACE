@@ -90,7 +90,7 @@ Neither returns versions, error messages or configuration. The image's `HEALTHCH
 
 ## Revoking a key
 
-An API key can read and write every trace in its project, so revoke one that leaks. Give the command the key's first 11 characters, which `keys:create` printed as its prefix, never the whole key:
+An API key can read and write every trace in its project, so revoke one that leaks. Give the command the key's first 11 characters, which `keys:create` printed as its prefix. Never give it the whole key: npm prints the commands it runs, so the key would end up in your terminal and logs.
 
 ```bash
 docker compose -f docker-compose.full.yml exec server npm run keys:revoke -- --prefix at_XXXXXXXX
