@@ -14,10 +14,11 @@ Reincarn8 takes a third path: **replay the recorded run from the step that broke
 
 ## Record, then replay from step N
 
-The SDK records every agent step, LLM call and tool call as a span, with its input and output. Wrapping your client is enough:
+The SDK records every agent step, LLM call and tool call as a span, with its input and output. You wrap what the agent calls, and put one trace around the run:
 - `wrapOpenAI` or `wrapAnthropic` for those clients;
 - `reincarn8Middleware` and `traceTools` for the Vercel AI SDK;
-- `r8.wrap` for your own functions.
+- `r8.wrap` for your own functions and tools;
+- `r8.trace` around the whole run, so that its spans form one trace.
 
 To replay from a span, run your agent inside `r8.replay`:
 
@@ -33,12 +34,13 @@ What happens in the replay:
   - every LLM, tool and retrieval call returns its recorded result, without running;
   - no network calls, no tokens;
   - your own code runs again for real.
-- **The chosen span and everything after it** run live.
+- **The chosen span and everything after it** run live, except some tool calls (below).
 - **Matching:** each call is matched to the recording by kind, name and a hash of its input.
   - If your change altered a call before the replay point, the replay reports a divergence at that call, instead of quietly serving a recorded answer to a different question.
 - **Tools after the replay point:**
-  - a tool called with a new input is blocked by default, so a replay never sends an email twice by accident;
-  - you allow it by name with `liveTools`.
+  - a tool called with a recorded input returns its recorded result, without running;
+  - a tool called with a new input is blocked, so a replay doesn't send a new email by accident;
+  - a tool named in `liveTools` runs live in both cases.
 
 In the repository's example, the weather agent's tool times out once and is retried. Replaying from that tool call:
 - serves the first model call from the recording;
@@ -58,17 +60,19 @@ A recording you can replay is also a regression test.
 `cassetteTest` from `@reincarn8/sdk/testing` saves a run to a cassette file:
 - You commit the file.
 - Every test run replays it offline: no API key, no model, no network.
-- The test fails, with a line diff, when the agent:
+- The test fails, and says what differs, when the agent:
   - makes a different call;
   - sends a different input;
   - ends differently;
-  - returns something else.
+  - returns something else (shown as a line diff).
 
 Under the hood:
 - **Recording** is one environment variable, `REINCARN8_RECORD=all`.
-- **Pulling a trace from the server:**
+- **Pulling a trace from the server**, in a clone of the repository with the key in `REINCARN8_API_KEY`:
 
   ```bash
+  npm install
+  npm run build
   npx reincarn8 pull <traceId>
   ```
 
@@ -78,7 +82,7 @@ Under the hood:
 
 Three ideas carry the design:
 
-1. **Sequence.** Every span carries the order it started in. Replay matches calls in that order within each kind and name, then by input hash, so parallel tool calls are still served correctly.
+1. **Sequence.** Every span carries the order it started in. Within each kind and name, replay matches a call by its input hash first, then in that order, so parallel tool calls are still served correctly.
 2. **Regions.** Every divergence says where it happened:
    - before the replay point, where it is an error by default;
    - at the point;
@@ -98,7 +102,7 @@ Reincarn8 is not:
 It records and replays calls from any TypeScript or Python agent.
 
 The current limits:
-- There are SDKs for TypeScript and Python only.
+- There are SDKs for TypeScript and Python only, and they are not on npm or PyPI yet.
 - Traces that arrive over OpenTelemetry show in the viewer but cannot be replayed, because they carry no start order.
 
 ## Try it

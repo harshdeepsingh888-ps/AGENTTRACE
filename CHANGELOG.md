@@ -258,6 +258,7 @@ If you ran it before the rename:
 - The README has PowerShell forms of the `POSTGRES_PORT` and `TEST_DATABASE_URL` commands, and says that `npx reincarn8` needs a build in a clone. (#30)
 - The docs say that `@reincarn8/sdk` and `@reincarn8/cli` are not published to npm yet. (#30)
 - `npm install` no longer changes `package-lock.json` in a fresh clone. (#35)
+- `npm run build` with `REINCARN8_API_KEY` set sent three traces named `smoke` to the server. It now sends nothing. (#42)
 - The docs say that `reincarn8 pull` reads `REINCARN8_API_KEY` from the shell, not from `.env`. (#35)
 - The Python examples' install steps say to run them from the repository root. (#35)
 - The README says to stop the Docker server and clear its API key before running from source. Otherwise the two servers share a port, and the old key is used instead of the one in `.env`. (#40)
