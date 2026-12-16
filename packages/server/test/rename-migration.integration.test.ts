@@ -216,7 +216,9 @@ test(
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
       await pool.end();
-      await admin.query(`DROP DATABASE ${database} WITH (FORCE)`);
+      // Not WITH (FORCE): pool.end() resolves before its connections have closed,
+      // and killing one then is an uncaught error. Without it PostgreSQL waits up to 5 s.
+      await admin.query(`DROP DATABASE ${database}`);
       await admin.end();
     });
     await new Promise<void>((resolve) => server.once("listening", resolve));
