@@ -55,7 +55,7 @@ These are deliberately out of scope until replay works end to end:
 5. **Traces as tests** (done). `@obsyra/sdk/testing`, the `obsyra`
    CLI, a GitHub Action, and Vercel AI SDK support; see [TESTING.md](TESTING.md).
 6. **Self-hosting and OpenTelemetry** (done). A Docker image and compose
-   file ([SELF_HOSTING.md](SELF_HOSTING.md)), and OTLP/HTTP JSON ingestion
+   file ([SELF_HOSTING.md](SELF_HOSTING.md)), and OTLP/HTTP ingestion
    ([OTLP.md](OTLP.md)).
 7. **Python SDK** (done). The same spans, LLM wrappers, replay and cassette tests
    as the TypeScript SDK; see [python/README.md](../python/README.md).

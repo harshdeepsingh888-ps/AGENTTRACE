@@ -1,6 +1,6 @@
 # OpenTelemetry (OTLP) ingestion
 
-Obsyra accepts traces from any OpenTelemetry SDK or collector, over OTLP/HTTP in JSON:
+Obsyra accepts traces from any OpenTelemetry SDK or collector, over OTLP/HTTP, in protobuf or JSON:
 - the OpenTelemetry Python and JavaScript SDKs;
 - the Vercel AI SDK's telemetry;
 - the OpenTelemetry Collector;
@@ -11,8 +11,10 @@ OTLP spans go through the same validation, limits, idempotent storage and locks 
 ```text
 POST /otlp/v1/traces
 Authorization: Bearer <Obsyra API key>
-Content-Type: application/json
+Content-Type: application/x-protobuf   (or application/json)
 ```
+
+Both encodings are converted the same way, so a span is stored the same whichever one it arrives in. A body may be compressed with gzip or deflate.
 
 ## Configure an exporter
 
@@ -20,15 +22,38 @@ Most exporters read the standard environment variables:
 
 ```bash
 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4000/otlp/v1/traces
-OTEL_EXPORTER_OTLP_PROTOCOL=http/json
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<your Obsyra API key>
 ```
 
 - **The endpoint.** `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4000/otlp` works too: exporters add `/v1/traces` to it.
 - **The header value.** It is percent-encoded, as the specification says, so the space after `Bearer` is `%20`.
-- **The protocol.** It must be `http/json`. Obsyra does not read protobuf. A protobuf export gets a `415` that says to set `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`. gRPC is not served.
+- **The protocol.** `http/protobuf` and `http/json` both work. gRPC is not served, so set this when your exporter's default is `grpc`.
 
-In JavaScript, `@opentelemetry/exporter-trace-otlp-http` sends JSON. The `-proto` and `-grpc` exporters do not.
+In Python, install `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http`, which sends protobuf:
+
+```python
+import os
+
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+provider = TracerProvider(resource=Resource.create({"service.name": "my-agent"}))
+provider.add_span_processor(
+    BatchSpanProcessor(
+        OTLPSpanExporter(
+            endpoint="http://localhost:4000/otlp/v1/traces",
+            headers={"Authorization": f"Bearer {os.environ['OBSYRA_API_KEY']}"},
+        )
+    )
+)
+trace.set_tracer_provider(provider)
+```
+
+In JavaScript, `@opentelemetry/exporter-trace-otlp-proto` sends protobuf and `@opentelemetry/exporter-trace-otlp-http` sends JSON. Both work; the `-grpc` exporter does not.
 
 ```ts
 import { NodeSDK } from "@opentelemetry/sdk-node";
@@ -64,12 +89,12 @@ To also replay these runs, use [`obsyraMiddleware` and `traceTools`](AI_SDK.md) 
 | --- | --- | --- |
 | Every span stored, or the export had no spans | 200 | `{}` |
 | Some spans invalid | 200 | `{"partialSuccess": {"rejectedSpans": "2", "errorMessage": "2 of 5 spans were rejected: span 1 (chat): traceId must be …"}}` |
-| The body is not an `ExportTraceServiceRequest`, is not JSON, or holds more than 1000 spans | 400 | `{"code": 3, "message": "…"}` |
+| The body is not an `ExportTraceServiceRequest`, is not valid protobuf or JSON, or holds more than 1000 spans | 400 | `{"code": 3, "message": "…"}` |
 | Missing or wrong API key | 401 | `{"code": 16, "message": "…"}` |
 | The body is over `INGEST_MAX_BODY_BYTES` (default 5 MiB, measured after gzip is undone) | 413 | `{"code": 3, "message": "…"}` |
-| Content-Type is not `application/json` (protobuf, for example) | 415 | `{"code": 3, "message": "… OTEL_EXPORTER_OTLP_PROTOCOL=http/json …"}` |
+| Content-Type is neither `application/x-protobuf` nor `application/json` (gRPC, for example) | 415 | `{"code": 3, "message": "… OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf or http/json …"}` |
 
-Error bodies are a `google.rpc.Status` in JSON, as OTLP specifies.
+The table shows the JSON bodies. A protobuf request gets the same answer in protobuf, with `Content-Type: application/x-protobuf`: an `ExportTraceServiceResponse` (empty when every span was stored), or a `google.rpc.Status` for an error. The 415 for another Content-Type is in JSON.
 
 A span with more than 256 attributes after conversion is rejected on its own, in `partialSuccess`. OpenTelemetry SDKs keep 128 by default.
 
@@ -109,7 +134,7 @@ Attribute values are converted to JSON:
 ## Limits and differences from the SDK
 
 - **Not replayable.** OTLP spans have no `sequence`, the start order that replay uses to match calls. `GET /v1/traces/:traceId/cassette` answers `409 not_replayable` for them. To replay runs, record them with `@obsyra/sdk`.
-- **JSON only.** Protobuf and gRPC are not accepted. Logs and metrics are not accepted.
+- **No gRPC.** Only OTLP/HTTP is served. Logs and metrics are not accepted.
 - **Some data is dropped:**
   - span events other than `exception`;
   - span links;
