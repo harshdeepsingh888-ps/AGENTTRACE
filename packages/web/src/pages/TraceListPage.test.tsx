@@ -22,8 +22,8 @@ describe("the trace list", () => {
 
     const guide = await screen.findByRole("region", { name: "Send your first trace" });
     expect(within(guide).getByText("npm run example")).toBeInTheDocument();
-    expect(within(guide).getByText(/createAgentTrace\(\)/)).toBeInTheDocument();
-    expect(within(guide).getByText(new RegExp(`AGENTTRACE_BASE_URL=${TEST_BASE_URL}`))).toBeInTheDocument();
+    expect(within(guide).getByText(/createObsyra\(\)/)).toBeInTheDocument();
+    expect(within(guide).getByText(new RegExp(`OBSYRA_BASE_URL=${TEST_BASE_URL}`))).toBeInTheDocument();
   });
 
   test("shows each trace's status, name, duration, spans, errors, tokens and cost", async () => {
@@ -137,7 +137,7 @@ describe("the trace list", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Could not load traces");
-    expect(alert).toHaveTextContent(`Could not reach the AgentTrace server at ${TEST_BASE_URL}`);
+    expect(alert).toHaveTextContent(`Could not reach the Obsyra server at ${TEST_BASE_URL}`);
 
     down = false;
     await userEvent.setup().click(within(alert).getByRole("button", { name: "Retry" }));

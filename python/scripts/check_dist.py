@@ -12,7 +12,7 @@ Checks:
 - the wheel's metadata has a Markdown long description and an SPDX license expression;
 - the sdist has LICENSE and PKG-INFO;
 - the wheel installs (not editable) into a new venv, and a script run there, outside this folder,
-  imports the package from that venv, records a trace with at.record (no server) and replays the
+  imports the package from that venv, records a trace with obs.record (no server) and replays the
   cassette offline, then runs it as a cassette test.
 """
 
@@ -35,24 +35,24 @@ location = pathlib.Path(package.__file__).resolve()
 assert "site-packages" in location.parts, f"imported from {location}, not from the installed wheel"
 assert (location.parent / "py.typed").is_file(), "py.typed is not installed"
 
-at = package.AgentTrace(enabled=False, logger=lambda problem: None)  # nothing is sent anywhere
+obs = package.Obsyra(enabled=False, logger=lambda problem: None)  # nothing is sent anywhere
 calls = []
 
-@at.span(kind="tool")
+@obs.span(kind="tool")
 def lookup(city):
     calls.append(city)
     return {"city": city, "temperature_c": 14}
 
-@at.trace("smoke")
+@obs.trace("smoke")
 def agent(city):
     return lookup(city)["temperature_c"]
 
-recorded = at.record(lambda: agent("Oslo"))
+recorded = obs.record(lambda: agent("Oslo"))
 assert recorded.outcome.unwrap() == 14 and calls == ["Oslo"]
 assert [span["name"] for span in recorded.cassette["spans"]] == ["smoke", "lookup"]
 
 cassette = json.loads(json.dumps(recorded.cassette))  # as it would come back from a file
-replayed = at.replay(lambda: agent("Oslo"), cassette=cassette)
+replayed = obs.replay(lambda: agent("Oslo"), cassette=cassette)
 assert replayed.outcome.unwrap() == 14, replayed.outcome
 assert replayed.divergences == [], replayed.divergences
 assert calls == ["Oslo"], "the tool ran again: the replay was not served from the cassette"
@@ -61,7 +61,7 @@ assert replayed.calls["cached"] == 1, replayed.calls
 testing = importlib.import_module(name + ".testing")
 path = pathlib.Path("smoke.cassette.json")
 path.write_text(json.dumps(cassette), encoding="utf-8")
-run = testing.cassette_test(lambda: agent("Oslo"), str(path), at=at, record="none")
+run = testing.cassette_test(lambda: agent("Oslo"), str(path), obsyra=obs, record="none")
 assert run.value == 14 and calls == ["Oslo"]
 print(f"smoke test passed: {name} from {location.parent}")
 '''

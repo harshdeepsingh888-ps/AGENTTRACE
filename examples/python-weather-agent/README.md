@@ -1,7 +1,7 @@
 # Python weather agent
 
 The Python twin of [`examples/basic-agent`](../basic-agent): a small weather agent traced with the
-[AgentTrace Python SDK](../../python/README.md), a script that replays it from the step that failed,
+[Obsyra Python SDK](../../python/README.md), a script that replays it from the step that failed,
 and an offline cassette test.
 
 The agent asks the model which tool to use, calls `get_weather`, and answers:
@@ -67,23 +67,23 @@ agent makes another call, sends another input, or ends another way. After an int
 the cassette again:
 
 ```powershell
-$env:AGENTTRACE_RECORD = "all"; .venv\Scripts\python.exe -m pytest; Remove-Item Env:AGENTTRACE_RECORD
+$env:OBSYRA_RECORD = "all"; .venv\Scripts\python.exe -m pytest; Remove-Item Env:OBSYRA_RECORD
 ```
 
 ```bash
-AGENTTRACE_RECORD=all .venv/bin/python -m pytest
+OBSYRA_RECORD=all .venv/bin/python -m pytest
 ```
 
 ## 3. Record a run to the server
 
 Start the server and create an API key first, as in the main [README's quickstart](../../README.md#quickstart).
-The scripts read `AGENTTRACE_API_KEY` and `AGENTTRACE_BASE_URL` (default `http://localhost:4000`) from the
+The scripts read `OBSYRA_API_KEY` and `OBSYRA_BASE_URL` (default `http://localhost:4000`) from the
 shell, or from the repository's root `.env`.
 
 PowerShell:
 
 ```powershell
-$env:AGENTTRACE_API_KEY = "at_..."   # or put it in the root .env
+$env:OBSYRA_API_KEY = "at_..."   # or put it in the root .env
 $env:PYTHONUTF8 = "1"                # print the ° in the answer correctly
 .venv\Scripts\python.exe main.py
 ```
@@ -91,7 +91,7 @@ $env:PYTHONUTF8 = "1"                # print the ° in the answer correctly
 bash:
 
 ```bash
-export AGENTTRACE_API_KEY=at_...     # or put it in the root .env
+export OBSYRA_API_KEY=at_...     # or put it in the root .env
 .venv/bin/python main.py
 ```
 

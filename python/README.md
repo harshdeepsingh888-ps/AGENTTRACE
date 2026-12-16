@@ -1,13 +1,13 @@
-# agenttrace (Python)
+# obsyra (Python)
 
-The Python SDK for [AgentTrace](https://github.com/harshdeepsingh888-ps/AGENTTRACE), a **replay-first debugger for
+The Python SDK for [Obsyra](https://github.com/harshdeepsingh888-ps/AGENTTRACE), a **replay-first debugger for
 AI agents**. It records your agent's steps as spans, wraps OpenAI and Anthropic clients, and replays a recorded run
 from any step, without paying again for the steps before it.
 
 - Python 3.10 or later, zero runtime dependencies.
 - The same wire format, reserved attributes and replay semantics as the TypeScript SDK
   (`packages/sdk`), down to the bytes of canonical JSON and its hashes.
-- Nothing the SDK does raises into your code: problems are logged once per kind (logger `agenttrace`).
+- Nothing the SDK does raises into your code: problems are logged once per kind (logger `obsyra`).
 
 ## Install
 
@@ -19,23 +19,20 @@ pip install "git+https://github.com/harshdeepsingh888-ps/AGENTTRACE#subdirectory
 
 From a clone, install it in editable mode instead: `pip install -e python` from the repository root.
 
-> **Warning:** `pip install agenttrace` currently installs an **unrelated** package that has the same name on PyPI.
-> Use the command above until this SDK is published.
-
 ## Quick start
 
 ```python
-from agenttrace import AgentTrace, wrap_openai
+from obsyra import Obsyra, wrap_openai
 from openai import OpenAI
 
-at = AgentTrace()  # reads AGENTTRACE_API_KEY and AGENTTRACE_BASE_URL (default http://127.0.0.1:4000)
-client = wrap_openai(OpenAI(), agent_trace=at)
+obs = Obsyra()  # reads OBSYRA_API_KEY and OBSYRA_BASE_URL (default http://127.0.0.1:4000)
+client = wrap_openai(OpenAI(), obsyra=obs)
 
-@at.span(kind="tool")
+@obs.span(kind="tool")
 def get_weather(city: str) -> dict:
     return {"city": city, "temperature_c": 14}
 
-@at.trace("weather-agent")
+@obs.trace("weather-agent")
 def agent(question: str) -> str:
     weather = get_weather("Oslo")
     reply = client.chat.completions.create(
@@ -44,34 +41,34 @@ def agent(question: str) -> str:
     return reply.choices[0].message.content
 
 agent("Do I need an umbrella?")
-at.flush()
+obs.flush()
 ```
 
 Without an API key, or with `enabled=False`, the SDK records nothing and only runs your code.
 
-On Windows, write `127.0.0.1` rather than `localhost` in `AGENTTRACE_BASE_URL` when the server runs in Docker. It is
+On Windows, write `127.0.0.1` rather than `localhost` in `OBSYRA_BASE_URL` when the server runs in Docker. It is
 published on IPv4 only, and Python tries `localhost` as `::1` first, which adds about 2 seconds to every request.
 
 ## Spans
 
-`at.trace()` starts a new trace and `at.span()` a child of the active span. `at.wrap()` traces a function. Each one
+`obs.trace()` starts a new trace and `obs.span()` a child of the active span. `obs.wrap()` traces a function. Each one
 works as a context manager or as a decorator, on sync and async functions:
 
 ```python
-with at.trace("answer", input={"question": q}) as span:
-    with at.span("search", kind="retrieval", input=q) as search:
+with obs.trace("answer", input={"question": q}) as span:
+    with obs.span("search", kind="retrieval", input=q) as search:
         search.set_output(results)
     span.set_usage(input_tokens=120, output_tokens=40, cost_usd=0.0004)
     span.set_model("gpt-4o-mini", "openai")
     span.set_attributes({"user.tier": "pro"})
 
-@at.trace                      # the function's name; input: its arguments; output: its return value
+@obs.trace                      # the function's name; input: its arguments; output: its return value
 async def run(question): ...
 
-@at.span(kind="tool")          # kinds: agent, llm, tool, retrieval, function
+@obs.span(kind="tool")          # kinds: agent, llm, tool, retrieval, function
 def send_email(to, body): ...
 
-fetch = at.wrap(requests_get, name="fetch", kind="tool")
+fetch = obs.wrap(requests_get, name="fetch", kind="tool")
 ```
 
 - **Context:** the active span lives in a `contextvars.ContextVar`, so it follows `await` and asyncio tasks. A new
@@ -79,12 +76,12 @@ fetch = at.wrap(requests_get, name="fetch", kind="tool")
 - **Inputs and outputs:**
   - a decorated function's input is its positional arguments, then its keyword arguments as one object;
   - its output is the return value, unless `span.set_output()` chose another (recorded as
-    `agenttrace.output.source = "set_output"`);
-  - inside a decorated function, `at.current_span()` gives the span handle.
+    `obsyra.output.source = "set_output"`);
+  - inside a decorated function, `obs.current_span()` gives the span handle.
 - **Exporting:**
   - spans are sent from a background thread in batches, gzipped above 16 KiB;
   - retries back off and honour `Retry-After`; a 401 stops sending, and a 413 splits the batch;
-  - `at.flush(timeout)` and `at.shutdown(timeout)` wait for delivery, and an exit handler flushes for up to 5 s.
+  - `obs.flush(timeout)` and `obs.shutdown(timeout)` wait for delivery, and an exit handler flushes for up to 5 s.
 
 Options: `api_key`, `base_url`, `enabled`, `capture_content` (False: no inputs or outputs), `max_payload_bytes`
 (default 1 MiB per field; larger values become a truncation marker carrying the whole value's SHA-256),
@@ -96,10 +93,10 @@ Options: `api_key`, `base_url`, `enabled`, `capture_content` (False: no inputs o
 from anthropic import Anthropic
 from openai import OpenAI
 
-from agenttrace import wrap_anthropic, wrap_openai
+from obsyra import wrap_anthropic, wrap_openai
 
-openai_client = wrap_openai(OpenAI(), agent_trace=at)           # chat.completions.create, responses.create
-anthropic_client = wrap_anthropic(Anthropic(), agent_trace=at)  # messages.create, beta.messages.create
+openai_client = wrap_openai(OpenAI(), obsyra=obs)           # chat.completions.create, responses.create
+anthropic_client = wrap_anthropic(Anthropic(), obsyra=obs)  # messages.create, beta.messages.create
 ```
 
 - **What is recorded:** each call is an `llm` span with the request as its input, and the reply as its output
@@ -111,12 +108,12 @@ anthropic_client = wrap_anthropic(Anthropic(), agent_trace=at)  # messages.creat
   - the cached part of the prompt, as the attributes in the table below, when the response reports it (0 included).
 - **What you get back:** sync and async clients both work, streaming included. The objects returned are the
   provider's own, so a stream is still an `openai.Stream`, observed as you iterate it. Closing a stream early
-  marks the span `agenttrace.stream.incomplete`.
+  marks the span `obsyra.stream.incomplete`.
 - **Raw responses:** a call made through `with_raw_response` or `with_streaming_response` is recorded from the value
   its `parse()` returns, so it gets the same span as a plain call; a raw response never parsed sends no span. Served in
   a replay, such a call returns a stand-in whose `parse()` gives the served value, with no request ID and no headers.
 - **Recorded Anthropic streams** keep each tool block's input JSON text exactly as the model streamed it (spacing,
-  `1.0`, key order), under the reserved key `agenttrace.input_json` on the recorded block, as the TypeScript SDK does.
+  `1.0`, key order), under the reserved key `obsyra.input_json` on the recorded block, as the TypeScript SDK does.
   A replayed stream sends that text again when it still parses to the block's `input`, and the key never reaches
   your code.
 
@@ -135,8 +132,8 @@ about how it was served, each only when reported (0 included):
 | `anthropic.usage.cache_creation.ephemeral_1h_input_tokens` | Not reported by OpenAI | `usage.cache_creation.ephemeral_1h_input_tokens` |
 | `openai.usage.cache_creation.ttl_30m_input_tokens` | `usage.input_tokens_details.cache_write_tokens_details.ttl_30m_tokens` (Responses) | Not reported by Anthropic |
 | `openai.usage.cache_creation.ttl_12h_input_tokens` | `usage.input_tokens_details.cache_write_tokens_details.ttl_12h_tokens` (Responses) | Not reported by Anthropic |
-| `agenttrace.llm.service_tier` | `service_tier` of the response (for a stream, the last chunk that has it), verbatim: `"priority"` and `"fast"` are both OpenAI's Fast tier; `"auto"` is never recorded | `usage.service_tier` |
-| `agenttrace.llm.speed` | Not reported by OpenAI | `usage.speed` |
+| `obsyra.llm.service_tier` | `service_tier` of the response (for a stream, the last chunk that has it), verbatim: `"priority"` and `"fast"` are both OpenAI's Fast tier; `"auto"` is never recorded | `usage.service_tier` |
+| `obsyra.llm.speed` | Not reported by OpenAI | `usage.speed` |
 
 For an Anthropic stream these are read from `message_start` and updated by `message_delta`; a field a later event
 leaves out or sends as `None` keeps its earlier value, as does each key inside `cache_creation`. A call served in a
@@ -146,12 +143,12 @@ these attributes: nothing was spent.
 ## Replay
 
 ```python
-result = at.replay(agent, source_trace_id=trace_id)   # full replay: every llm/tool/retrieval call served
-result = at.replay(agent, source_trace_id=trace_id, from_span_id=span_id, live_tools=["send_email"])
-result = await at.areplay(async_agent, cassette=cassette_dict)  # in async code; the cassette as a dict
+result = obs.replay(agent, source_trace_id=trace_id)   # full replay: every llm/tool/retrieval call served
+result = obs.replay(agent, source_trace_id=trace_id, from_span_id=span_id, live_tools=["send_email"])
+result = await obs.areplay(async_agent, cassette=cassette_dict)  # in async code; the cassette as a dict
 ```
 
-`at.replay(fn, …)` runs `fn()` again, with the recorded trace standing in for every step before `from_span_id`:
+`obs.replay(fn, …)` runs `fn()` again, with the recorded trace standing in for every step before `from_span_id`:
 
 - **Before the point:** `llm`, `tool` and `retrieval` calls return (or raise) what they did in the recording without
   running. `agent` and `function` spans run again.
@@ -165,7 +162,7 @@ result = await at.areplay(async_agent, cassette=cassette_dict)  # in async code;
 
 `ReplayResult` holds `outcome` (what `fn` returned or raised), `divergences`, `calls`
 (`{"cached", "live", "blocked"}`), `steps`, `inputs_verified` and `reached_replay_point`.
-`at.replay` itself raises only `ReplaySetupError`, before `fn` runs.
+`obs.replay` itself raises only `ReplaySetupError`, before `fn` runs.
 
 - **Served LLM calls** come back in the provider's own types: a `ChatCompletion`, a `Response` with `output_text`, an
   Anthropic `Message`. A served stream yields the provider's chunk or event types.
@@ -175,21 +172,21 @@ result = await at.areplay(async_agent, cassette=cassette_dict)  # in async code;
 
 ## Record and cassette tests
 
-`at.record(fn)` runs `fn()` and keeps the trace it starts as a cassette, with or without a server. It returns
+`obs.record(fn)` runs `fn()` and keeps the trace it starts as a cassette, with or without a server. It returns
 `RecordResult(cassette, trace_id, outcome)`.
 
 ```python
-from agenttrace.testing import cassette_test
+from obsyra.testing import cassette_test
 
 def test_weather_agent():
-    run = cassette_test(lambda: agent("Umbrella?"), "tests/cassettes/weather.json", at=at)
+    run = cassette_test(lambda: agent("Umbrella?"), "tests/cassettes/weather.json", obsyra=obs)
     assert "umbrella" in run.value.lower()
 
-def test_with_fixture(agenttrace_cassette):        # cassette: tests/cassettes/test_with_fixture.json
-    assert agenttrace_cassette(lambda: agent("Umbrella?")).value
+def test_with_fixture(obsyra_cassette):        # cassette: tests/cassettes/test_with_fixture.json
+    assert obsyra_cassette(lambda: agent("Umbrella?")).value
 ```
 
-`AGENTTRACE_RECORD` picks the mode:
+`OBSYRA_RECORD` picks the mode:
 
 | Mode | Behaviour |
 | --- | --- |
@@ -199,26 +196,26 @@ def test_with_fixture(agenttrace_cassette):        # cassette: tests/cassettes/t
 
 - **A replay calls no provider.** Every recorded llm, tool and retrieval call is served, and any divergence fails
   the test with `CassetteMismatch`.
-- **Reports:** with `AGENTTRACE_REPORT_DIR` set, each run writes a JSON report there.
-- **Async:** use `acassette_test`, or `await agenttrace_cassette.arun(fn)`.
+- **Reports:** with `OBSYRA_REPORT_DIR` set, each run writes a JSON report there.
+- **Async:** use `acassette_test`, or `await obsyra_cassette.arun(fn)`.
 
 ## OpenAI Agents SDK
 
 An [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) agent is traced through its OpenAI client and
-its tools. Give the Agents SDK a wrapped `AsyncOpenAI`, and put `at.wrap` under `@function_tool`, which reads the
+its tools. Give the Agents SDK a wrapped `AsyncOpenAI`, and put `obs.wrap` under `@function_tool`, which reads the
 function's signature and docstring through it:
 
 ```python
 from agents import Agent, Runner, function_tool, set_default_openai_client
 from openai import AsyncOpenAI
 
-from agenttrace import wrap_openai
+from obsyra import wrap_openai
 
-set_default_openai_client(wrap_openai(AsyncOpenAI(), agent_trace=at))  # or a model's openai_client=
+set_default_openai_client(wrap_openai(AsyncOpenAI(), obsyra=obs))  # or a model's openai_client=
 
 
 @function_tool
-@at.wrap(kind="tool")
+@obs.wrap(kind="tool")
 def get_weather(city: str) -> str:
     """The current weather in a city."""
     return "14°C, light rain"
@@ -227,7 +224,7 @@ def get_weather(city: str) -> str:
 agent = Agent(name="weather", instructions="Answer briefly.", tools=[get_weather], model="gpt-4.1")
 
 
-@at.trace
+@obs.trace
 async def ask(question: str) -> str:
     return (await Runner.run(agent, question)).final_output
 
@@ -236,10 +233,10 @@ answer = await ask("Umbrella in Oslo?")
 ```
 
 - **What you get:** one `llm` span per model call (the Responses API, `Runner.run` and `Runner.run_streamed`, with
-  tool calls, tokens and the cache counts), and a `tool` span per tool call. `at.replay`, `at.record` and
+  tool calls, tokens and the cache counts), and a `tool` span per tool call. `obs.replay`, `obs.record` and
   `acassette_test` work on the run as on any other: replayed from a tool call, the model calls before it are
   served, and a cassette test of the run calls no model.
-- **The Agents SDK's own tracing** is separate, and on by default: it sends its traces to OpenAI's platform. AgentTrace
+- **The Agents SDK's own tracing** is separate, and on by default: it sends its traces to OpenAI's platform. Obsyra
   neither needs nor changes it; turn it off with `set_tracing_disabled(True)` if you do not want it.
 - **Upgrading openai-agents** keeps your recordings: the `User-Agent` it sends with its version is a header, and
   headers are not recorded. A change in what it sends the model (its instructions, tool schemas or request fields)
@@ -251,25 +248,25 @@ answer = await ask("Umbrella in Oslo?")
 
 ## Command line
 
-`python -m agenttrace` downloads a recorded trace as a cassette file, and prints a cassette as a tree of spans. It
-is the TypeScript CLI (`@agenttrace/cli`, the `agenttrace` command) in Python, with no dependencies: the same commands,
+`python -m obsyra` downloads a recorded trace as a cassette file, and prints a cassette as a tree of spans. It
+is the TypeScript CLI (`@obsyra/cli`, the `obsyra` command) in Python, with no dependencies: the same commands,
 flags, output and exit codes.
 
 ```bash
-python -m agenttrace pull <traceId> [-o <file>]
-python -m agenttrace inspect <file>
-python -m agenttrace --help
+python -m obsyra pull <traceId> [-o <file>]
+python -m obsyra inspect <file>
+python -m obsyra --help
 ```
 
-- **`pull`** downloads `GET /v1/traces/<traceId>/cassette` with `AGENTTRACE_API_KEY` from `AGENTTRACE_BASE_URL`
+- **`pull`** downloads `GET /v1/traces/<traceId>/cassette` with `OBSYRA_API_KEY` from `OBSYRA_BASE_URL`
   (default `http://127.0.0.1:4000`), and writes it to
-  `.agenttrace/cassettes/<root span name>-<first 8 characters of the trace id>.cassette.json`, or to the file `-o`
+  `.obsyra/cassettes/<root span name>-<first 8 characters of the trace id>.cassette.json`, or to the file `-o`
   names. The file is pretty JSON with LF line endings, byte for byte what the TypeScript CLI writes, ready to commit
   and to replay with `cassette_test`.
 - **`inspect`** prints the tree:
 
   ```text
-  $ python -m agenttrace inspect tests/cassettes/weather.cassette.json
+  $ python -m obsyra inspect tests/cassettes/weather.cassette.json
   Trace 4bf92f3577b34da6a3ce929d0e0e4736  weather-agent  ok  4 spans  1500 ms
   `- agent  weather-agent  ok
      |- llm  chat (gpt-4o-mini)  ok  120 in / 30 out tokens
@@ -279,7 +276,7 @@ python -m agenttrace --help
 
 - **Exit codes:** `0` done; `1` the command failed, and the message says why (401: wrong key, 404: no such trace in
   the key's project, 409: the trace is incomplete or cannot be replayed, an unreachable server, a file that is not a
-  cassette); `2` wrong arguments, or `AGENTTRACE_API_KEY` is not set.
+  cassette); `2` wrong arguments, or `OBSYRA_API_KEY` is not set.
 
 ## Example
 
@@ -307,11 +304,11 @@ python/.venv/bin/python -m pytest python/tests
 ```
 
 - **The contract with TypeScript:**
-  - `fixtures/contract/canonical.json` is generated by `npm run contract:fixture -w @agenttrace/sdk`, and the
+  - `fixtures/contract/canonical.json` is generated by `npm run contract:fixture -w @obsyra/sdk`, and the
     Python suite must reproduce every vector;
   - `fixtures/contract/python-spans.json` is checked by the server's span validation. Regenerate it with
-    `AGENTTRACE_UPDATE_FIXTURES=1`.
+    `OBSYRA_UPDATE_FIXTURES=1`.
 - **The end-to-end test** (`tests/test_e2e.py`) runs when `TEST_DATABASE_URL` points at a database of its own. It
   migrates that database, starts the TypeScript server from this repository on port 4200
-  (`AGENTTRACE_E2E_PORT`), records a run, then replays it from the server's cassette with no model requests. Run
+  (`OBSYRA_E2E_PORT`), records a run, then replays it from the server's cassette with no model requests. Run
   `npm ci` first.

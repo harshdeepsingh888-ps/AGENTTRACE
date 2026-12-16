@@ -5,7 +5,7 @@ dist/
 test-results/
 playwright-report/
 examples/study-agent/out/
-.agenttrace/reports/
+.obsyra/reports/
 
 # Python SDK virtual environments
 python/.venv/

@@ -45,7 +45,7 @@ test(
     serverUrl.searchParams.set("application_name", name);
     const port = await freePort();
     const child = spawn(process.execPath, ["--import", "tsx", path.join("src", "server.ts")], {
-      env: { ...process.env, DATABASE_URL: serverUrl.href, PORT: String(port), MIGRATE_ON_START: "", AGENTTRACE_RETENTION_DAYS: "" },
+      env: { ...process.env, DATABASE_URL: serverUrl.href, PORT: String(port), MIGRATE_ON_START: "", OBSYRA_RETENTION_DAYS: "" },
     });
     let output = "";
     child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));

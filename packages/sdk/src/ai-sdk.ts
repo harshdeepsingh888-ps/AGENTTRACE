@@ -20,14 +20,14 @@ import type { JsonObject } from "./types";
  * a middleware that records every model call as an "llm" span, and
  * traceTools(), which records every tool execution as a "tool" span.
  *
- * The types below are the parts of the AI SDK's own types that AgentTrace
+ * The types below are the parts of the AI SDK's own types that Obsyra
  * reads, declared here so that this package's types import nothing from
- * the AI SDK. agentTraceMiddleware() is assignable to the AI SDK's
+ * the AI SDK. obsyraMiddleware() is assignable to the AI SDK's
  * LanguageModelV4Middleware, and traceTools() returns the tool set it is
  * given, with the same type.
  */
 
-/** Options of agentTraceMiddleware() and traceTools(). */
+/** Options of obsyraMiddleware() and traceTools(). */
 export type AiSdkOptions = LlmWrapperOptions;
 
 /** The parts of a language model (LanguageModelV4) the middleware reads. */
@@ -78,11 +78,11 @@ export interface AiSdkWrapOptions {
 }
 
 /**
- * The middleware agentTraceMiddleware() returns: a LanguageModelV4Middleware.
+ * The middleware obsyraMiddleware() returns: a LanguageModelV4Middleware.
  * Each method returns what the model call returns (in a replay, a result
  * rebuilt from the recording).
  */
-export interface AgentTraceMiddleware {
+export interface ObsyraMiddleware {
   readonly specificationVersion: "v4";
   wrapGenerate<R extends AiSdkGenerateResultLike>(
     options: AiSdkWrapOptions & { doGenerate: () => PromiseLike<R> },
@@ -98,10 +98,10 @@ export interface AiSdkToolLike {
 }
 
 /** SDK attributes of an AI SDK model call, read back in a replay. */
-export const AI_SDK_FINISH_REASON_ATTRIBUTE = "agenttrace.ai_sdk.finish_reason";
-export const AI_SDK_USAGE_ATTRIBUTE = "agenttrace.ai_sdk.usage";
-export const AI_SDK_RESPONSE_ATTRIBUTE = "agenttrace.ai_sdk.response";
-export const AI_SDK_PROVIDER_METADATA_ATTRIBUTE = "agenttrace.ai_sdk.provider_metadata";
+export const AI_SDK_FINISH_REASON_ATTRIBUTE = "obsyra.ai_sdk.finish_reason";
+export const AI_SDK_USAGE_ATTRIBUTE = "obsyra.ai_sdk.usage";
+export const AI_SDK_RESPONSE_ATTRIBUTE = "obsyra.ai_sdk.response";
+export const AI_SDK_PROVIDER_METADATA_ATTRIBUTE = "obsyra.ai_sdk.provider_metadata";
 
 /** The call options recorded as an llm span's input, in this order. */
 const INPUT_KEYS = [
@@ -150,13 +150,13 @@ function modelIdOf(model: AiSdkModelLike): string | undefined {
 
 /**
  * A copy of a prompt or a model output that can be recorded: bytes become
- * `{ "agenttrace.bytes": length, "sha256": hex }` (the same bytes give the
+ * `{ "obsyra.bytes": length, "sha256": hex }` (the same bytes give the
  * same input, without storing them), URLs their text, dates ISO strings.
  */
 export function recordableValue(value: unknown, depth = 0): unknown {
   if (value instanceof Uint8Array || value instanceof ArrayBuffer) {
     const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
-    return { "agenttrace.bytes": bytes.byteLength, sha256: createHash("sha256").update(bytes).digest("hex") };
+    return { "obsyra.bytes": bytes.byteLength, sha256: createHash("sha256").update(bytes).digest("hex") };
   }
   if (value instanceof URL) {
     return value.href;
@@ -648,10 +648,10 @@ function traced(tracer: Tracer | undefined): tracer is Tracer {
  * reaching the model.
  *
  * ```ts
- * const model = wrapLanguageModel({ model: openai("gpt-4.1"), middleware: agentTraceMiddleware() });
+ * const model = wrapLanguageModel({ model: openai("gpt-4.1"), middleware: obsyraMiddleware() });
  * ```
  */
-export function agentTraceMiddleware(options?: AiSdkOptions): AgentTraceMiddleware {
+export function obsyraMiddleware(options?: AiSdkOptions): ObsyraMiddleware {
   return {
     specificationVersion: "v4",
 

@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { wrapOpenAI, type AgentTrace } from "@agenttrace/sdk";
+import { wrapOpenAI, type Obsyra } from "@obsyra/sdk";
 
 import type { ChatClient, ChatMessage, ToolDefinition } from "./chat";
 
@@ -83,11 +83,11 @@ export interface RunAgentOptions {
  * recording before the replay point and never repeats it by accident.
  */
 export async function runAgent(
-  at: AgentTrace,
+  at: Obsyra,
   client: ChatClient,
   { question = "Do I need an umbrella in Oslo today?", weatherApi = createWeatherApi() }: RunAgentOptions = {},
 ): Promise<AgentResult> {
-  const openai = wrapOpenAI(client, { agentTrace: at });
+  const openai = wrapOpenAI(client, { obsyra: at });
   const getWeather = at.wrap(weatherApi, { name: "get_weather", kind: "tool" });
 
   return at.trace("weather-agent", { input: { question } }, async (span) => {

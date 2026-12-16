@@ -1,6 +1,6 @@
 # OpenTelemetry (OTLP) ingestion
 
-AgentTrace accepts traces from any OpenTelemetry SDK or collector, over OTLP/HTTP in JSON:
+Obsyra accepts traces from any OpenTelemetry SDK or collector, over OTLP/HTTP in JSON:
 - the OpenTelemetry Python and JavaScript SDKs;
 - the Vercel AI SDK's telemetry;
 - the OpenTelemetry Collector;
@@ -10,7 +10,7 @@ OTLP spans go through the same validation, limits, idempotent storage and locks 
 
 ```text
 POST /otlp/v1/traces
-Authorization: Bearer <AgentTrace API key>
+Authorization: Bearer <Obsyra API key>
 Content-Type: application/json
 ```
 
@@ -21,12 +21,12 @@ Most exporters read the standard environment variables:
 ```bash
 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4000/otlp/v1/traces
 OTEL_EXPORTER_OTLP_PROTOCOL=http/json
-OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<your AgentTrace API key>
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<your Obsyra API key>
 ```
 
 - **The endpoint.** `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4000/otlp` works too: exporters add `/v1/traces` to it.
 - **The header value.** It is percent-encoded, as the specification says, so the space after `Bearer` is `%20`.
-- **The protocol.** It must be `http/json`. AgentTrace does not read protobuf. A protobuf export gets a `415` that says to set `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`. gRPC is not served.
+- **The protocol.** It must be `http/json`. Obsyra does not read protobuf. A protobuf export gets a `415` that says to set `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`. gRPC is not served.
 
 In JavaScript, `@opentelemetry/exporter-trace-otlp-http` sends JSON. The `-proto` and `-grpc` exporters do not.
 
@@ -38,7 +38,7 @@ new NodeSDK({
   serviceName: "my-agent",
   traceExporter: new OTLPTraceExporter({
     url: "http://localhost:4000/otlp/v1/traces",
-    headers: { Authorization: `Bearer ${process.env.AGENTTRACE_API_KEY}` },
+    headers: { Authorization: `Bearer ${process.env.OBSYRA_API_KEY}` },
   }),
 }).start();
 ```
@@ -56,7 +56,7 @@ Each `ai.generateText` call becomes a trace:
 - an `llm` span for each model call (`doGenerate` / `doStream`);
 - a `tool` span for each tool call.
 
-To also replay these runs, use [`agentTraceMiddleware` and `traceTools`](AI_SDK.md) instead. OTLP traces cannot be replayed (see below).
+To also replay these runs, use [`obsyraMiddleware` and `traceTools`](AI_SDK.md) instead. OTLP traces cannot be replayed (see below).
 
 ## What the server answers
 
@@ -86,7 +86,7 @@ Lower the exporter's batch size if it sends more than 1000 spans at once (`OTEL_
 
 This follows the mapping in `packages/server/migrations/002_create_tracing_tables.sql`.
 
-| AgentTrace span | From the OTLP span |
+| Obsyra span | From the OTLP span |
 | --- | --- |
 | `traceId`, `spanId`, `parentSpanId` | The hex ids, as sent. An empty `parentSpanId` is a root |
 | `startTime`, `endTime` | `startTimeUnixNano`, `endTimeUnixNano`, stored to the millisecond |
@@ -98,7 +98,7 @@ This follows the mapping in `packages/server/migrations/002_create_tracing_table
 | `inputTokens`, `outputTokens` | `gen_ai.usage.input_tokens` / `output_tokens`, else the older `prompt_tokens` / `completion_tokens`, else `ai.usage.promptTokens` / `completionTokens`. For OpenLLMetry's Anthropic instrumentation, whose input count leaves the cache parts out, `inputTokens` adds them: see [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp) |
 | `input` | Tools: `gen_ai.tool.call.arguments`, else `ai.toolCall.args`. Other spans: `gen_ai.input.messages`, else `ai.prompt.messages`, else `ai.prompt`. JSON text is parsed |
 | `output` | Tools: `gen_ai.tool.call.result`, else `ai.toolCall.result`. Other spans: `gen_ai.output.messages`, else `ai.response.object`, `ai.response.text` or `ai.response.toolCalls`. JSON text is parsed |
-| `attributes` | Every other span attribute, plus the resource's `service.name`. Other names for the cache counts and the served service tier, such as `gen_ai.usage.cache_write.input_tokens` and `openai.response.service_tier`, are also copied to the names AgentTrace reads: see [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp) |
+| `attributes` | Every other span attribute, plus the resource's `service.name`. Other names for the cache counts and the served service tier, such as `gen_ai.usage.cache_write.input_tokens` and `openai.response.service_tier`, are also copied to the names Obsyra reads: see [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp) |
 | `costUsd` | None: there is no standard attribute. For an `llm` span the server estimates it from the model's list price, counting the cache reads and writes, and the service tier, when present. See [COSTS.md](COSTS.md) |
 
 Attribute values are converted to JSON:
@@ -108,7 +108,7 @@ Attribute values are converted to JSON:
 
 ## Limits and differences from the SDK
 
-- **Not replayable.** OTLP spans have no `sequence`, the start order that replay uses to match calls. `GET /v1/traces/:traceId/cassette` answers `409 not_replayable` for them. To replay runs, record them with `@agenttrace/sdk`.
+- **Not replayable.** OTLP spans have no `sequence`, the start order that replay uses to match calls. `GET /v1/traces/:traceId/cassette` answers `409 not_replayable` for them. To replay runs, record them with `@obsyra/sdk`.
 - **JSON only.** Protobuf and gRPC are not accepted. Logs and metrics are not accepted.
 - **Some data is dropped:**
   - span events other than `exception`;

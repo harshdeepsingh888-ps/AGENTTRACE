@@ -1,7 +1,7 @@
 {
-  "name": "@agenttrace/cli",
+  "name": "@obsyra/cli",
   "version": "0.2.0",
-  "description": "Command line for AgentTrace: pull a recorded trace as a cassette, inspect one",
+  "description": "Command line for Obsyra: pull a recorded trace as a cassette, inspect one",
   "keywords": [
     "agents",
     "llm",
@@ -9,7 +9,7 @@
     "replay",
     "testing",
     "cli",
-    "agenttrace"
+    "obsyra"
   ],
   "license": "MIT",
   "repository": {
@@ -22,7 +22,7 @@
     "url": "https://github.com/harshdeepsingh888-ps/AGENTTRACE/issues"
   },
   "bin": {
-    "agenttrace": "bin/agenttrace.js"
+    "obsyra": "bin/obsyra.js"
   },
   "files": [
     "bin",

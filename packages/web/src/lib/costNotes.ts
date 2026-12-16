@@ -6,8 +6,8 @@ import type { JsonObject, SpanBase } from "../api/types";
  * only words its decision, filling in the tier or speed the span names.
  */
 
-export const SERVICE_TIER_ATTRIBUTE = "agenttrace.llm.service_tier";
-export const SPEED_ATTRIBUTE = "agenttrace.llm.speed";
+export const SERVICE_TIER_ATTRIBUTE = "obsyra.llm.service_tier";
+export const SPEED_ATTRIBUTE = "obsyra.llm.speed";
 const CACHE_WRITE_ATTRIBUTE = "gen_ai.usage.cache_creation.input_tokens";
 
 /** Writes split by cache lifetime, as the server reads them: shorter-lived first. */

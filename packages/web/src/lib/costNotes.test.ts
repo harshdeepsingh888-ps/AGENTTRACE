@@ -13,8 +13,8 @@ import {
   type CallCost,
 } from "./costNotes";
 
-const TIER = "agenttrace.llm.service_tier";
-const SPEED = "agenttrace.llm.speed";
+const TIER = "obsyra.llm.service_tier";
+const SPEED = "obsyra.llm.speed";
 const WRITES = "gen_ai.usage.cache_creation.input_tokens";
 const ANTHROPIC_5M = "anthropic.usage.cache_creation.ephemeral_5m_input_tokens";
 const ANTHROPIC_1H = "anthropic.usage.cache_creation.ephemeral_1h_input_tokens";

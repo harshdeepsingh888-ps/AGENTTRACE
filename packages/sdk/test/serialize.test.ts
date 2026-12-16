@@ -464,6 +464,6 @@ test("the cross-language contract fixture is up to date", async () => {
   assert.equal(
     committed.replace(/\r\n/g, "\n"),
     contractFixtureText(),
-    "fixtures/contract/canonical.json is stale: run npm run contract:fixture -w @agenttrace/sdk",
+    "fixtures/contract/canonical.json is stale: run npm run contract:fixture -w @obsyra/sdk",
   );
 });

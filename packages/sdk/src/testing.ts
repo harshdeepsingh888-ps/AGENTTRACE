@@ -8,7 +8,7 @@ import { ReplaySetupError } from "./replay/errors";
 import type { Cassette, CassetteSpan, ReplayDivergence, ReplayResult } from "./replay/types";
 import { describeError } from "./serialize";
 import { tracerOf } from "./tracer";
-import type { AgentTrace, JsonValue } from "./types";
+import type { Obsyra, JsonValue } from "./types";
 
 /**
  * Traces as tests: record a run once into a cassette file, then replay it
@@ -26,15 +26,15 @@ import type { AgentTrace, JsonValue } from "./types";
 export type RecordMode = "none" | "missing" | "all";
 
 export interface CassetteTestOptions<T> {
-  /** The AgentTrace the run is recorded and replayed with. It needs no API key. */
-  agentTrace: AgentTrace;
+  /** The Obsyra the run is recorded and replayed with. It needs no API key. */
+  obsyra: Obsyra;
   /** Path of the cassette file, such as "test/cassettes/weather.cassette.json". */
   cassette: string;
   /** Runs the agent: the first trace it starts is the one recorded. */
   run: () => T | Promise<T>;
   /** Names the test in errors and reports. Default: the cassette file's name. */
   name?: string;
-  /** Default: the AGENTTRACE_RECORD environment variable, else "none". */
+  /** Default: the OBSYRA_RECORD environment variable, else "none". */
   record?: RecordMode;
   /** Replays from this span rather than the whole run: it and what follows run live. */
   fromSpanId?: string;
@@ -96,13 +96,13 @@ function recordMode(option: RecordMode | undefined): RecordMode {
     }
     return option;
   }
-  const fromEnv = process.env.AGENTTRACE_RECORD;
+  const fromEnv = process.env.OBSYRA_RECORD;
   if (fromEnv === undefined || fromEnv === "") {
     return "none";
   }
   const mode = RECORD_MODES.find((candidate) => candidate === fromEnv);
   if (mode === undefined) {
-    throw new CassetteTestError(`cassetteTest: AGENTTRACE_RECORD must be "none", "missing" or "all", not ${JSON.stringify(fromEnv)}`, []);
+    throw new CassetteTestError(`cassetteTest: OBSYRA_RECORD must be "none", "missing" or "all", not ${JSON.stringify(fromEnv)}`, []);
   }
   return mode;
 }
@@ -129,9 +129,9 @@ interface Report {
   failure: string | null;
 }
 
-/** Writes `<AGENTTRACE_REPORT_DIR>/<slug>.json` when that variable is set. */
+/** Writes `<OBSYRA_REPORT_DIR>/<slug>.json` when that variable is set. */
 function writeReport(report: Report): void {
-  const dir = process.env.AGENTTRACE_REPORT_DIR;
+  const dir = process.env.OBSYRA_REPORT_DIR;
   if (dir === undefined || dir === "") {
     return;
   }
@@ -225,10 +225,10 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
   const file = options.cassette;
   const name = options.name ?? defaultName(file);
   const mode = recordMode(options.record);
-  const at = options.agentTrace;
+  const at = options.obsyra;
   const tracer = tracerOf(at);
   if (tracer === undefined) {
-    throw new CassetteTestError("cassetteTest: agentTrace must be an AgentTrace from createAgentTrace()", []);
+    throw new CassetteTestError("cassetteTest: obsyra must be an Obsyra from createObsyra()", []);
   }
 
   if (mode === "all" || (mode === "missing" && !existsSync(file))) {
@@ -250,7 +250,7 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
   }
 
   if (!existsSync(file)) {
-    const message = `cassetteTest ${JSON.stringify(name)}: no cassette at ${file}. Record it once with AGENTTRACE_RECORD=missing.`;
+    const message = `cassetteTest ${JSON.stringify(name)}: no cassette at ${file}. Record it once with OBSYRA_RECORD=missing.`;
     writeReport({ name, cassette: file, status: "failed", durationMs: Date.now() - started, calls: null, divergences: [], failure: message });
     throw new CassetteTestError(message, [message]);
   }
@@ -324,7 +324,7 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
     const message = [
       `cassetteTest ${JSON.stringify(name)}: the replay differs from ${file}`,
       ...failures.map((failure) => `  ${failure}`),
-      "If the change is intended, record the cassette again with AGENTTRACE_RECORD=all.",
+      "If the change is intended, record the cassette again with OBSYRA_RECORD=all.",
     ].join("\n");
     throw new CassetteTestError(message, failures, replay);
   }

@@ -128,7 +128,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
   }
 
   /** agent → (llm, tool): a 3-span trace whose tool call failed. */
-  function agentTrace(traceId: TraceId): Array<Record<string, unknown>> {
+  function obsyra(traceId: TraceId): Array<Record<string, unknown>> {
     return [
       {
         traceId,
@@ -186,7 +186,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
   test("re-ingesting a batch stores no duplicates and leaves the summary unchanged", async () => {
     const projectId = await newProject();
     const traceId = newTraceId();
-    const spans = validated(agentTrace(traceId));
+    const spans = validated(obsyra(traceId));
 
     const updatedAt = async () =>
       (
@@ -213,7 +213,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
   test("a retried span keeps its first-written content", async () => {
     const projectId = await newProject();
     const traceId = newTraceId();
-    const [root] = agentTrace(traceId);
+    const [root] = obsyra(traceId);
 
     await tracing.ingestSpans(projectId, validated([{ ...root, name: "first" }]));
     await tracing.ingestSpans(projectId, validated([{ ...root, name: "second" }]));
@@ -224,7 +224,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
   test("out-of-order batches give the same summary as in-order ones", async () => {
     const projectId = await newProject();
     const traceId = newTraceId();
-    const [root, llm, tool] = agentTrace(traceId);
+    const [root, llm, tool] = obsyra(traceId);
 
     // Children first: the trace exists, but has no root (so no name) yet,
     // and with no root to take the status from, the failed span decides it.
@@ -260,7 +260,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       };
     }
 
-    const [root, llm] = agentTrace(newTraceId());
+    const [root, llm] = obsyra(newTraceId());
     // Same start as the root but a higher span id: still not the root.
     const tiedRoot = { ...root, spanId: "a0000000000000ff" };
     // A lower span id but a later start: start time decides first.
@@ -412,7 +412,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
   test("JSON null and SQL NULL survive the round trip as different values", async () => {
     const projectId = await newProject();
     const traceId = newTraceId();
-    const [root, llm, tool] = agentTrace(traceId);
+    const [root, llm, tool] = obsyra(traceId);
 
     await tracing.ingestSpans(
       projectId,
@@ -474,7 +474,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
   test("payloads come back with their keys in the order they were sent, not JSONB's", async () => {
     const projectId = await newProject();
     const traceId = newTraceId();
-    const [root, llm, tool] = agentTrace(traceId);
+    const [root, llm, tool] = obsyra(traceId);
     // Keys not in JSONB's order (shorter keys first), at every level.
     const input = { question: "umbrella?", q: 1, nested: [{ zeta: 1, b: 2 }] };
     const output = { temperatureC: 14, city: "Oslo", conditions: "light rain", "10": "ten", "2": "two" };
@@ -494,7 +494,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     const projectA = await newProject();
     const projectB = await newProject();
     const traceId = newTraceId();
-    const spans = validated(agentTrace(traceId));
+    const spans = validated(obsyra(traceId));
 
     assert.deepEqual(await tracing.ingestSpans(projectA, spans), { accepted: 3, duplicates: 0 });
     assert.deepEqual(await tracing.ingestSpans(projectB, spans.slice(0, 1)), {
@@ -510,7 +510,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
   test("a batch the database rejects stores nothing, not even its valid spans", async () => {
     const projectId = await newProject();
     const traceId = newTraceId();
-    const [root, llm] = validated(agentTrace(traceId));
+    const [root, llm] = validated(obsyra(traceId));
     // Bypasses the validator to hit spans_time_order_chk.
     const broken: IngestSpan = { ...llm, endTime: "2026-03-01T09:00:00.000Z" };
 
@@ -584,7 +584,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
   test("getTrace reads back the tree, absent vs null payloads, and numeric types", async () => {
     const projectId = await newProject();
     const traceId = newTraceId();
-    const [root, llm, tool] = agentTrace(traceId);
+    const [root, llm, tool] = obsyra(traceId);
     await tracing.ingestSpans(
       projectId,
       validated([
@@ -705,7 +705,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
 
   test("the database rejects a negative sequence", async () => {
     const projectId = await newProject();
-    const [root] = validated(agentTrace(newTraceId()));
+    const [root] = validated(obsyra(newTraceId()));
     assert.ok(root !== undefined);
 
     // Bypasses the validator to hit spans_sequence_chk.
@@ -719,7 +719,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     const owner = await newProject();
     const other = await newProject();
     const traceId = newTraceId();
-    await tracing.ingestSpans(owner, validated(agentTrace(traceId)));
+    await tracing.ingestSpans(owner, validated(obsyra(traceId)));
 
     assert.equal(await tracing.getTrace(other, traceId), null);
     assert.equal(await getTraceDetail(other, traceId, { repository: tracing }), null);
@@ -749,7 +749,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       ),
     );
     // Another project's newer trace must not show up.
-    await tracing.ingestSpans(other, validated([{ ...agentTrace(newTraceId())[0] }]));
+    await tracing.ingestSpans(other, validated([{ ...obsyra(newTraceId())[0] }]));
 
     const expected = traceIds
       .map((traceId, index) => ({ traceId, start: at(starts[index] ?? 0) }))
@@ -884,7 +884,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
   test("getTraceOutline leaves payloads out and reports what was there", async () => {
     const projectId = await newProject();
     const traceId = newTraceId();
-    const [root, llm, tool] = agentTrace(traceId);
+    const [root, llm, tool] = obsyra(traceId);
     const bigPrompt = "x".repeat(10_000);
     await tracing.ingestSpans(
       projectId,
@@ -929,7 +929,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     const projectId = await newProject();
     const other = await newProject();
     const traceId = newTraceId();
-    const [root, llm] = agentTrace(traceId);
+    const [root, llm] = obsyra(traceId);
     await tracing.ingestSpans(
       projectId,
       validated([root, { ...llm, input: { messages: [] }, output: null, attributes: { a: 1 } }]),
@@ -1059,9 +1059,9 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
 
   function lineageAttributes(source: string, fromSpan: string): Record<string, unknown> {
     return {
-      "agenttrace.replay.source_trace_id": source,
-      "agenttrace.replay.from_span_id": fromSpan,
-      "agenttrace.replay.mode": "live",
+      "obsyra.replay.source_trace_id": source,
+      "obsyra.replay.from_span_id": fromSpan,
+      "obsyra.replay.mode": "live",
     };
   }
 
@@ -1121,7 +1121,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     assert.deepEqual(detail?.trace.replayOf, { traceId: source, spanId: "d00000000000000a" });
     // The malformed values are still on the span.
     const kept = await getSpan(projectId, badTrace, "d000000000000001", { repository: tracing });
-    assert.equal(kept?.attributes["agenttrace.replay.source_trace_id"], "not-a-trace");
+    assert.equal(kept?.attributes["obsyra.replay.source_trace_id"], "not-a-trace");
   });
 
   test("the traces table rejects malformed lineage and half a pair", async () => {
@@ -1148,16 +1148,30 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       projectId,
       validated([rootSpan(replay, lineageAttributes(source, "d00000000000000a")), rootSpan(plain, {})]),
     );
-    // As a database migrated before 005 would hold them.
-    await pool.query(
-      "UPDATE traces SET source_trace_id = NULL, replayed_from_span_id = NULL WHERE project_id = $1",
-      [projectId],
-    );
-
     const migration = fs.readFileSync(path.join(MIGRATIONS_DIR, "005_add_trace_lineage.sql"), "utf8");
     const backfill = migration.slice(migration.indexOf("UPDATE traces AS t"));
     assert.match(backfill, /^UPDATE traces AS t[\s\S]+;\s*$/);
-    await pool.query(backfill);
+
+    // As a database migrated before 005 would hold them: with the attribute
+    // names from before the rename to Obsyra, which migration 009 changes
+    // later. In one transaction, so the test of 009 cannot change them first.
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        "UPDATE traces SET source_trace_id = NULL, replayed_from_span_id = NULL WHERE project_id = $1",
+        [projectId],
+      );
+      await client.query("UPDATE spans SET attributes = $3 WHERE project_id = $1 AND trace_id = $2", [
+        projectId,
+        replay,
+        { "agenttrace.replay.source_trace_id": source, "agenttrace.replay.from_span_id": "d00000000000000a" },
+      ]);
+      await client.query(backfill);
+      await client.query("COMMIT");
+    } finally {
+      client.release();
+    }
 
     assert.deepEqual(await readLineage(projectId, replay), {
       source_trace_id: source,
@@ -1280,12 +1294,12 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     });
   });
 
-  // The strict bound is for a quiet machine: AGENTTRACE_PERF=1 holds it. By
+  // The strict bound is for a quiet machine: OBSYRA_PERF=1 holds it. By
   // default the bound is loose, so a loaded CI runner or laptop does not fail
   // the suite; a slow diff still shows in the logged median.
-  const strictPerf = process.env.AGENTTRACE_PERF === "1";
+  const strictPerf = process.env.OBSYRA_PERF === "1";
   const boundMs = strictPerf ? 300 : 2000;
-  test(`a 2,000-span replay diffs in under ${boundMs} ms${strictPerf ? " (AGENTTRACE_PERF=1)" : " (300 ms with AGENTTRACE_PERF=1)"}`, async (t) => {
+  test(`a 2,000-span replay diffs in under ${boundMs} ms${strictPerf ? " (OBSYRA_PERF=1)" : " (300 ms with OBSYRA_PERF=1)"}`, async (t) => {
     const projectId = await newProject();
     const [base, head] = [newTraceId(), newTraceId()];
     const COUNT = 2000;
@@ -1313,8 +1327,8 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
           costUsd: 0.0001,
           attributes: replay
             ? {
-                "agenttrace.replay.source_span_id": spanId("b", index),
-                "agenttrace.replay.mode": index < 1000 && index % 50 !== 0 && index !== 0 ? "cached" : "live",
+                "obsyra.replay.source_span_id": spanId("b", index),
+                "obsyra.replay.mode": index < 1000 && index % 50 !== 0 && index !== 0 ? "cached" : "live",
                 ...(index === 0 ? lineageAttributes(base, spanId("b", 1000)) : {}),
               }
             : {},

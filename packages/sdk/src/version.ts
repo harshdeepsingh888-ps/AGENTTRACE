@@ -5,4 +5,4 @@
  */
 export const SDK_VERSION = "0.2.0";
 
-export const USER_AGENT = `agenttrace-sdk-js/${SDK_VERSION}`;
+export const USER_AGENT = `obsyra-sdk-js/${SDK_VERSION}`;

@@ -1,4 +1,4 @@
-import { agentTraceMiddleware, traceTools, type AgentTrace } from "@agenttrace/sdk";
+import { obsyraMiddleware, traceTools, type Obsyra } from "@obsyra/sdk";
 import { generateText, stepCountIs, wrapLanguageModel } from "ai";
 
 import { createStudyTools, type StudyFolders } from "./tools";
@@ -22,16 +22,16 @@ export interface QuizResult {
 
 /**
  * "Quiz me on <topic> from my notes": one AI SDK agent run. The model
- * calls are traced by agentTraceMiddleware, the tools by traceTools, all
+ * calls are traced by obsyraMiddleware, the tools by traceTools, all
  * under one "study-agent" trace.
  */
-export function runQuiz(at: AgentTrace, model: StudyModel, topic: string, folders: StudyFolders): Promise<QuizResult> {
+export function runQuiz(at: Obsyra, model: StudyModel, topic: string, folders: StudyFolders): Promise<QuizResult> {
   return at.trace("study-agent", { input: { topic } }, async (span) => {
     const result = await generateText({
-      model: wrapLanguageModel({ model, middleware: agentTraceMiddleware({ agentTrace: at }) }),
+      model: wrapLanguageModel({ model, middleware: obsyraMiddleware({ obsyra: at }) }),
       system: SYSTEM_PROMPT,
       prompt: `Quiz me on ${topic} from my notes.`,
-      tools: traceTools(createStudyTools(folders), { agentTrace: at }),
+      tools: traceTools(createStudyTools(folders), { obsyra: at }),
       stopWhen: stepCountIs(6),
     });
     // The trace's output: the quiz, not the trace id, which every run changes.

@@ -1,12 +1,12 @@
 """Cassette tests: record an agent run once, then replay it in every test run, offline.
 
-    from agenttrace.testing import cassette_test
+    from obsyra.testing import cassette_test
 
     def test_weather_agent():
         run = cassette_test(weather_agent, "tests/cassettes/weather.json")
         assert "Paris" in run.value
 
-AGENTTRACE_RECORD picks what happens:
+OBSYRA_RECORD picks what happens:
 
 - ``none`` (the default): replay the cassette; a missing cassette fails the test;
 - ``missing``: record the cassette if it does not exist yet, else replay it;
@@ -14,8 +14,8 @@ AGENTTRACE_RECORD picks what happens:
 
 A replay serves every llm, tool and retrieval call from the cassette, so no
 provider is called; a divergence (a call with another input, a missing or an
-unexpected call) fails the test. With AGENTTRACE_REPORT_DIR set, each run
-writes a JSON report there. With pytest, the ``agenttrace_cassette`` fixture
+unexpected call) fails the test. With OBSYRA_REPORT_DIR set, each run
+writes a JSON report there. With pytest, the ``obsyra_cassette`` fixture
 names the cassette after the test: ``tests/cassettes/<test name>.json``.
 """
 
@@ -31,7 +31,7 @@ from typing import Any
 
 from ._replay_session import RecordResult, ReplayResult
 from ._serialize import UNDEFINED, to_json_value
-from ._tracer import AgentTrace, get_default_agent_trace
+from ._tracer import Obsyra, get_default_obsyra
 
 RECORD_MODES = ("none", "missing", "all")
 
@@ -60,16 +60,16 @@ class CassetteRun:
 
 
 def record_mode(env: Any = None) -> str:
-    mode = (env if env is not None else os.environ).get("AGENTTRACE_RECORD", "none").strip().lower() or "none"
+    mode = (env if env is not None else os.environ).get("OBSYRA_RECORD", "none").strip().lower() or "none"
     if mode not in RECORD_MODES:
-        raise ValueError(f"AGENTTRACE_RECORD must be one of {', '.join(RECORD_MODES)}, not {mode!r}")
+        raise ValueError(f"OBSYRA_RECORD must be one of {', '.join(RECORD_MODES)}, not {mode!r}")
     return mode
 
 
-def _resolve(at: AgentTrace | None) -> AgentTrace:
-    found = at or get_default_agent_trace()
+def _resolve(obsyra: Obsyra | None) -> Obsyra:
+    found = obsyra or get_default_obsyra()
     if found is None:
-        raise RuntimeError("cassette_test needs an AgentTrace: pass at=, or create one before the test runs")
+        raise RuntimeError("cassette_test needs an Obsyra: pass obsyra=, or create one before the test runs")
     return found
 
 
@@ -87,13 +87,13 @@ def _write_cassette(path: Path, result: RecordResult) -> None:
 def _load_cassette(path: Path) -> dict[str, Any]:
     if not path.exists():
         raise AssertionError(
-            f"no cassette at {path}: record it with AGENTTRACE_RECORD=missing (or all)"
+            f"no cassette at {path}: record it with OBSYRA_RECORD=missing (or all)"
         )
     return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _report(name: str, run: CassetteRun) -> None:
-    directory = os.environ.get("AGENTTRACE_REPORT_DIR")
+    directory = os.environ.get("OBSYRA_REPORT_DIR")
     if not directory:
         return
     report: dict[str, Any] = {"name": name, "mode": run.mode, "cassette": str(run.cassette_path)}
@@ -127,7 +127,7 @@ def cassette_test(
     fn: Callable[[], Any],
     cassette: str | os.PathLike[str],
     *,
-    at: AgentTrace | None = None,
+    obsyra: Obsyra | None = None,
     live_tools: Any = (),
     on_divergence: str = "error",
     record: str | None = None,
@@ -135,17 +135,17 @@ def cassette_test(
     allow_divergences: bool = False,
 ) -> CassetteRun:
     """Records fn() into the cassette, or replays it from there (see the module docs)."""
-    agent_trace = _resolve(at)
+    obsyra = _resolve(obsyra)
     path = Path(cassette)
     label = name or path.stem
     if _should_record(path, record or record_mode()):
-        recorded = agent_trace.record(fn)
+        recorded = obsyra.record(fn)
         _write_cassette(path, recorded)
         run = CassetteRun("recorded", path, record=recorded)
         _report(label, run)
         recorded.outcome.unwrap()
         return run
-    result = agent_trace.replay(
+    result = obsyra.replay(
         fn, cassette=_load_cassette(path), live_tools=live_tools, on_divergence=on_divergence
     )
     run = CassetteRun("replayed", path, replay=result)
@@ -158,7 +158,7 @@ async def acassette_test(
     fn: Callable[[], Any],
     cassette: str | os.PathLike[str],
     *,
-    at: AgentTrace | None = None,
+    obsyra: Obsyra | None = None,
     live_tools: Any = (),
     on_divergence: str = "error",
     record: str | None = None,
@@ -166,17 +166,17 @@ async def acassette_test(
     allow_divergences: bool = False,
 ) -> CassetteRun:
     """cassette_test() for an async function."""
-    agent_trace = _resolve(at)
+    obsyra = _resolve(obsyra)
     path = Path(cassette)
     label = name or path.stem
     if _should_record(path, record or record_mode()):
-        recorded = await agent_trace.arecord(fn)
+        recorded = await obsyra.arecord(fn)
         _write_cassette(path, recorded)
         run = CassetteRun("recorded", path, record=recorded)
         _report(label, run)
         recorded.outcome.unwrap()
         return run
-    result = await agent_trace.areplay(
+    result = await obsyra.areplay(
         fn, cassette=_load_cassette(path), live_tools=live_tools, on_divergence=on_divergence
     )
     run = CassetteRun("replayed", path, replay=result)
@@ -186,7 +186,7 @@ async def acassette_test(
 
 
 class CassetteRunner:
-    """What the agenttrace_cassette fixture gives a test: cassette_test with the cassette named
+    """What the obsyra_cassette fixture gives a test: cassette_test with the cassette named
     after the test."""
 
     def __init__(self, path: Path, name: str) -> None:
@@ -211,7 +211,7 @@ try:  # The pytest plugin, registered by the package's pytest11 entry point.
     import pytest
 
     @pytest.fixture
-    def agenttrace_cassette(request: Any) -> CassetteRunner:
+    def obsyra_cassette(request: Any) -> CassetteRunner:
         """cassette_test, with the cassette at tests/cassettes/<test name>.json beside the test file."""
         return CassetteRunner(cassette_path_for(request.path, request.node.name), request.node.nodeid)
 

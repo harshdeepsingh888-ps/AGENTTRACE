@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
-import { createAgentTrace, type Cassette } from "@agenttrace/sdk";
+import { createObsyra, type Cassette } from "@obsyra/sdk";
 
 import { runAgent } from "../src/agent";
 import { createFakeOpenAI } from "../src/fake-openai";
@@ -22,7 +22,7 @@ describe("at.record and the server's cassette", { skip: TEST_DATABASE_URL === un
   });
 
   test("at.record's cassette deep-equals the server's, apart from exportedAt", async () => {
-    const at = createAgentTrace({ apiKey: server.apiKey, baseUrl: server.baseUrl });
+    const at = createObsyra({ apiKey: server.apiKey, baseUrl: server.baseUrl });
     // The default weather API times out once: an error span, and a retry.
     const recorded = await at.record(() => runAgent(at, createFakeOpenAI()));
     await at.shutdown();

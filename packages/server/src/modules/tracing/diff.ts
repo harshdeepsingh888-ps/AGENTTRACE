@@ -17,7 +17,7 @@ import type {
  * Compares two traces span by span: GET /v1/diff.
  *
  * Alignment: when head is a replay of base (its replayOf names base), each
- * head span is paired with the base span its agenttrace.replay.source_span_id
+ * head span is paired with the base span its obsyra.replay.source_span_id
  * names. Otherwise spans are paired by their path from the root, each step
  * "kind:name#n" (the n-th sibling of that kind and name), so the third
  * "tool:search" under "agent:plan" pairs with the third one there.

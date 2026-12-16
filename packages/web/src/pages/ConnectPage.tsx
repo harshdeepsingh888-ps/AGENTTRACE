@@ -6,7 +6,7 @@ import { useConnection } from "../connection/ConnectionProvider";
 
 /** Explains a failed connection check in terms of what to fix. */
 /**
- * `bundled`: this is the build an AgentTrace server serves, whose
+ * `bundled`: this is the build an Obsyra server serves, whose
  * Content-Security-Policy allows connections to that server only. Under
  * Vite's dev server a request to another origin needs CORS instead.
  */
@@ -36,7 +36,7 @@ export function describeConnectError(
   }
   if (isApiError(error, "not_found") || isApiError(error, "invalid_response")) {
     return (
-      `${baseUrl} does not look like an AgentTrace server: it has no /v1/traces API. ` +
+      `${baseUrl} does not look like an Obsyra server: it has no /v1/traces API. ` +
       "Check the URL; it is the server's address, such as http://localhost:4000."
     );
   }
@@ -98,10 +98,10 @@ export function ConnectPage() {
     <main className="mx-auto max-w-lg px-4 py-16">
       <h1 className="flex items-center gap-2 text-2xl font-semibold">
         <img src="/favicon.svg" alt="" className="h-7 w-7" />
-        Connect to AgentTrace
+        Connect to Obsyra
       </h1>
       <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-        Enter your AgentTrace server and an API key to see your agent&apos;s traces.
+        Enter your Obsyra server and an API key to see your agent&apos;s traces.
       </p>
 
       {notice && (

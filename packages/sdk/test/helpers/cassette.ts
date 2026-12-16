@@ -47,7 +47,7 @@ export function toCassette(spans: readonly ExportedSpan[], traceId?: string): Ca
     })
     .sort((a, b) => a.sequence - b.sequence);
   return {
-    format: "agenttrace.cassette",
+    format: "obsyra.cassette",
     version: 1,
     exportedAt: "2026-01-01T00:00:00.000Z",
     trace: {

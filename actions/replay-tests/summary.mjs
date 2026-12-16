@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Turns the JSON reports cassetteTest writes (AGENTTRACE_REPORT_DIR) into a
+// Turns the JSON reports cassetteTest writes (OBSYRA_REPORT_DIR) into a
 // Markdown table, appended to $GITHUB_STEP_SUMMARY, or printed when that is
 // not set. No dependencies: it runs with the Node on the runner.
 //
@@ -44,11 +44,11 @@ function calls(report) {
 /** The Markdown summary of `reports`. */
 export function renderSummary(reports) {
   if (reports.length === 0) {
-    return "### AgentTrace replay tests\n\nNo reports were written. Do the tests call cassetteTest from @agenttrace/sdk/testing?\n";
+    return "### Obsyra replay tests\n\nNo reports were written. Do the tests call cassetteTest from @obsyra/sdk/testing?\n";
   }
   const failed = reports.filter((report) => report.status !== "passed" && report.status !== "recorded");
   const lines = [
-    "### AgentTrace replay tests",
+    "### Obsyra replay tests",
     "",
     `${reports.length - failed.length} of ${reports.length} passed.`,
     "",
@@ -76,7 +76,7 @@ export function renderSummary(reports) {
 }
 
 function main() {
-  const dir = process.argv[2] ?? process.env.AGENTTRACE_REPORT_DIR ?? ".agenttrace/reports";
+  const dir = process.argv[2] ?? process.env.OBSYRA_REPORT_DIR ?? ".obsyra/reports";
   const markdown = renderSummary(readReports(dir));
   const target = process.env.GITHUB_STEP_SUMMARY;
   if (target) {

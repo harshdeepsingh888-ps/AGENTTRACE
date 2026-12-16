@@ -1,6 +1,6 @@
 # Self-hosting
 
-AgentTrace runs as one container, holding both the API and the web UI, next to a PostgreSQL database.
+Obsyra runs as one container, holding both the API and the web UI, next to a PostgreSQL database.
 
 | | Image or file |
 | --- | --- |
@@ -39,7 +39,7 @@ You need Docker with Compose v2. Run these from a checkout of this repository.
    docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project my-app
    ```
 
-Open http://localhost:4000 and paste the key into the viewer. Point the SDK at the server with `AGENTTRACE_BASE_URL=http://localhost:4000` and `AGENTTRACE_API_KEY`.
+Open http://localhost:4000 and paste the key into the viewer. Point the SDK at the server with `OBSYRA_BASE_URL=http://localhost:4000` and `OBSYRA_API_KEY`.
 
 What happens on start:
 - The server applies any pending migrations (`MIGRATE_ON_START=1`) before it listens.
@@ -61,14 +61,14 @@ What happens on start:
 | `PORT` | `4000` | The port the server listens on inside the container |
 | `MIGRATE_ON_START` | unset | `1` applies pending migrations before listening, and refuses to start if they fail. Migrations hold an advisory lock, so several replicas starting at once are safe |
 | `INGEST_MAX_BODY_BYTES` | `5242880` (5 MiB) | The largest `POST /v1/spans` body |
-| `AGENTTRACE_UI_DIR` | the built UI in the image | Serve the web UI from another folder |
-| `AGENTTRACE_ESTIMATE_COSTS` | `true` | `false` stops estimating the cost of LLM calls that report none. See [COSTS.md](COSTS.md) |
-| `AGENTTRACE_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [COSTS.md](COSTS.md#your-own-prices) |
-| `AGENTTRACE_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago. Checked hourly. `0` or unset keeps everything. See [Retention](#retention) |
+| `OBSYRA_UI_DIR` | the built UI in the image | Serve the web UI from another folder |
+| `OBSYRA_ESTIMATE_COSTS` | `true` | `false` stops estimating the cost of LLM calls that report none. See [COSTS.md](COSTS.md) |
+| `OBSYRA_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [COSTS.md](COSTS.md#your-own-prices) |
+| `OBSYRA_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago. Checked hourly. `0` or unset keeps everything. See [Retention](#retention) |
 
 `docker-compose.full.yml` reads two more variables:
-- `POSTGRES_PASSWORD`, default `agenttrace`. Change it.
-- `AGENTTRACE_PORT`, the host port, default `4000`.
+- `POSTGRES_PASSWORD`, default `obsyra`. Change it.
+- `OBSYRA_PORT`, the host port, default `4000`.
 
 The image never reads an `.env` file; `.dockerignore` keeps `.env` out of the build.
 
@@ -89,29 +89,31 @@ Neither returns versions, error messages or configuration. The image's `HEALTHCH
 
 ## Backups
 
-Everything AgentTrace stores is in PostgreSQL: projects, API key hashes, traces and spans.
+Everything Obsyra stores is in PostgreSQL: projects, API key hashes, traces and spans.
 
 Back up with `pg_dump` inside the database container, then copy the file out. This works the same in bash and PowerShell. PowerShell's `>` would re-encode the binary dump.
 
 ```bash
-docker compose -f docker-compose.full.yml exec postgres pg_dump -U postgres -d agenttrace -Fc -f /tmp/agenttrace.dump
-docker compose -f docker-compose.full.yml cp postgres:/tmp/agenttrace.dump ./agenttrace.dump
+docker compose -f docker-compose.full.yml exec postgres pg_dump -U postgres -d obsyra -Fc -f /tmp/obsyra.dump
+docker compose -f docker-compose.full.yml cp postgres:/tmp/obsyra.dump ./obsyra.dump
 ```
 
 `-Fc` is the custom format, compressed. To restore, copy the file in and use `pg_restore`:
 
 ```bash
-docker compose -f docker-compose.full.yml cp ./agenttrace.dump postgres:/tmp/agenttrace.dump
-docker compose -f docker-compose.full.yml exec postgres pg_restore -U postgres -d agenttrace --clean --if-exists /tmp/agenttrace.dump
+docker compose -f docker-compose.full.yml cp ./obsyra.dump postgres:/tmp/obsyra.dump
+docker compose -f docker-compose.full.yml exec postgres pg_restore -U postgres -d obsyra --clean --if-exists /tmp/obsyra.dump
 ```
+
+If the backup comes from an older version, restart the server afterwards (`docker compose -f docker-compose.full.yml restart server`): it updates the restored tables as it starts.
 
 API keys are stored as hashes, so a backup holds no usable key. It does hold every recorded prompt, input and output: protect it like the database itself.
 
 ## Retention
 
-Traces keep their full prompts and responses, so the database grows for as long as agents send them. AgentTrace keeps everything by default.
+Traces keep their full prompts and responses, so the database grows for as long as agents send them. Obsyra keeps everything by default.
 
-Set `AGENTTRACE_RETENTION_DAYS=30` to delete traces that started more than 30 days ago, with their spans:
+Set `OBSYRA_RETENTION_DAYS=30` to delete traces that started more than 30 days ago, with their spans:
 
 - **When:** the server sweeps a minute after it starts, then every hour.
 - **In batches:** it deletes at most 500 traces per transaction, oldest first, project by project.
@@ -134,7 +136,7 @@ It deletes in the same batches, with the same pauses.
 
 With Docker Compose, run it in the server container: `docker compose -f docker-compose.full.yml exec server npm run traces:prune -- --older-than 90`. On other platforms, run it in a shell on the running service, from the folder `/app/packages/server`.
 
-What deletion means for the rest of AgentTrace:
+What deletion means for the rest of Obsyra:
 
 - **Late spans:** a span that arrives for a trace after it was deleted starts that trace again, with only the spans that arrive from then on.
 - **Replays:** a replay whose source trace was deleted keeps working. Its banner says the server no longer has the source and offers no comparison. A diff with a deleted trace is a 404, as for any trace the server does not have.
@@ -169,7 +171,7 @@ The compose file publishes the server on `127.0.0.1` only. To serve other machin
 Caddy, which gets certificates on its own:
 
 ```text
-agenttrace.example.com {
+obsyra.example.com {
     reverse_proxy 127.0.0.1:4000
 }
 ```
@@ -179,7 +181,7 @@ nginx:
 ```nginx
 server {
     listen 443 ssl;
-    server_name agenttrace.example.com;
+    server_name obsyra.example.com;
     # ssl_certificate and ssl_certificate_key here
 
     client_max_body_size 6m;   # above INGEST_MAX_BODY_BYTES

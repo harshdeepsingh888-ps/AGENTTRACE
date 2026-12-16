@@ -15,7 +15,7 @@ import { ReplayDialog } from "./ReplayDialog";
 import { StatusBadge } from "./StatusBadge";
 import { TranscriptView } from "./TranscriptView";
 
-export const TRUNCATED_FIELDS_ATTRIBUTE = "agenttrace.truncated_fields";
+export const TRUNCATED_FIELDS_ATTRIBUTE = "obsyra.truncated_fields";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -67,12 +67,12 @@ function SpanErrorBox({ span }: { span: SpanOutlineNode }) {
   );
 }
 
-/** `{ "agenttrace.truncated": true, limitBytes, preview }`, the SDK's stand-in for an oversized value. */
+/** `{ "obsyra.truncated": true, limitBytes, preview }`, the SDK's stand-in for an oversized value. */
 function truncatedMarker(value: JsonValue | undefined): { limitBytes: number | null; preview: string } | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return null;
   }
-  if (value["agenttrace.truncated"] !== true) {
+  if (value["obsyra.truncated"] !== true) {
     return null;
   }
   return {

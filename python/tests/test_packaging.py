@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from agenttrace import SDK_VERSION
+from obsyra import SDK_VERSION
 
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 

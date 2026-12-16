@@ -1,7 +1,7 @@
 /**
  * Writes fixtures/contract/canonical.json, the vectors the Python SDK must
  * reproduce. Run after changing serialize.ts or canonical.ts:
- *   npm run contract:fixture -w @agenttrace/sdk
+ *   npm run contract:fixture -w @obsyra/sdk
  */
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

@@ -7,14 +7,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
-// These tests run the package's command, bin/agenttrace.js, which loads the
+// These tests run the package's command, bin/obsyra.js, which loads the
 // built dist/cli.js, as a user would.
-const BIN = path.resolve("bin/agenttrace.js");
+const BIN = path.resolve("bin/obsyra.js");
 const TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 const KEY = "at_test_key";
 
 const CASSETTE = {
-  format: "agenttrace.cassette",
+  format: "obsyra.cassette",
   version: 1,
   exportedAt: "2026-05-01T09:00:02.000Z",
   trace: {
@@ -50,7 +50,7 @@ let scratch: string;
 const requests: Array<{ url: string; authorization: string | undefined }> = [];
 
 before(async () => {
-  scratch = mkdtempSync(path.join(tmpdir(), "agenttrace-cli-"));
+  scratch = mkdtempSync(path.join(tmpdir(), "obsyra-cli-"));
   server = createServer((request, response) => {
     requests.push({ url: request.url ?? "", authorization: request.headers.authorization });
     const send = (status: number, body: unknown) => {
@@ -84,7 +84,7 @@ function run(args: string[], env: Record<string, string | undefined> = {}, cwd =
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [BIN, ...args], {
       cwd,
-      env: { ...process.env, AGENTTRACE_BASE_URL: baseUrl, AGENTTRACE_API_KEY: KEY, ...env },
+      env: { ...process.env, OBSYRA_BASE_URL: baseUrl, OBSYRA_API_KEY: KEY, ...env },
     });
     let stdout = "";
     let stderr = "";
@@ -98,8 +98,8 @@ function run(args: string[], env: Record<string, string | undefined> = {}, cwd =
 test("--help and --version exit 0; no command prints the help and exits 2", async () => {
   const help = await run(["--help"]);
   assert.equal(help.code, 0);
-  assert.match(help.stdout, /agenttrace pull <traceId> \[-o <file>\]/);
-  assert.match(help.stdout, /AGENTTRACE_API_KEY/);
+  assert.match(help.stdout, /obsyra pull <traceId> \[-o <file>\]/);
+  assert.match(help.stdout, /OBSYRA_API_KEY/);
 
   const version = await run(["--version"]);
   assert.equal(version.code, 0);
@@ -110,11 +110,11 @@ test("--help and --version exit 0; no command prints the help and exits 2", asyn
   assert.match(none.stdout, /Usage:/);
 });
 
-test("pull saves the cassette under .agenttrace/cassettes by the root's name and the trace id", async () => {
+test("pull saves the cassette under .obsyra/cassettes by the root's name and the trace id", async () => {
   const dir = mkdtempSync(path.join(scratch, "pull-"));
   const result = await run(["pull", TRACE_ID.toUpperCase()], {}, dir);
   assert.equal(result.code, 0, result.stderr);
-  const file = path.join(dir, ".agenttrace", "cassettes", "weather-agent-4bf92f35.cassette.json");
+  const file = path.join(dir, ".obsyra", "cassettes", "weather-agent-4bf92f35.cassette.json");
   assert.match(result.stdout, /Saved trace 4bf92f3577b34da6a3ce929d0e0e4736 \(4 spans\)/);
   const text = readFileSync(file, "utf8");
   assert.deepEqual(JSON.parse(text), CASSETTE);
@@ -130,9 +130,9 @@ test("pull -o writes where it is told, creating the folders", async () => {
 });
 
 test("pull: 401, 404 and 409 fail with exit 1 and say why", async () => {
-  const unauthorized = await run(["pull", TRACE_ID], { AGENTTRACE_API_KEY: "wrong" });
+  const unauthorized = await run(["pull", TRACE_ID], { OBSYRA_API_KEY: "wrong" });
   assert.equal(unauthorized.code, 1);
-  assert.match(unauthorized.stderr, /refused the API key \(401\)\. Check AGENTTRACE_API_KEY/);
+  assert.match(unauthorized.stderr, /refused the API key \(401\)\. Check OBSYRA_API_KEY/);
   assert.doesNotMatch(unauthorized.stderr, /wrong/, "the key is never printed");
 
   const missing = await run(["pull", "0000000000000000000000000000dead"]);
@@ -142,13 +142,13 @@ test("pull: 401, 404 and 409 fail with exit 1 and say why", async () => {
   const conflict = await run(["pull", "00000000000000000000000000000409"]);
   assert.equal(conflict.code, 1);
   assert.match(conflict.stderr, /cannot be downloaded as a cassette \(409 trace_incomplete\): Trace has no root span yet/);
-  assert.equal(existsSync(path.join(scratch, ".agenttrace")), false, "nothing is written on failure");
+  assert.equal(existsSync(path.join(scratch, ".obsyra")), false, "nothing is written on failure");
 });
 
 test("pull: an unreachable server fails with exit 1", async () => {
-  const result = await run(["pull", TRACE_ID], { AGENTTRACE_BASE_URL: "http://127.0.0.1:9" });
+  const result = await run(["pull", TRACE_ID], { OBSYRA_BASE_URL: "http://127.0.0.1:9" });
   assert.equal(result.code, 1);
-  assert.match(result.stderr, /Could not reach the AgentTrace server at http:\/\/127\.0\.0\.1:9/);
+  assert.match(result.stderr, /Could not reach the Obsyra server at http:\/\/127\.0\.0\.1:9/);
 });
 
 test("wrong arguments and a missing key exit 2", async () => {
@@ -163,9 +163,9 @@ test("wrong arguments and a missing key exit 2", async () => {
     assert.equal(result.code, 2, `${args.join(" ")}: ${result.stderr}`);
     assert.match(result.stderr, message);
   }
-  const noKey = await run(["pull", TRACE_ID], { AGENTTRACE_API_KEY: "" });
+  const noKey = await run(["pull", TRACE_ID], { OBSYRA_API_KEY: "" });
   assert.equal(noKey.code, 2);
-  assert.match(noKey.stderr, /AGENTTRACE_API_KEY is not set/);
+  assert.match(noKey.stderr, /OBSYRA_API_KEY is not set/);
 });
 
 test("inspect prints the tree: kind, name, status, tokens", async () => {
@@ -195,20 +195,20 @@ test("inspect fails with exit 1 on a missing file, bad JSON or another format", 
   writeFileSync(other, JSON.stringify({ format: "something-else" }));
   const otherRun = await run(["inspect", other]);
   assert.equal(otherRun.code, 1);
-  assert.match(otherRun.stderr, /not an AgentTrace cassette/);
+  assert.match(otherRun.stderr, /not an Obsyra cassette/);
 });
 
 test("the command's file is committed, so npm links it in a fresh clone", () => {
   const manifest = JSON.parse(readFileSync("package.json", "utf8")) as { bin: Record<string, string>; files: string[] };
-  assert.deepEqual(manifest.bin, { agenttrace: "bin/agenttrace.js" });
+  assert.deepEqual(manifest.bin, { obsyra: "bin/obsyra.js" });
   assert.ok(manifest.files.includes("bin"));
 });
 
 test("before the build, the command says what to run", async () => {
   const bin = path.join(scratch, "unbuilt", "bin");
   mkdirSync(bin, { recursive: true });
-  copyFileSync(BIN, path.join(bin, "agenttrace.js"));
-  const child = spawn(process.execPath, [path.join(bin, "agenttrace.js"), "--help"]);
+  copyFileSync(BIN, path.join(bin, "obsyra.js"));
+  const child = spawn(process.execPath, [path.join(bin, "obsyra.js"), "--help"]);
   let stderr = "";
   child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
   const code = await new Promise((resolve) => child.on("close", resolve));

@@ -1,7 +1,7 @@
 {
-  "name": "@agenttrace/sdk",
+  "name": "@obsyra/sdk",
   "version": "0.2.0",
-  "description": "TypeScript SDK that records agent steps, LLM calls and tool calls as AgentTrace spans",
+  "description": "TypeScript SDK that records agent steps, LLM calls and tool calls as Obsyra spans",
   "keywords": [
     "agents",
     "llm",

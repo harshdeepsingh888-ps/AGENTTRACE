@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createAgentTrace } from "@agenttrace/sdk";
-import { cassetteTest } from "@agenttrace/sdk/testing";
+import { createObsyra } from "@obsyra/sdk";
+import { cassetteTest } from "@obsyra/sdk/testing";
 
 import { createFixedWeatherApi, runAgent } from "../src/agent";
 import { createFakeOpenAI } from "../src/fake-openai";
@@ -13,9 +13,9 @@ import { createFakeOpenAI } from "../src/fake-openai";
 
 test("the weather agent still does what its cassette recorded", async () => {
   // No API key and no server: the cassette is all the test needs.
-  const at = createAgentTrace({ enabled: false });
+  const at = createObsyra({ enabled: false });
   const { value, recorded, replay } = await cassetteTest({
-    agentTrace: at,
+    obsyra: at,
     cassette: "test/cassettes/weather.cassette.json",
     run: () => runAgent(at, createFakeOpenAI(), { weatherApi: createFixedWeatherApi() }),
   });

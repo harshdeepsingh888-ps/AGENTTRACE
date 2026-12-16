@@ -30,9 +30,9 @@ import {
   serializePayload,
 } from "./serialize";
 import type {
-  AgentTrace,
-  AgentTraceOptions,
-  AgentTraceStats,
+  Obsyra,
+  ObsyraOptions,
+  ObsyraStats,
   ExportedSpan,
   JsonObject,
   JsonValue,
@@ -259,7 +259,7 @@ export class RecordingSpan {
   }
 
   /**
-   * For attributes the SDK records itself (agenttrace.*, gen_ai.*). Their
+   * For attributes the SDK records itself (obsyra.*, gen_ai.*). Their
    * values can still come from a provider's response, so they are cleaned
    * like labels.
    */
@@ -409,7 +409,7 @@ function cleanSdkValue(value: JsonValue): JsonValue {
   return value;
 }
 
-/** The part of an AgentTrace the LLM wrappers build on. */
+/** The part of an Obsyra the LLM wrappers build on. */
 export class Tracer {
   readonly storage = new AsyncLocalStorage<SpanContext>();
   /** False when disabled, and from shutdown() on. */
@@ -575,7 +575,7 @@ export class Tracer {
       span.setModel(model ?? undefined, provider ?? undefined);
       outcome = replay.session.servedOutcome(replay.source);
     } else {
-      outcome = { ok: false, error: replay.error ?? new Error("agenttrace: replay refused this call") };
+      outcome = { ok: false, error: replay.error ?? new Error("obsyra: replay refused this call") };
     }
     span.end(outcome);
     if (outcome.ok) {
@@ -609,7 +609,7 @@ export class Tracer {
     );
   }
 
-  /** at.record: see AgentTrace.record. Rejects only with ReplaySetupError. */
+  /** at.record: see Obsyra.record. Rejects only with ReplaySetupError. */
   async record<T>(fn: unknown): Promise<RecordResult<Awaited<T>>> {
     if (typeof fn !== "function") {
       throw new ReplaySetupError("invalid_options", "at.record: the argument must be the function to record");
@@ -642,7 +642,7 @@ export class Tracer {
   }
 
   /**
-   * at.replay: see AgentTrace.replay. Rejects only with ReplaySetupError,
+   * at.replay: see Obsyra.replay. Rejects only with ReplaySetupError,
    * before fn runs. With a recorder (cassetteTest), the replay trace is also
    * collected, as at.record collects one.
    */
@@ -710,15 +710,15 @@ function splitArguments(
     : { options: readSpanOptions(optionsOrFn), fn: maybeFn };
 }
 
-const internals = new WeakMap<AgentTrace, Tracer>();
+const internals = new WeakMap<Obsyra, Tracer>();
 let defaultTracer: Tracer | undefined;
 
-/** The Tracer behind an AgentTrace, for the LLM wrappers. */
-export function tracerOf(agentTrace: AgentTrace): Tracer | undefined {
-  return internals.get(agentTrace);
+/** The Tracer behind an Obsyra, for the LLM wrappers. */
+export function tracerOf(obsyra: Obsyra): Tracer | undefined {
+  return internals.get(obsyra);
 }
 
-/** The most recently created AgentTrace's Tracer: the wrappers' default. */
+/** The most recently created Obsyra's Tracer: the wrappers' default. */
 export function getDefaultTracer(): Tracer | undefined {
   return defaultTracer;
 }
@@ -736,7 +736,7 @@ export interface TracerDeps {
   fetchCassette?: CassetteFetch;
 }
 
-function buildTracer(options: AgentTraceOptions, deps: TracerDeps): Tracer {
+function buildTracer(options: ObsyraOptions, deps: TracerDeps): Tracer {
   const report = createReport(options.logger);
   const env = deps.env ?? (typeof process === "undefined" ? {} : process.env);
   const resolved = resolveConfig(options, env, report);
@@ -756,15 +756,15 @@ function buildTracer(options: AgentTraceOptions, deps: TracerDeps): Tracer {
   return new Tracer(config, report, exporter, deps.random, deps.fetchCassette);
 }
 
-/** createAgentTrace with test seams; the public one passes none. */
-export function createAgentTraceWith(options: AgentTraceOptions, deps: TracerDeps): AgentTrace {
+/** createObsyra with test seams; the public one passes none. */
+export function createObsyraWith(options: ObsyraOptions, deps: TracerDeps): Obsyra {
   let tracer: Tracer;
   try {
     tracer = buildTracer(isRecord(options) ? options : {}, deps);
   } catch (error) {
     // Unreachable in practice; if it happens, run user code untraced.
     const report = createReport(undefined);
-    report("internal", "AgentTrace could not start and records nothing", error);
+    report("internal", "Obsyra could not start and records nothing", error);
     tracer = buildTracer({ enabled: false, logger: () => {} }, deps);
   }
 
@@ -773,7 +773,7 @@ export function createAgentTraceWith(options: AgentTraceOptions, deps: TracerDep
       const { options, fn } = splitArguments(optionsOrFn, maybeFn);
       if (typeof fn !== "function") {
         return Promise.reject(
-          new TypeError(`agenttrace: ${newTrace ? "trace" : "span"}() needs a function to run`),
+          new TypeError(`obsyra: ${newTrace ? "trace" : "span"}() needs a function to run`),
         );
       }
       const request: StartSpanRequest = {
@@ -794,9 +794,9 @@ export function createAgentTraceWith(options: AgentTraceOptions, deps: TracerDep
       });
     };
 
-  const agentTrace: AgentTrace = {
-    trace: traceOrSpan(true, "agent") as AgentTrace["trace"],
-    span: traceOrSpan(false, "function") as AgentTrace["span"],
+  const obsyra: Obsyra = {
+    trace: traceOrSpan(true, "agent") as Obsyra["trace"],
+    span: traceOrSpan(false, "function") as Obsyra["span"],
 
     wrap<A extends unknown[], R>(fn: (...args: A) => R, options?: WrapOptions) {
       if (typeof fn !== "function") {
@@ -841,7 +841,7 @@ export function createAgentTraceWith(options: AgentTraceOptions, deps: TracerDep
       return tracer.exporter?.shutdown() ?? Promise.resolve();
     },
 
-    stats(): AgentTraceStats {
+    stats(): ObsyraStats {
       return tracer.exporter?.stats() ?? { queuedSpans: 0, exportedSpans: 0, droppedSpans: 0 };
     },
 
@@ -854,9 +854,9 @@ export function createAgentTraceWith(options: AgentTraceOptions, deps: TracerDep
     },
   };
 
-  internals.set(agentTrace, tracer);
+  internals.set(obsyra, tracer);
   defaultTracer = tracer;
-  return agentTrace;
+  return obsyra;
 }
 
 /**
@@ -864,6 +864,6 @@ export function createAgentTraceWith(options: AgentTraceOptions, deps: TracerDep
  * `enabled: false`, it warns once and every method does nothing beyond
  * running the functions it is given.
  */
-export function createAgentTrace(options: AgentTraceOptions = {}): AgentTrace {
-  return createAgentTraceWith(options, {});
+export function createObsyra(options: ObsyraOptions = {}): Obsyra {
+  return createObsyraWith(options, {});
 }

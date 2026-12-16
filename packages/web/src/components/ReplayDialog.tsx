@@ -45,7 +45,7 @@ export function ReplayDialog({ traceId, span, plan, onClose }: ReplayDialogProps
       onClose={onClose}
       description={
         <p>
-          Run this where your agent runs, with the AgentTrace SDK set up. Steps before this span are served from this
+          Run this where your agent runs, with the Obsyra SDK set up. Steps before this span are served from this
           recording, with no network calls and no cost; this span and everything after it run live. The replay is
           recorded as a new trace you can compare with this one.
         </p>

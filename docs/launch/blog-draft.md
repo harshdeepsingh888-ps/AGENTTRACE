@@ -10,13 +10,13 @@ You fix the code, and now you want to know whether the fix works. That leaves tw
   - The model may not even take the same path to step 7.
 - **Mock everything by hand.** You write fakes for each call before step 7, and they drift from what really happened.
 
-AgentTrace takes a third path: **replay the recorded run from the step that broke.**
+Obsyra takes a third path: **replay the recorded run from the step that broke.**
 
 ## Record, then replay from step N
 
 The SDK records every agent step, LLM call and tool call as a span, with its input and output. Wrapping your client is enough:
 - `wrapOpenAI` or `wrapAnthropic` for those clients;
-- `agentTraceMiddleware` and `traceTools` for the Vercel AI SDK;
+- `obsyraMiddleware` and `traceTools` for the Vercel AI SDK;
 - `at.wrap` for your own functions.
 
 To replay from a span, run your agent inside `at.replay`:
@@ -55,7 +55,7 @@ The diff page puts the two runs side by side:
 
 A recording you can replay is also a regression test.
 
-`cassetteTest` from `@agenttrace/sdk/testing` saves a run to a cassette file:
+`cassetteTest` from `@obsyra/sdk/testing` saves a run to a cassette file:
 - You commit the file.
 - Every test run replays it offline: no API key, no model, no network.
 - The test fails, with a line diff, when the agent:
@@ -65,11 +65,11 @@ A recording you can replay is also a regression test.
   - returns something else.
 
 Under the hood:
-- **Recording** is one environment variable, `AGENTTRACE_RECORD=all`.
+- **Recording** is one environment variable, `OBSYRA_RECORD=all`.
 - **Pulling a trace from the server:**
 
   ```bash
-  npx agenttrace pull <traceId>
+  npx obsyra pull <traceId>
   ```
 
 - **In GitHub Actions**, a composite action runs the cassette tests and writes a summary table to the job summary.
@@ -90,7 +90,7 @@ Three ideas carry the design:
 
 ## What it is not
 
-AgentTrace is not:
+Obsyra is not:
 - **A durable-execution engine.** Temporal does that well.
 - **A framework.** LangGraph's checkpoints serve agents built on LangGraph.
 - **An eval platform.**

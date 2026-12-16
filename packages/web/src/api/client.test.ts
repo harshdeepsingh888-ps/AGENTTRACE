@@ -157,7 +157,7 @@ describe("normalizeBaseUrl", () => {
   test.each([
     ["http://localhost:4000", "http://localhost:4000"],
     ["  http://localhost:4000/ ", "http://localhost:4000"],
-    ["https://example.com/agenttrace//", "https://example.com/agenttrace"],
+    ["https://example.com/obsyra//", "https://example.com/obsyra"],
     ["HTTP://LOCALHOST:4000", "http://localhost:4000"],
   ])("%s → %s", (input, expected) => {
     expect(normalizeBaseUrl(input)).toBe(expected);

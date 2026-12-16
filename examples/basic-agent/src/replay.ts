@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { createAgentTrace, ReplaySetupError, type ReplayResult, type ReplayStep } from "@agenttrace/sdk";
+import { createObsyra, ReplaySetupError, type ReplayResult, type ReplayStep } from "@obsyra/sdk";
 
 import { createFixedWeatherApi, runAgent, type AgentResult } from "./agent";
 import { createFakeOpenAI } from "./fake-openai";
@@ -134,15 +134,15 @@ async function main(): Promise<number> {
     console.error("  spanId:  16 lowercase hex characters; default: the get_weather call that failed");
     return 1;
   }
-  const apiKey = process.env.AGENTTRACE_API_KEY?.trim() ?? "";
+  const apiKey = process.env.OBSYRA_API_KEY?.trim() ?? "";
   if (apiKey === "") {
-    console.error("AGENTTRACE_API_KEY is not set: put the key you recorded with in .env.");
+    console.error("OBSYRA_API_KEY is not set: put the key you recorded with in .env.");
     return 1;
   }
-  const baseUrl = (process.env.AGENTTRACE_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
+  const baseUrl = (process.env.OBSYRA_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
 
-  // Reads AGENTTRACE_API_KEY and AGENTTRACE_BASE_URL.
-  const at = createAgentTrace();
+  // Reads OBSYRA_API_KEY and OBSYRA_BASE_URL.
+  const at = createObsyra();
   try {
     const fromSpanId = spanArg ?? (await defaultSpanId(baseUrl, apiKey, traceId));
     console.log(`Replaying trace ${traceId} from span ${fromSpanId}, with the weather API fixed.\n`);

@@ -98,7 +98,7 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | und
   let output = "";
   const server = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
     cwd: SERVER_DIR,
-    env: { ...env, PORT: String(E2E_PORT), AGENTTRACE_UI_DIR: path.join(WEB_DIR, "dist") },
+    env: { ...env, PORT: String(E2E_PORT), OBSYRA_UI_DIR: path.join(WEB_DIR, "dist") },
     stdio: ["ignore", "pipe", "pipe"],
   });
   server.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
@@ -112,13 +112,13 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | und
   try {
     await waitForHealth(30_000, () => output);
 
-    const exampleEnv = { ...env, AGENTTRACE_API_KEY: apiKey, AGENTTRACE_BASE_URL: E2E_BASE_URL };
+    const exampleEnv = { ...env, OBSYRA_API_KEY: apiKey, OBSYRA_BASE_URL: E2E_BASE_URL };
     let traceId = "";
     for (let run = 0; run < EXAMPLE_RUNS; run += 1) {
       traceId = runExample(exampleEnv, () => output);
     }
 
-    const replayEnv = { ...env, AGENTTRACE_API_KEY: replayApiKey, AGENTTRACE_BASE_URL: E2E_BASE_URL };
+    const replayEnv = { ...env, OBSYRA_API_KEY: replayApiKey, OBSYRA_BASE_URL: E2E_BASE_URL };
     const sourceTraceId = runExample(replayEnv, () => output);
     const replay = check("Replaying the example agent", runTs(EXAMPLE_DIR, "src/replay.ts", [sourceTraceId], replayEnv));
     const replayTraceId = /Replay trace ID: ([0-9a-f]{32}) \(4 spans sent, 0 dropped\)/.exec(replay)?.[1];

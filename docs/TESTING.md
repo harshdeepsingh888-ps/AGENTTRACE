@@ -11,13 +11,13 @@ longer does what it did:
 ## The workflow
 
 ```ts
-import { createAgentTrace } from "@agenttrace/sdk";
-import { cassetteTest } from "@agenttrace/sdk/testing";
+import { createObsyra } from "@obsyra/sdk";
+import { cassetteTest } from "@obsyra/sdk/testing";
 
 test("the weather agent", async () => {
-  const at = createAgentTrace({ enabled: false }); // no key, nothing sent
+  const at = createObsyra({ enabled: false }); // no key, nothing sent
   const { value } = await cassetteTest({
-    agentTrace: at,
+    obsyra: at,
     cassette: "test/cassettes/weather.cassette.json",
     run: () => runAgent(at, "Do I need an umbrella in Oslo?"),
   });
@@ -25,7 +25,7 @@ test("the weather agent", async () => {
 });
 ```
 
-1. **Record once.** Run the test with `AGENTTRACE_RECORD=missing`. The run
+1. **Record once.** Run the test with `OBSYRA_RECORD=missing`. The run
    is live: it calls your real model and tools. Its first trace is written
    to the cassette file.
 2. **Commit the cassette.**
@@ -41,7 +41,7 @@ test("the weather agent", async () => {
    - **Another output:** the root span's output differs, compared as
      canonical JSON and shown as a line diff. Turn this off with
      `compareOutput: false`.
-4. **After an intended change, record again.** Use `AGENTTRACE_RECORD=all`,
+4. **After an intended change, record again.** Use `OBSYRA_RECORD=all`,
    then review the cassette's diff like code.
 
 A divergence stops the run at the call that diverged. That call never runs
@@ -53,7 +53,7 @@ under `node:test`, vitest and jest. When the cassette passes, it resolves to
 
 ## Record modes
 
-| `record` (or `AGENTTRACE_RECORD`) | Cassette file exists | Cassette file missing |
+| `record` (or `OBSYRA_RECORD`) | Cassette file exists | Cassette file missing |
 | --- | --- | --- |
 | `none` (default) | replay | fail: record it first |
 | `missing` | replay | record |
@@ -74,17 +74,17 @@ script, use a node launcher, as this repository's
 {
   "scripts": {
     "test": "tsx --test test/*.test.ts",
-    "record": "node scripts/with-env.mjs AGENTTRACE_RECORD=all -- tsx --test test/agent.cassette.test.ts"
+    "record": "node scripts/with-env.mjs OBSYRA_RECORD=all -- tsx --test test/agent.cassette.test.ts"
   }
 }
 ```
 
-In a shell, `$env:AGENTTRACE_RECORD = "all"` (PowerShell) or
-`export AGENTTRACE_RECORD=all` (bash) does the same.
+In a shell, `$env:OBSYRA_RECORD = "all"` (PowerShell) or
+`export OBSYRA_RECORD=all` (bash) does the same.
 
 ## Reports for CI
 
-With `AGENTTRACE_REPORT_DIR` set, each `cassetteTest` writes
+With `OBSYRA_REPORT_DIR` set, each `cassetteTest` writes
 `<dir>/<name>.json`. The file has:
 - the test's `name` and `cassette` path;
 - its `status`: `passed`, `failed` or `recorded`;

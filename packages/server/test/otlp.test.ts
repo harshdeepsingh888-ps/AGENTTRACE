@@ -211,7 +211,7 @@ test("a wrong or missing key is a 401 Status, before the body is read", async (t
   const wrong = await post(JSON.stringify(fixture("genai-semconv.json")), { authorization: "Bearer at_wrong" });
   assert.equal(wrong.status, 401);
   assert.equal(wrong.body.code, 16);
-  assert.equal(wrong.headers.get("www-authenticate"), 'Bearer realm="agenttrace"');
+  assert.equal(wrong.headers.get("www-authenticate"), 'Bearer realm="obsyra"');
   const missing = await post("{}", { authorization: "" });
   assert.equal(missing.status, 401);
   assert.equal(batches.length, 0);
@@ -414,7 +414,7 @@ test("other names for the cache counts and the served tier are copied to ours; o
         {
           attributes: {
             "openai.response.service_tier": { stringValue: "priority" },
-            "agenttrace.llm.service_tier": { stringValue: "default" },
+            "obsyra.llm.service_tier": { stringValue: "default" },
           },
         },
         { attributes: { "openai.request.service_tier": { stringValue: "priority" } } },
@@ -444,11 +444,11 @@ test("other names for the cache counts and the served tier are copied to ours; o
     "gen_ai.usage.cache_creation.input_tokens": 200,
   });
   assert.deepEqual(attributesOf(3), { "gen_ai.operation.name": "chat", "ai.usage.cachedInputTokens": 600 });
-  assert.equal(attributesOf(4)?.["agenttrace.llm.service_tier"], "priority");
+  assert.equal(attributesOf(4)?.["obsyra.llm.service_tier"], "priority");
   assert.equal(attributesOf(4)?.["openai.response.service_tier"], "priority");
-  assert.equal(attributesOf(5)?.["agenttrace.llm.service_tier"], "flex");
-  assert.equal(attributesOf(6)?.["agenttrace.llm.service_tier"], "default");
-  assert.equal(attributesOf(7)?.["agenttrace.llm.service_tier"], undefined);
+  assert.equal(attributesOf(5)?.["obsyra.llm.service_tier"], "flex");
+  assert.equal(attributesOf(6)?.["obsyra.llm.service_tier"], "default");
+  assert.equal(attributesOf(7)?.["obsyra.llm.service_tier"], undefined);
   assert.equal(attributesOf(8)?.["gen_ai.usage.cache_creation.input_tokens"], "400");
 });
 

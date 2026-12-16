@@ -1,6 +1,6 @@
 import type { RecordResult, ReplayOptions, ReplayResult } from "./replay/types";
 
-/** Kinds the AgentTrace server accepts. */
+/** Kinds the Obsyra server accepts. */
 export type SpanKind = "agent" | "llm" | "tool" | "retrieval" | "function";
 
 export type SpanStatus = "ok" | "error";
@@ -52,7 +52,7 @@ export interface SpanHandle {
 }
 
 /** Something that went wrong inside the SDK. It never reaches user code. */
-export interface AgentTraceProblem {
+export interface ObsyraProblem {
   type: ProblemType;
   message: string;
   error?: unknown;
@@ -75,7 +75,7 @@ export type ProblemType =
  * those). The default writes each problem type once to console.warn, so a
  * failure on every span does not flood the logs.
  */
-export type AgentTraceLogger = (problem: AgentTraceProblem) => void;
+export type ObsyraLogger = (problem: ObsyraProblem) => void;
 
 /** Minimal fetch: the global fetch fits, and so does a test double. */
 export type FetchLike = (
@@ -107,10 +107,10 @@ export interface Clock {
   clearTimeout(handle: TimerHandle): void;
 }
 
-export interface AgentTraceOptions {
-  /** Defaults to the AGENTTRACE_API_KEY environment variable. */
+export interface ObsyraOptions {
+  /** Defaults to the OBSYRA_API_KEY environment variable. */
   apiKey?: string;
-  /** Defaults to AGENTTRACE_BASE_URL, then http://localhost:4000. */
+  /** Defaults to OBSYRA_BASE_URL, then http://localhost:4000. */
   baseUrl?: string;
   /** false turns the SDK into a no-op. Default true. */
   enabled?: boolean;
@@ -126,14 +126,14 @@ export interface AgentTraceOptions {
   maxBatchBytes?: number;
   /** How long a span waits before it is sent. Default 1000 ms. */
   flushIntervalMs?: number;
-  logger?: AgentTraceLogger;
+  logger?: ObsyraLogger;
   /** For tests and custom transports. Defaults to the global fetch. */
   fetch?: FetchLike;
   /** For tests. Defaults to performance.now() timing and Node timers. */
   clock?: Clock;
 }
 
-export interface AgentTraceStats {
+export interface ObsyraStats {
   /** Spans waiting to be sent. */
   queuedSpans: number;
   /** Spans the server accepted. */
@@ -151,7 +151,7 @@ export interface WrapOptions {
   replay?: "cache" | "rerun";
 }
 
-export interface AgentTrace {
+export interface Obsyra {
   /** Runs fn as the root span of a new trace. */
   trace<T>(name: string, fn: (span: SpanHandle) => T): Promise<Awaited<T>>;
   trace<T>(name: string, options: SpanOptions, fn: (span: SpanHandle) => T): Promise<Awaited<T>>;
@@ -168,7 +168,7 @@ export interface AgentTrace {
   flush(): Promise<void>;
   /** Flushes, then stops: later spans run but are not recorded. Never rejects. */
   shutdown(): Promise<void>;
-  stats(): AgentTraceStats;
+  stats(): ObsyraStats;
   /**
    * Runs fn again with the recorded trace standing in for every step before
    * `fromSpanId`: those llm, tool and retrieval calls return their recorded
@@ -183,7 +183,7 @@ export interface AgentTrace {
    * Runs fn live and returns the first trace it started as a cassette,
    * the one the server would return for it, once every span of that trace
    * has ended. Needs no API key or server: the trace is also sent when the
-   * AgentTrace has one. Rejects only with ReplaySetupError: inside at.replay
+   * Obsyra has one. Rejects only with ReplaySetupError: inside at.replay
    * or another at.record, or when fn started no trace. See docs/TESTING.md.
    */
   record<T>(fn: () => T | Promise<T>): Promise<RecordResult<Awaited<T>>>;

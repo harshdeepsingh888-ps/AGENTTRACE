@@ -4,7 +4,7 @@ import { canonicalSha256 } from "./canonical";
 import type { JsonObject, JsonValue } from "./types";
 
 /**
- * Turns arbitrary values into JSON the AgentTrace server stores as is.
+ * Turns arbitrary values into JSON the Obsyra server stores as is.
  * Every rule here exists because the server (or Postgres behind it) would
  * reject the whole batch otherwise, or because JSON.stringify would throw
  * or silently lose information.
@@ -21,7 +21,7 @@ export const MAX_ERROR_TEXT_LENGTH = 32 * 1024;
 export const MAX_DEPTH = 64;
 
 /** Key of the object that replaces a payload over maxPayloadBytes. */
-export const TRUNCATED_KEY = "agenttrace.truncated";
+export const TRUNCATED_KEY = "obsyra.truncated";
 /**
  * Key, in that object, of the SHA-256 of the whole payload as canonical
  * JSON (see canonical.ts): replay compares inputs by it, since the

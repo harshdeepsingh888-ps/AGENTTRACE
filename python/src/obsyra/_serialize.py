@@ -1,4 +1,4 @@
-"""Turns arbitrary Python values into JSON the AgentTrace server stores as is.
+"""Turns arbitrary Python values into JSON the Obsyra server stores as is.
 
 A port of packages/sdk/src/serialize.ts. Lengths are measured as the server
 and the TypeScript SDK measure them, in UTF-16 code units, so a value cut or
@@ -40,7 +40,7 @@ MAX_LABEL_LENGTH = 256
 MAX_ERROR_TEXT_LENGTH = 32 * 1024
 MAX_DEPTH = 64
 
-TRUNCATED_KEY = "agenttrace.truncated"
+TRUNCATED_KEY = "obsyra.truncated"
 TRUNCATED_SHA256_KEY = "sha256"
 TRUNCATED_HASH_LIMIT_FACTOR = 8
 

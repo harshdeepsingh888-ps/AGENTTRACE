@@ -13,14 +13,14 @@ const fromRequire = require(path.join(root, "dist", "index.js"));
 const fromImport = await import(new URL("../dist/index.mjs", import.meta.url).href);
 
 for (const exports of [fromRequire, fromImport]) {
-  for (const name of ["createAgentTrace", "wrapOpenAI", "wrapAnthropic"]) {
+  for (const name of ["createObsyra", "wrapOpenAI", "wrapAnthropic"]) {
     assert.equal(typeof exports[name], "function", name);
   }
   assert.equal(typeof exports.SDK_VERSION, "string");
 }
 assert.deepEqual(Object.keys(fromRequire).sort(), Object.keys(fromImport).sort());
 
-// @agenttrace/sdk/testing, in both formats.
+// @obsyra/sdk/testing, in both formats.
 const testingRequire = require(path.join(root, "dist", "testing.js"));
 const testingImport = await import(new URL("../dist/testing.mjs", import.meta.url).href);
 for (const exports of [testingRequire, testingImport]) {
@@ -49,17 +49,17 @@ for (const file of readdirSync(path.join(root, "dist")).filter((name) => /\.m?js
 }
 
 // The built SDK runs: disabled (no key), it still runs the function.
-const at = fromRequire.createAgentTrace({ logger: () => {} });
+const at = fromRequire.createObsyra({ logger: () => {} });
 assert.equal(await at.trace("smoke", () => 42), 42);
 
-// testing sees the AgentTrace the main entry made (one shared tracer chunk),
+// testing sees the Obsyra the main entry made (one shared tracer chunk),
 // in both formats: a record and a replay of one trace, no file written.
 for (const [main, testing] of [[fromRequire, testingRequire], [fromImport, testingImport]]) {
-  const keyless = main.createAgentTrace({ logger: () => {} });
+  const keyless = main.createObsyra({ logger: () => {} });
   const recorded = await keyless.record(() => keyless.trace("smoke", () => 42));
   assert.equal(recorded.cassette.spans.length, 1);
   await assert.rejects(
-    testing.cassetteTest({ agentTrace: keyless, cassette: path.join(root, "dist", "no.cassette.json"), run: () => 1, record: "none" }),
+    testing.cassetteTest({ obsyra: keyless, cassette: path.join(root, "dist", "no.cassette.json"), run: () => 1, record: "none" }),
     (error) => error instanceof testing.CassetteTestError && /no cassette/.test(error.message),
   );
 }

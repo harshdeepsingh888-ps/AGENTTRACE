@@ -1,8 +1,8 @@
-"""A small weather agent traced with the AgentTrace Python SDK: the Python twin of examples/basic-agent.
+"""A small weather agent traced with the Obsyra Python SDK: the Python twin of examples/basic-agent.
 
 agent -> llm (asks for get_weather) -> tool (times out) -> tool (retried, succeeds) -> llm (answers).
-Every step is a span: the agent through at.trace, the LLM calls through wrap_openai, the tool through
-at.wrap. The tool is kind "tool", so a replay serves it from the recording before the replay point
+Every step is a span: the agent through obs.trace, the LLM calls through wrap_openai, the tool through
+obs.wrap. The tool is kind "tool", so a replay serves it from the recording before the replay point
 and never repeats it by accident.
 
 The model is a scripted fake: a real openai.OpenAI client whose HTTP requests are answered here,
@@ -20,7 +20,7 @@ from typing import Any
 
 import openai
 
-from agenttrace import AgentTrace, wrap_openai
+from obsyra import Obsyra, wrap_openai
 
 MODEL = "gpt-4o-mini"
 #: The dated model name a provider reports for the "gpt-4o-mini" alias.
@@ -84,13 +84,13 @@ def with_retry(run: Callable[[], Any], attempts: int) -> Any:
 
 
 def run_agent(
-    at: AgentTrace, client: Any, question: str = QUESTION, weather_api: WeatherApi | None = None
+    obs: Obsyra, client: Any, question: str = QUESTION, weather_api: WeatherApi | None = None
 ) -> dict[str, str]:
     """Runs the agent once; returns its trace ID and answer."""
-    chat = wrap_openai(client, agent_trace=at)
-    get_weather = at.wrap(weather_api or create_weather_api(), name="get_weather", kind="tool")
+    chat = wrap_openai(client, obsyra=obs)
+    get_weather = obs.wrap(weather_api or create_weather_api(), name="get_weather", kind="tool")
 
-    with at.trace("weather-agent", input={"question": question}) as span:
+    with obs.trace("weather-agent", input={"question": question}) as span:
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": "Answer weather questions. Use get_weather for current conditions."},
             {"role": "user", "content": question},

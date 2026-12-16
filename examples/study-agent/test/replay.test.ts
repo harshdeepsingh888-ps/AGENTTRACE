@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 
-import { createAgentTrace, type Cassette } from "@agenttrace/sdk";
+import { createObsyra, type Cassette } from "@obsyra/sdk";
 
 import { runQuiz } from "../src/agent";
 import type { StudyFolders } from "../src/tools";
@@ -20,7 +20,7 @@ function folders(name: string): StudyFolders {
 const OTHER_CARDS = [{ question: "What is a wait-for graph?", answer: "Processes as nodes, an edge for each wait." }];
 
 async function recordQuiz(): Promise<Cassette> {
-  const at = createAgentTrace({ enabled: false });
+  const at = createObsyra({ enabled: false });
   const recorded = await at.record(() => runQuiz(at, scriptedStudyModel(), "deadlocks", folders("recorded")));
   assert.equal(recorded.outcome.ok, true);
   return recorded.cassette;
@@ -37,7 +37,7 @@ test("after the replay point, save_flashcards with new cards is blocked unless i
   const fromSpanId = spanId(cassette, "read_note");
 
   // From read_note on, the model writes other cards: a new side effect.
-  const at = createAgentTrace({ enabled: false });
+  const at = createObsyra({ enabled: false });
   const blocked = await at.replay({ cassette, fromSpanId }, () =>
     runQuiz(at, scriptedStudyModel(OTHER_CARDS), "deadlocks", folders("blocked")),
   );

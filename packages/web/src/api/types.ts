@@ -37,7 +37,7 @@ export interface PricingInfo {
   estimating: boolean;
   /** When the built-in list prices were checked, YYYY-MM-DD. */
   tableDate: string;
-  /** The date of the server's own prices file (AGENTTRACE_PRICES_FILE), if it has one. */
+  /** The date of the server's own prices file (OBSYRA_PRICES_FILE), if it has one. */
   overridesTableDate: string | null;
 }
 
@@ -109,7 +109,7 @@ export interface SpanOutlineNode extends SpanBase {
   hasOutput: boolean;
   payloadBytes: number;
   /**
-   * The span's agenttrace.replay.mode attribute: "cached", "live" or
+   * The span's obsyra.replay.mode attribute: "cached", "live" or
    * "blocked" in a replay, any other value as its JSON text, null without
    * one. Absent from a server before it.
    */

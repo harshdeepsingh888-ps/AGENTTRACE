@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import test from "node:test";
 
-import { createAgentTrace } from "../src/index";
+import { createObsyra } from "../src/index";
 import { systemClock } from "../src/options";
 import { TRUNCATED_KEY } from "../src/serialize";
-import { createAgentTraceWith, TRUNCATED_FIELDS_ATTRIBUTE } from "../src/tracer";
-import type { AgentTraceProblem, ExportedSpan, SpanHandle } from "../src/types";
+import { createObsyraWith, TRUNCATED_FIELDS_ATTRIBUTE } from "../src/tracer";
+import type { ObsyraProblem, ExportedSpan, SpanHandle } from "../src/types";
 import { createTestTrace, only } from "./helpers/test-trace";
 
 const ZERO_TRACE_ID = "0".repeat(32);
@@ -412,7 +412,7 @@ test("a throwing clock or logger never reaches user code", async () => {
     setTimeout: () => ({}),
     clearTimeout: () => {},
   };
-  const at = createAgentTraceWith(
+  const at = createObsyraWith(
     {
       apiKey: "k",
       fetch: () => Promise.reject(new Error("unused")),
@@ -467,9 +467,9 @@ test("trace() without a function rejects with a TypeError instead of throwing", 
 // ---------------------------------------------------------------------
 
 test("disabled without an API key: one warning, functions still run, nothing is sent", async () => {
-  const problems: AgentTraceProblem[] = [];
+  const problems: ObsyraProblem[] = [];
   let requests = 0;
-  const at = createAgentTraceWith(
+  const at = createObsyraWith(
     {
       fetch: () => {
         requests += 1;
@@ -514,17 +514,17 @@ test("enabled: false disables the SDK even with an API key", async () => {
   );
 });
 
-test("the public createAgentTrace reads the key from AGENTTRACE_API_KEY", async () => {
-  const saved = process.env.AGENTTRACE_API_KEY;
-  delete process.env.AGENTTRACE_API_KEY;
-  const warnings: AgentTraceProblem[] = [];
+test("the public createObsyra reads the key from OBSYRA_API_KEY", async () => {
+  const saved = process.env.OBSYRA_API_KEY;
+  delete process.env.OBSYRA_API_KEY;
+  const warnings: ObsyraProblem[] = [];
   try {
-    const at = createAgentTrace({ logger: (problem) => warnings.push(problem) });
+    const at = createObsyra({ logger: (problem) => warnings.push(problem) });
     assert.equal(await at.span("x", () => "ran"), "ran");
     assert.equal(warnings[0]?.type, "disabled");
   } finally {
     if (saved !== undefined) {
-      process.env.AGENTTRACE_API_KEY = saved;
+      process.env.OBSYRA_API_KEY = saved;
     }
   }
 });

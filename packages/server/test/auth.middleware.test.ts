@@ -70,7 +70,7 @@ test("a missing or non-Bearer Authorization header is a 401 without a lookup", a
   for (const headers of headerSets) {
     const response = await request(headers);
     assert.equal(response.status, 401);
-    assert.equal(response.headers.get("www-authenticate"), 'Bearer realm="agenttrace"');
+    assert.equal(response.headers.get("www-authenticate"), 'Bearer realm="obsyra"');
     assert.deepEqual(await response.json(), {
       error: {
         code: "UNAUTHORIZED",

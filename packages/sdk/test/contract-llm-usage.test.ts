@@ -17,7 +17,7 @@ import {
   SERVICE_TIER_ATTRIBUTE,
   SPEED_ATTRIBUTE,
 } from "../src/llm/common";
-import type { AgentTrace, ExportedSpan } from "../src/types";
+import type { Obsyra, ExportedSpan } from "../src/types";
 import { toCassette } from "./helpers/cassette";
 import { createTestTrace } from "./helpers/test-trace";
 
@@ -98,13 +98,13 @@ const noNetwork: Fetch = async () => {
 type Record_ = Record<string, unknown>;
 
 /** Makes the case's call through a wrapped real client; returns the usage the client handed back. */
-async function callAndReadUsage(usageCase: UsageCase, fetch: Fetch, at: AgentTrace): Promise<ClientUsage> {
+async function callAndReadUsage(usageCase: UsageCase, fetch: Fetch, at: Obsyra): Promise<ClientUsage> {
   const { api, request } = usageCase;
   const streaming = request.stream === true;
   if (api === "anthropic.messages") {
     const client = wrapAnthropic(
       new Anthropic({ apiKey: "sk-ant-usage", baseURL: "http://anthropic.test", fetch, maxRetries: 0 }),
-      { agentTrace: at },
+      { obsyra: at },
     );
     if (!streaming) {
       const message = await client.messages.create(request as unknown as Anthropic.MessageCreateParamsNonStreaming);
@@ -124,7 +124,7 @@ async function callAndReadUsage(usageCase: UsageCase, fetch: Fetch, at: AgentTra
 
   const client = wrapOpenAI(
     new OpenAI({ apiKey: "sk-usage", baseURL: "http://openai.test/v1", fetch, maxRetries: 0 }),
-    { agentTrace: at },
+    { obsyra: at },
   );
   if (api === "openai.chat") {
     if (!streaming) {
