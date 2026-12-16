@@ -63,6 +63,19 @@ for (const path of ["/v1/spans", "/otlp/v1/traces"]) {
   });
 }
 
+test("zstd is a 415 on both endpoints, also where Node could decode it", async (t) => {
+  const port = await startServer(t);
+  for (const path of ["/v1/spans", "/otlp/v1/traces"]) {
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+      method: "POST",
+      headers: { authorization: "Bearer key", "content-type": "application/json", "content-encoding": "zstd" },
+      body: "{}",
+    });
+    assert.equal(response.status, 415, path);
+    assert.match(await response.text(), /Unsupported Content-Encoding; use gzip, deflate, br or none/);
+  }
+});
+
 test("invalid percent-encoding in a path is a 400, and is not logged as a server error", async (t) => {
   const port = await startServer(t);
   const logged = t.mock.method(console, "error", () => undefined);

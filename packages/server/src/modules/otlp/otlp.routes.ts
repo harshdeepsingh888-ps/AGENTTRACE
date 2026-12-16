@@ -6,6 +6,7 @@ import express, {
   type Router,
 } from "express";
 
+import { requireSupportedEncoding } from "../../middleware/content-encoding";
 import { describeError } from "../../middleware/error.middleware";
 import { ValidationError } from "../../shared/errors";
 import { requireProjectId } from "../auth/auth.middleware";
@@ -152,6 +153,7 @@ export function createOtlpRouter(auth: RequestHandler, deps: OtlpRouterDeps): Ro
   router.post(
     "/v1/traces",
     requireOtlpHttp,
+    requireSupportedEncoding,
     express.json({ limit: deps.ingestMaxBodyBytes, type: JSON_TYPE }),
     express.raw({ limit: deps.ingestMaxBodyBytes, type: PROTOBUF_TYPE }),
     async (request, response) => {
