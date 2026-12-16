@@ -14,9 +14,9 @@ from typing import Any
 
 import pytest
 
-from agenttrace import wrap_anthropic, wrap_openai
 from helpers import make_trace
 from llm_helpers import MockLlm
+from obsyra import wrap_anthropic, wrap_openai
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "contract" / "llm-usage.json"
 CASES = json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]
@@ -28,8 +28,8 @@ USAGE_DETAIL_KEYS = (
     "anthropic.usage.cache_creation.ephemeral_1h_input_tokens",
     "openai.usage.cache_creation.ttl_30m_input_tokens",
     "openai.usage.cache_creation.ttl_12h_input_tokens",
-    "agenttrace.llm.service_tier",
-    "agenttrace.llm.speed",
+    "obsyra.llm.service_tier",
+    "obsyra.llm.speed",
 )
 
 
@@ -39,13 +39,13 @@ def as_json(value: Any) -> Any:
     return dump(mode="json", exclude_unset=True) if callable(dump) else value
 
 
-def call_and_read_usage(case: dict[str, Any], mock: MockLlm, at: Any) -> dict[str, Any]:
+def call_and_read_usage(case: dict[str, Any], mock: MockLlm, obs: Any) -> dict[str, Any]:
     """Makes the case's call through a wrapped real client; returns what the client handed back: the
     usage, and OpenAI's service_tier (Anthropic's is in the usage)."""
     request = case["request"]
     streaming = request.get("stream") is True
     if case["api"] == "anthropic.messages":
-        client = wrap_anthropic(mock.client(), agent_trace=at)
+        client = wrap_anthropic(mock.client(), obsyra=obs)
         if not streaming:
             return {"usage": as_json(client.messages.create(**request).usage)}
         usage: dict[str, Any] = {}
@@ -55,7 +55,7 @@ def call_and_read_usage(case: dict[str, Any], mock: MockLlm, at: Any) -> dict[st
             elif event.type == "message_delta":
                 usage.update(as_json(event.usage))
         return {"usage": usage}
-    client = wrap_openai(mock.client(), agent_trace=at)
+    client = wrap_openai(mock.client(), obsyra=obs)
     if case["api"] == "openai.chat":
         if not streaming:
             completion = client.chat.completions.create(**request)
@@ -107,11 +107,11 @@ def llm_span(spans: list[dict[str, Any]], trace_id: str | None = None) -> dict[s
 @pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
 def test_llm_usage_contract(case: dict[str, Any]) -> None:
     provider = case["api"].split(".")[0]
-    at, transport = make_trace()
+    obs, transport = make_trace()
     mock = reply(case, MockLlm(provider))
-    rec = at.record(at.trace("agent")(lambda: call_and_read_usage(case, mock, at)))
+    rec = obs.record(obs.trace("agent")(lambda: call_and_read_usage(case, mock, obs)))
     assert rec.outcome.ok, rec.outcome.error
-    assert at.flush(5)
+    assert obs.flush(5)
     span = llm_span(transport.spans)
     expected = case["expected"]
     assert span["provider"] == expected["provider"]
@@ -122,7 +122,7 @@ def test_llm_usage_contract(case: dict[str, Any]) -> None:
 
     # Replayed: the call is served from the recording, with the same cache counts.
     offline = MockLlm(provider)
-    result = at.replay(at.trace("agent")(lambda: call_and_read_usage(case, offline, at)), cassette=rec.cassette)
+    result = obs.replay(obs.trace("agent")(lambda: call_and_read_usage(case, offline, obs)), cassette=rec.cassette)
     assert offline.requests == []
     assert result.outcome.ok, result.outcome.error
     assert result.calls["cached"] == 1
@@ -137,7 +137,7 @@ def test_llm_usage_contract(case: dict[str, Any]) -> None:
         assert result.outcome.value.get("service_tier") == case["servedServiceTier"]
 
     # The served call's own span spent nothing: no tokens, and none of the details that price them.
-    assert at.flush(5)
+    assert obs.flush(5)
     replayed = llm_span(transport.spans, result.trace_id)
     assert replayed.get("inputTokens") is None and replayed.get("outputTokens") is None
     for key in USAGE_DETAIL_KEYS:

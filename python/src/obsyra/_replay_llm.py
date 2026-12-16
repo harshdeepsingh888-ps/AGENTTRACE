@@ -7,7 +7,7 @@ from typing import Any
 
 from .llm._recorded import RecordedLlmCall
 
-_NO_METHOD = "agenttrace: a stream served from a replay recording has no {}; iterate it instead"
+_NO_METHOD = "obsyra: a stream served from a replay recording has no {}; iterate it instead"
 
 
 class ReplayStream:
@@ -123,6 +123,6 @@ def settle_llm_from_recording(adapter: Any, span: Any, params: dict[str, Any], s
             return result
         span.end(False, error=value)
         raise value
-    error = replay.error or RuntimeError("agenttrace: replay refused this call")
+    error = replay.error or RuntimeError("obsyra: replay refused this call")
     span.end(False, error=error)
     raise error

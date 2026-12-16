@@ -12,8 +12,8 @@ from typing import Any
 
 import pytest
 
-from agenttrace._json import canonical_json, canonical_sha256, dumps
-from agenttrace._serialize import serialize_payload, to_json_value
+from obsyra._json import canonical_json, canonical_sha256, dumps
+from obsyra._serialize import serialize_payload, to_json_value
 
 FIXTURE = json.loads(
     (Path(__file__).resolve().parents[2] / "fixtures" / "contract" / "canonical.json").read_text("utf-8")

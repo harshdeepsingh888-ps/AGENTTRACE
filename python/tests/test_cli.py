@@ -1,7 +1,7 @@
-"""`python -m agenttrace`, run as a user runs it, against a fake server (packages/cli/test/cli.test.ts, in Python).
+"""`python -m obsyra`, run as a user runs it, against a fake server (packages/cli/test/cli.test.ts, in Python).
 
 The commands, flags, exit codes and output match packages/cli. Only the program name in the help and usage lines
-(`python -m agenttrace`), the version, and error text quoted from the runtime (a file or JSON error) differ.
+(`python -m obsyra`), the version, and error text quoted from the runtime (a file or JSON error) differ.
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ from typing import Any
 
 import pytest
 
-from agenttrace import _cli
-from agenttrace._version import SDK_VERSION
+from obsyra import _cli
+from obsyra._version import SDK_VERSION
 
 TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
 KEY = "at_test_key"
@@ -33,7 +33,7 @@ def cli_span(index: int, parent: str | None, name: str, kind: str, status: str =
 
 ROOT = "a000000000000001"
 CASSETTE = {
-    "format": "agenttrace.cassette",
+    "format": "obsyra.cassette",
     "version": 1,
     "exportedAt": "2026-05-01T09:00:02.000Z",
     "trace": {"traceId": TRACE_ID, "name": "Weather Agent", "status": "ok", "startedAt": "2026-05-01T09:00:00.000Z",
@@ -57,7 +57,7 @@ ANSWERS = {
     "0000000000000000000000000000bad0": (200, '{"format":"something-else"}'),
     # JSON whose numbers and strings JSON.stringify writes differently from json.dumps.
     "000000000000000000000000000000dd": (200, (
-        '{"format":"agenttrace.cassette","version":1,"trace":{"traceId":"000000000000000000000000000000dd",'
+        '{"format":"obsyra.cassette","version":1,"trace":{"traceId":"000000000000000000000000000000dd",'
         '"name":"M\\u00e9t\\u00e9o \\u2602 \\u0001 \\ud800","status":"ok","durationMs":1500.0,"spanCount":1},'
         '"spans":[{"spanId":"b1","parentSpanId":null,"name":"x","kind":"llm","status":"ok",'
         '"numbers":[1.0,0.00001,1e-7,1e21,12345678901234567890,-0.0,1e400],"empty":{},"none":[]}]}'
@@ -65,7 +65,7 @@ ANSWERS = {
 }
 #: JSON.stringify(<the body above>, null, 2), as packages/cli writes it (produced by Node).
 ODD_FILE = (
-    '{\n  "format": "agenttrace.cassette",\n  "version": 1,\n  "trace": {\n'
+    '{\n  "format": "obsyra.cassette",\n  "version": 1,\n  "trace": {\n'
     '    "traceId": "000000000000000000000000000000dd",\n    "name": "Météo ☂ \\u0001 \\ud800",\n'
     '    "status": "ok",\n    "durationMs": 1500,\n    "spanCount": 1\n  },\n  "spans": [\n    {\n'
     '      "spanId": "b1",\n      "parentSpanId": null,\n      "name": "x",\n      "kind": "llm",\n'
@@ -121,9 +121,9 @@ class Run:
 @pytest.fixture
 def run(server: Server, tmp_path: Path):
     def run(*args: str, cwd: Path = tmp_path, **env: str) -> Run:
-        environment = {**os.environ, "AGENTTRACE_BASE_URL": server.url, "AGENTTRACE_API_KEY": KEY,
+        environment = {**os.environ, "OBSYRA_BASE_URL": server.url, "OBSYRA_API_KEY": KEY,
                        "PYTHONIOENCODING": "utf-8", **env}
-        return Run(subprocess.run([sys.executable, "-m", "agenttrace", *args], cwd=cwd, env=environment,
+        return Run(subprocess.run([sys.executable, "-m", "obsyra", *args], cwd=cwd, env=environment,
                                   capture_output=True, timeout=60, check=False))
 
     return run
@@ -132,8 +132,8 @@ def run(server: Server, tmp_path: Path):
 def test_help_and_version_exit_0_and_no_command_prints_the_help_and_exits_2(run) -> None:
     help_run = run("--help")
     assert help_run.code == 0
-    assert "python -m agenttrace pull <traceId> [-o <file>]" in help_run.stdout
-    assert "AGENTTRACE_API_KEY" in help_run.stdout
+    assert "python -m obsyra pull <traceId> [-o <file>]" in help_run.stdout
+    assert "OBSYRA_API_KEY" in help_run.stdout
     assert run("-h").stdout == run("help").stdout == help_run.stdout
 
     version = run("--version")
@@ -143,10 +143,10 @@ def test_help_and_version_exit_0_and_no_command_prints_the_help_and_exits_2(run)
     assert none.code == 2 and "Usage:" in none.stdout
 
 
-def test_pull_saves_the_cassette_under_agenttrace_cassettes(run, server: Server, tmp_path: Path) -> None:
+def test_pull_saves_the_cassette_under_obsyra_cassettes(run, server: Server, tmp_path: Path) -> None:
     result = run("pull", TRACE_ID.upper())
     assert result.code == 0, result.stderr
-    file = os.path.join(".agenttrace", "cassettes", "weather-agent-4bf92f35.cassette.json")
+    file = os.path.join(".obsyra", "cassettes", "weather-agent-4bf92f35.cassette.json")
     assert result.stdout == f"Saved trace {TRACE_ID} (4 spans) to {file}\n"
     data = (tmp_path / file).read_bytes()
     assert json.loads(data) == CASSETTE
@@ -172,42 +172,42 @@ def test_pull_writes_the_file_as_json_stringify_does(run, tmp_path: Path) -> Non
 
 
 def test_pull_401_404_409_and_other_statuses_fail_with_exit_1_and_say_why(run, tmp_path: Path) -> None:
-    unauthorized = run("pull", TRACE_ID, AGENTTRACE_API_KEY="wrong")
+    unauthorized = run("pull", TRACE_ID, OBSYRA_API_KEY="wrong")
     assert unauthorized.code == 1
     assert unauthorized.stderr == (
-        "agenttrace: The server refused the API key (401). Check AGENTTRACE_API_KEY. Invalid API key\n"
+        "obsyra: The server refused the API key (401). Check OBSYRA_API_KEY. Invalid API key\n"
     )
     assert "wrong" not in unauthorized.stderr, "the key is never printed"
 
     missing = run("pull", "0000000000000000000000000000dead")
     assert (missing.code, missing.stderr) == (
-        1, "agenttrace: Trace 0000000000000000000000000000dead was not found (404) in this key's project.\n"
+        1, "obsyra: Trace 0000000000000000000000000000dead was not found (404) in this key's project.\n"
     )
     conflict = run("pull", "00000000000000000000000000000409")
     assert (conflict.code, conflict.stderr) == (1, (
-        "agenttrace: Trace 00000000000000000000000000000409 cannot be downloaded as a cassette (409 trace_incomplete): "
+        "obsyra: Trace 00000000000000000000000000000409 cannot be downloaded as a cassette (409 trace_incomplete): "
         "Trace has no root span yet, so it cannot be replayed.\n"
     ))
     failed = run("pull", "00000000000000000000000000000500")
-    assert (failed.code, failed.stderr) == (1, "agenttrace: The server answered 500: boom\n")
+    assert (failed.code, failed.stderr) == (1, "obsyra: The server answered 500: boom\n")
     other = run("pull", "0000000000000000000000000000bad0")
     assert (other.code, other.stderr) == (1, (
-        "agenttrace: The server's answer is not a cassette: "
-        'not an AgentTrace cassette (its "format" is not "agenttrace.cassette")\n'
+        "obsyra: The server's answer is not a cassette: "
+        'not an Obsyra cassette (its "format" is not "obsyra.cassette")\n'
     ))
-    assert not (tmp_path / ".agenttrace").exists(), "nothing is written on failure"
+    assert not (tmp_path / ".obsyra").exists(), "nothing is written on failure"
 
 
 def test_pull_an_unreachable_server_fails_with_exit_1(run, tmp_path: Path) -> None:
-    result = run("pull", TRACE_ID, AGENTTRACE_BASE_URL="http://127.0.0.1:9/")
+    result = run("pull", TRACE_ID, OBSYRA_BASE_URL="http://127.0.0.1:9/")
     assert result.code == 1
-    assert result.stderr.startswith("agenttrace: Could not reach the AgentTrace server at http://127.0.0.1:9: ")
-    assert result.stderr.endswith(". Is it running? (AGENTTRACE_BASE_URL)\n")
+    assert result.stderr.startswith("obsyra: Could not reach the Obsyra server at http://127.0.0.1:9: ")
+    assert result.stderr.endswith(". Is it running? (OBSYRA_BASE_URL)\n")
 
 
 @pytest.mark.parametrize(("args", "message"), [
-    (["pull"], "pull takes one trace id: python -m agenttrace pull <traceId> [-o <file>]"),
-    (["pull", TRACE_ID, TRACE_ID], "pull takes one trace id: python -m agenttrace pull <traceId> [-o <file>]"),
+    (["pull"], "pull takes one trace id: python -m obsyra pull <traceId> [-o <file>]"),
+    (["pull", TRACE_ID, TRACE_ID], "pull takes one trace id: python -m obsyra pull <traceId> [-o <file>]"),
     (["pull", "not-a-trace"], '"not-a-trace" is not a trace id (32 hex characters)'),
     (["pull", TRACE_ID, "--nope"], "Unknown option '--nope'. To specify a positional argument starting with a '-', "
                                    "place it at the end of the command after '--', as in '-- \"--nope\""),
@@ -217,20 +217,20 @@ def test_pull_an_unreachable_server_fails_with_exit_1(run, tmp_path: Path) -> No
     (["pull", TRACE_ID, "-o", "-x"], "Option '-o' argument is ambiguous.\nDid you forget to specify the option "
                                      "argument for '-o'?\nTo specify an option argument starting with a dash use "
                                      "'--output=-XYZ' or '-o-XYZ'."),
-    (["inspect"], "inspect takes one file: python -m agenttrace inspect <file>"),
+    (["inspect"], "inspect takes one file: python -m obsyra inspect <file>"),
     (["inspect", "--x", "a.json"], "Unknown option '--x'. To specify a positional argument starting with a '-', "
                                    "place it at the end of the command after '--', as in '-- \"--x\""),
-    (["frobnicate"], 'Unknown command "frobnicate". Run python -m agenttrace --help.'),
+    (["frobnicate"], 'Unknown command "frobnicate". Run python -m obsyra --help.'),
 ])
 def test_wrong_arguments_exit_2(run, args: list[str], message: str) -> None:
     result = run(*args)
-    assert (result.code, result.stderr) == (2, f"agenttrace: {message}\n")
+    assert (result.code, result.stderr) == (2, f"obsyra: {message}\n")
 
 
 def test_a_missing_key_exits_2(run) -> None:
-    result = run("pull", TRACE_ID, AGENTTRACE_API_KEY="  ")
+    result = run("pull", TRACE_ID, OBSYRA_API_KEY="  ")
     assert (result.code, result.stderr) == (
-        2, "agenttrace: AGENTTRACE_API_KEY is not set. Create a key with npm run keys:create and set it.\n"
+        2, "obsyra: OBSYRA_API_KEY is not set. Create a key with npm run keys:create and set it.\n"
     )
 
 
@@ -280,29 +280,29 @@ def test_inspect_prints_a_lone_surrogate_as_node_does(run, tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize(("text", "message"), [
-    ('{"format":"something-else"}', 'not an AgentTrace cassette (its "format" is not "agenttrace.cassette")'),
-    ('{"format":"agenttrace.cassette"}', "cassette version undefined is not supported; this CLI reads version 1"),
-    ('{"format":"agenttrace.cassette","version":{"a":[1,"x  y"]}}',
+    ('{"format":"something-else"}', 'not an Obsyra cassette (its "format" is not "obsyra.cassette")'),
+    ('{"format":"obsyra.cassette"}', "cassette version undefined is not supported; this CLI reads version 1"),
+    ('{"format":"obsyra.cassette","version":{"a":[1,"x  y"]}}',
      'cassette version {"a":[1,"x  y"]} is not supported; this CLI reads version 1'),
-    ('{"format":"agenttrace.cassette","version":1}', 'the cassette has no "trace" with a traceId'),
-    ('{"format":"agenttrace.cassette","version":1,"trace":{"traceId":"t"}}', 'the cassette has no "spans" list'),
-    ('{"format":"agenttrace.cassette","version":1,"trace":{"traceId":"t"},"spans":[{"spanId":"a","name":"b"}]}',
+    ('{"format":"obsyra.cassette","version":1}', 'the cassette has no "trace" with a traceId'),
+    ('{"format":"obsyra.cassette","version":1,"trace":{"traceId":"t"}}', 'the cassette has no "spans" list'),
+    ('{"format":"obsyra.cassette","version":1,"trace":{"traceId":"t"},"spans":[{"spanId":"a","name":"b"}]}',
      "span 0 has no spanId, name or kind"),
 ])
 def test_inspect_says_what_is_wrong_with_a_cassette(run, tmp_path: Path, text: str, message: str) -> None:
     (tmp_path / "c.json").write_text(text, encoding="utf-8")
     result = run("inspect", "c.json")
-    assert (result.code, result.stderr) == (1, f"agenttrace: c.json: {message}\n")
+    assert (result.code, result.stderr) == (1, f"obsyra: c.json: {message}\n")
 
 
 def test_inspect_fails_with_exit_1_on_a_missing_file_or_bad_json(run, tmp_path: Path) -> None:
     missing = run("inspect", "nope.json")
-    assert missing.code == 1 and missing.stderr.startswith("agenttrace: Could not read nope.json: ")
+    assert missing.code == 1 and missing.stderr.startswith("obsyra: Could not read nope.json: ")
     (tmp_path / "bad.json").write_text("{ nope", encoding="utf-8")
     bad = run("inspect", "bad.json")
-    assert bad.code == 1 and bad.stderr.startswith("agenttrace: bad.json is not JSON: ")
+    assert bad.code == 1 and bad.stderr.startswith("obsyra: bad.json is not JSON: ")
     (tmp_path / "nan.json").write_text('{"a": NaN}', encoding="utf-8")
-    assert run("inspect", "nan.json").stderr.startswith("agenttrace: nan.json is not JSON: ")
+    assert run("inspect", "nan.json").stderr.startswith("obsyra: nan.json is not JSON: ")
 
 
 #: (JSON text, what JSON.stringify(JSON.parse(text)) gives), produced by Node.

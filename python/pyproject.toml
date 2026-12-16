@@ -3,9 +3,9 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "agenttrace"
+name = "obsyra"
 version = "0.1.0"
-description = "Python SDK for AgentTrace, a replay-first debugger for AI agents: tracing, LLM wrappers, replay and cassette tests."
+description = "Python SDK for Obsyra, a replay-first debugger for AI agents: tracing, LLM wrappers, replay and cassette tests."
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.10"
 license = "MIT"
@@ -46,14 +46,14 @@ dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.6", "build>=1.2", "twine>=5
        "openai-agents>=0.27"]
 
 [project.entry-points.pytest11]
-agenttrace = "agenttrace.testing"
+obsyra = "obsyra.testing"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/agenttrace"]
+packages = ["src/obsyra"]
 
 [tool.hatch.build.targets.sdist]
 # Not the tests: they read fixtures from the repository root (fixtures/contract), outside the sdist.
-include = ["src/agenttrace", "README.md", "LICENSE", "pyproject.toml"]
+include = ["src/obsyra", "README.md", "LICENSE", "pyproject.toml"]
 # Local virtual environments sit in python/; the repository .gitignore is outside the project root.
 exclude = [".venv*", "dist"]
 
@@ -73,4 +73,4 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 ignore = ["RUF001", "RUF002", "RUF003", "SIM105"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["agenttrace", "helpers"]
+known-first-party = ["obsyra", "helpers"]

@@ -1,4 +1,4 @@
-"""`python -m agenttrace pull <traceId>` and `python -m agenttrace inspect <file>`: see _cli.py."""
+"""`python -m obsyra pull <traceId>` and `python -m obsyra inspect <file>`: see _cli.py."""
 
 import sys
 

@@ -1,4 +1,4 @@
-"""`python -m agenttrace`: the command line, as packages/cli does it (`agenttrace pull`, `agenttrace inspect`).
+"""`python -m obsyra`: the command line, as packages/cli does it (`obsyra pull`, `obsyra inspect`).
 
 The commands, flags, messages, exit codes and output match the TypeScript CLI. Arguments are read as Node's
 parseArgs reads them (strict), and a pulled cassette is written byte for byte as JSON.stringify(body, null, 2)
@@ -19,7 +19,7 @@ from typing import Any
 from ._cassette import urllib_cassette_fetch
 from ._version import SDK_VERSION
 
-PROG = "python -m agenttrace"
+PROG = "python -m obsyra"
 DEFAULT_BASE_URL = "http://127.0.0.1:4000"  # not localhost: see _tracer.py
 TRACE_ID = re.compile(r"^[0-9a-f]{32}$")
 
@@ -28,17 +28,17 @@ OK = 0
 FAILED = 1
 USAGE = 2
 
-HELP = f"""agenttrace: work with AgentTrace traces from the command line
+HELP = f"""obsyra: work with Obsyra traces from the command line
 
 Usage:
   {PROG} pull <traceId> [-o <file>]   Download a trace as a cassette file
   {PROG} inspect <file>               Print a cassette as a tree of spans
   {PROG} --help | --version
 
-pull writes .agenttrace/cassettes/<name>-<first 8 of the trace id>.cassette.json
+pull writes .obsyra/cassettes/<name>-<first 8 of the trace id>.cassette.json
 unless -o names another file. It reads:
-  AGENTTRACE_BASE_URL   the server (default {DEFAULT_BASE_URL})
-  AGENTTRACE_API_KEY    an API key of the trace's project (required)
+  OBSYRA_BASE_URL   the server (default {DEFAULT_BASE_URL})
+  OBSYRA_API_KEY    an API key of the trace's project (required)
 
 Exit codes: 0 done, 1 the command failed, 2 wrong arguments or setup.
 """
@@ -163,8 +163,8 @@ def _is_number(value: Any) -> bool:
 
 def read_cassette(value: Any) -> dict[str, Any] | str:
     """The cassette, or a sentence saying what is wrong with it."""
-    if not isinstance(value, dict) or value.get("format") != "agenttrace.cassette":
-        return 'not an AgentTrace cassette (its "format" is not "agenttrace.cassette")'
+    if not isinstance(value, dict) or value.get("format") != "obsyra.cassette":
+        return 'not an Obsyra cassette (its "format" is not "obsyra.cassette")'
     version = value.get("version", UNDEFINED)
     if not _is_number(version) or version != 1:
         shown = "undefined" if version is UNDEFINED else js_stringify(version, None)
@@ -316,10 +316,10 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
     trace_id = positionals[0].lower()
     if not TRACE_ID.match(trace_id):
         raise CliError(f"{_js_string(positionals[0])} is not a trace id (32 hex characters)", USAGE)
-    api_key = (env.get("AGENTTRACE_API_KEY") or "").strip()
+    api_key = (env.get("OBSYRA_API_KEY") or "").strip()
     if not api_key:
-        raise CliError("AGENTTRACE_API_KEY is not set. Create a key with npm run keys:create and set it.", USAGE)
-    base_url = ((env.get("AGENTTRACE_BASE_URL") or "").strip() or DEFAULT_BASE_URL).rstrip("/")
+        raise CliError("OBSYRA_API_KEY is not set. Create a key with npm run keys:create and set it.", USAGE)
+    base_url = ((env.get("OBSYRA_BASE_URL") or "").strip() or DEFAULT_BASE_URL).rstrip("/")
 
     try:
         status, text = fetch(
@@ -329,7 +329,7 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
     except (urllib.error.URLError, OSError, ValueError) as error:
         reason = getattr(error, "reason", error)
         raise CliError(
-            f"Could not reach the AgentTrace server at {base_url}: {reason}. Is it running? (AGENTTRACE_BASE_URL)",
+            f"Could not reach the Obsyra server at {base_url}: {reason}. Is it running? (OBSYRA_BASE_URL)",
             FAILED,
         ) from None
     try:
@@ -340,7 +340,7 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
         message = _server_error(body, "message")
         if status == 401:
             raise CliError(
-                f"The server refused the API key (401). Check AGENTTRACE_API_KEY.{f' {message}' if message else ''}",
+                f"The server refused the API key (401). Check OBSYRA_API_KEY.{f' {message}' if message else ''}",
                 FAILED,
             )
         if status == 404:
@@ -359,7 +359,7 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
 
     output = values.get("output")
     file = output if output is not None else os.path.join(
-        ".agenttrace", "cassettes", f"{slug(cassette['trace'].get('name'))}-{trace_id[:8]}.cassette.json"
+        ".obsyra", "cassettes", f"{slug(cassette['trace'].get('name'))}-{trace_id[:8]}.cassette.json"
     )
     try:
         os.makedirs(os.path.dirname(os.path.abspath(file)), exist_ok=True)
@@ -419,8 +419,8 @@ def main(
             return OK
         raise CliError(f"Unknown command {_js_string(command)}. Run {PROG} --help.", USAGE)
     except CliError as error:
-        print(_show(f"agenttrace: {error}"), file=sys.stderr)
+        print(_show(f"obsyra: {error}"), file=sys.stderr)
         return error.exit_code
     except Exception as error:  # a bug, or something no message above foresaw
-        print(_show(f"agenttrace: {error}"), file=sys.stderr)
+        print(_show(f"obsyra: {error}"), file=sys.stderr)
         return FAILED

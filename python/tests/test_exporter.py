@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import gzip
 
-from agenttrace import Response
-from agenttrace._exporter import Exporter, ExporterConfig, parse_retry_after
 from helpers import FakeTransport, make_trace
+from obsyra import Response
+from obsyra._exporter import Exporter, ExporterConfig, parse_retry_after
 
 
 def config(**overrides) -> ExporterConfig:
@@ -29,7 +29,7 @@ def test_headers_and_gzip_above_16_kib() -> None:
     assert exporter.flush(5)
     first, second = transport.requests
     assert first["headers"]["Authorization"] == "Bearer k"
-    assert first["headers"]["User-Agent"] == "agenttrace-sdk-python/0.1.0"
+    assert first["headers"]["User-Agent"] == "obsyra-sdk-python/0.1.0"
     assert "Content-Encoding" not in first["headers"]
     assert first["text"] == '{"spans":[{"name":"small","pad":"xxxxxxxxxx"}]}'
     assert second["headers"]["Content-Encoding"] == "gzip"
@@ -232,8 +232,8 @@ def test_parse_retry_after() -> None:
 
 
 def test_spans_after_shutdown_are_dropped() -> None:
-    at, _transport = make_trace()
-    at.shutdown(5)
-    exporter = at.tracer.exporter
+    obs, _transport = make_trace()
+    obs.shutdown(5)
+    exporter = obs.tracer.exporter
     exporter.enqueue(span("late"))
     assert exporter.stats().dropped_spans == 1
