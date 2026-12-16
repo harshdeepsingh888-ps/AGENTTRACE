@@ -238,7 +238,7 @@ export function createTracingController(deps: TracingControllerDeps) {
         tableDate: BUILT_IN_PRICES.tableDate,
         overridesTableDate: null,
       };
-      response.status(200).set("Cache-Control", "no-cache").json(pricing);
+      response.status(200).json(pricing);
     },
 
     async getDiff(request: Request, response: Response): Promise<void> {

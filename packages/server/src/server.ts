@@ -1,5 +1,7 @@
 import "./config/env";
 
+import type { AddressInfo } from "node:net";
+
 import { createApp } from "./app";
 import { checkDatabaseConnection, pool } from "./config/db";
 import { parseIngestMaxBodyBytes } from "./config/limits";
@@ -20,6 +22,13 @@ import {
 import { findUiDir } from "./web/web-ui";
 
 const DEFAULT_PORT = 4000;
+/** This machine only. The Docker image sets HOST=0.0.0.0. */
+const DEFAULT_HOST = "127.0.0.1";
+
+/** The address to listen on, from HOST. */
+function getHost(): string {
+  return process.env.HOST?.trim() || DEFAULT_HOST;
+}
 
 function getPort(): number {
   const configuredPort = process.env.PORT;
@@ -37,7 +46,26 @@ function getPort(): number {
   return port;
 }
 
+/** The address the server got, as a URL, and who can reach it when that is everyone. */
+function describeAddress({ address, family, port }: AddressInfo): string {
+  const url = `http://${family === "IPv6" ? `[${address}]` : address}:${port}`;
+  return address === "0.0.0.0" || address === "::" ? `${url}, on every network interface` : url;
+}
+
+function describeListenError(error: NodeJS.ErrnoException, host: string, port: number): string {
+  switch (error.code) {
+    case "EADDRINUSE":
+      return `port ${port} is already in use. Stop the program that uses it, or set PORT to another port.`;
+    case "EADDRNOTAVAIL":
+    case "ENOTFOUND":
+      return `HOST=${host} is not an address of this machine. Unset it, or set it to 127.0.0.1 or 0.0.0.0.`;
+    default:
+      return error.message;
+  }
+}
+
 interface ServerConfig {
+  host: string;
   port: number;
   ingestMaxBodyBytes: number;
   pricing: Pricing;
@@ -53,6 +81,7 @@ interface ServerConfig {
  */
 function loadConfig(): ServerConfig {
   return {
+    host: getHost(),
     port: getPort(),
     ingestMaxBodyBytes: parseIngestMaxBodyBytes(process.env.INGEST_MAX_BODY_BYTES),
     pricing: loadPricing(process.env),
@@ -60,7 +89,7 @@ function loadConfig(): ServerConfig {
   };
 }
 
-function startServer({ port, ingestMaxBodyBytes, pricing, retentionDays }: ServerConfig): void {
+function startServer({ host, port, ingestMaxBodyBytes, pricing, retentionDays }: ServerConfig): void {
   console.log(describePricing(pricing));
   if (retentionDays !== null) {
     console.log(
@@ -97,24 +126,17 @@ function startServer({ port, ingestMaxBodyBytes, pricing, retentionDays }: Serve
   });
 
   // Express calls this on failure too, with the error.
-  app.listen(port, (error?: NodeJS.ErrnoException) => {
+  const server = app.listen(port, host, (error?: NodeJS.ErrnoException) => {
     if (error !== undefined) {
-      const reason =
-        error.code === "EADDRINUSE"
-          ? `port ${port} is already in use. Stop the program that uses it, or set PORT to another port.`
-          : error.message;
-      console.error(`Reincarn8 did not start: ${reason}`);
+      console.error(`Reincarn8 did not start: ${describeListenError(error, host, port)}`);
       process.exitCode = 1;
       return;
     }
     if (retentionDays !== null) {
       startRetention({ pool, days: retentionDays });
     }
-    console.log(
-      ui.built
-        ? `Reincarn8 listening on http://localhost:${port} (UI and API)`
-        : `Reincarn8 API listening on port ${port}`,
-    );
+    const address = describeAddress(server.address() as AddressInfo);
+    console.log(`Reincarn8 listening on ${address} (${ui.built ? "UI and API" : "API only"})`);
   });
 }
 

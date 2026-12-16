@@ -63,6 +63,27 @@ for (const path of ["/v1/spans", "/otlp/v1/traces"]) {
   });
 }
 
+test("every /v1 and /otlp response is no-store, errors included", async (t) => {
+  const port = await startServer(t);
+  t.mock.method(console, "error", () => undefined);
+  const key = { authorization: "Bearer key" };
+  const json = { ...key, "content-type": "application/json" };
+  const cases: Array<[string, RequestInit, number]> = [
+    ["/v1/pricing", { headers: key }, 200],
+    ["/otlp/v1/traces", { method: "POST", headers: json, body: "{}" }, 200],
+    ["/v1/spans", { method: "POST", headers: json, body: "{" }, 400],
+    ["/v1/traces", {}, 401],
+    ["/otlp/v1/traces", { method: "POST" }, 401],
+    ["/v1/nothing-here", { headers: key }, 404],
+    ["/v1/traces", { headers: key }, 500],
+  ];
+  for (const [path, init, status] of cases) {
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, init);
+    assert.equal(response.status, status, path);
+    assert.equal(response.headers.get("cache-control"), "no-store", `${path} ${status}`);
+  }
+});
+
 test("zstd is a 415 on both endpoints, also where Node could decode it", async (t) => {
   const port = await startServer(t);
   for (const path of ["/v1/spans", "/otlp/v1/traces"]) {

@@ -2,7 +2,7 @@
 // The self-hosted stack, end to end: builds and starts
 // docker-compose.full.yml, checks /healthz, creates an API key with
 // `npm run keys:create` inside the container, ingests examples/trace.json,
-// reads the trace back, then removes the stack and its volume.
+// reads the trace back, revokes the key, then removes the stack and its volume.
 //
 //   node scripts/self-host-smoke.mjs          (REINCARN8_PORT picks the host port, default 4000)
 //   node scripts/self-host-smoke.mjs --keep   (leave the stack running)
@@ -69,6 +69,10 @@ try {
   const ui = await fetch(`${BASE_URL}/`, { headers: { accept: "text/html" } });
   expect(ui.status === 200 && (await ui.text()).includes("<div id=\"root\">"), `the web UI answered ${ui.status}`);
   console.log("- GET /: the web UI");
+  docker(["exec", "-T", "server", "npm", "run", "--silent", "keys:revoke", "--", "--prefix", key.slice(0, 11)], { quiet: true });
+  const revoked = await http("/v1/traces", { headers: auth });
+  expect(revoked.status === 401, `after keys:revoke the key got ${revoked.status}`);
+  console.log("- keys:revoke: the key now gets a 401");
   console.log("self-host smoke test OK");
 } catch (error) {
   failed = true;

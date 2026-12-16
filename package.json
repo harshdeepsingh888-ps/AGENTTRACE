@@ -17,6 +17,7 @@
     "start": "npm run start -w @reincarn8/server",
     "db:migrate": "npm run db:migrate -w @reincarn8/server",
     "keys:create": "npm run keys:create -w @reincarn8/server --",
+    "keys:revoke": "npm run keys:revoke -w @reincarn8/server --",
     "traces:prune": "npm run traces:prune -w @reincarn8/server --",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",

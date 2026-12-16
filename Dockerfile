@@ -22,7 +22,10 @@ RUN npm run build -w @reincarn8/server -w @reincarn8/web
 # Run: the server's production dependencies, its compiled code, the
 # migrations and the built UI. No dev tools, no sources, no .env.
 FROM node:22-slim
+# HOST: a container must listen on more than its own loopback interface to be
+# reached. Which machines can reach it is up to how the port is published.
 ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
     PORT=4000
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -40,9 +43,11 @@ COPY --from=build /app/packages/web/dist packages/web/dist
 
 WORKDIR /app/packages/server
 # tsx is a dev tool and is not installed here: the admin scripts run the
-# compiled code, so `npm run keys:create -- --project x` and
+# compiled code, so `npm run keys:create -- --project x`,
+# `npm run keys:revoke -- --prefix at_XXXXXXXX` and
 # `npm run traces:prune -- --older-than 30` work as in a checkout.
 RUN npm pkg set "scripts.keys:create=node dist/scripts/create-key.js" \
+                "scripts.keys:revoke=node dist/scripts/revoke-key.js" \
                 "scripts.traces:prune=node dist/scripts/prune-traces.js" \
                 "scripts.db:migrate=node dist/config/migrate.js" \
                 "scripts.start=node dist/server.js"

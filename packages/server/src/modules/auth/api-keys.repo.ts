@@ -82,3 +82,43 @@ export function createApiKeysRepository(pool: Pool): ApiKeysRepository {
     },
   };
 }
+
+export interface RevokeResult {
+  /** The project of each key that was revoked. Empty: nothing was changed. */
+  revokedProjects: string[];
+  /** Keys with the prefix that were active before, and that had been revoked already. */
+  active: number;
+  alreadyRevoked: number;
+}
+
+/**
+ * Revokes the active key whose prefix is `keyPrefix`. Two keys can share
+ * a prefix, though hardly ever do: then it revokes neither, unless `all`.
+ */
+export async function revokeApiKeys(
+  pool: Pick<Pool, "query">,
+  keyPrefix: string,
+  { all }: { all: boolean },
+): Promise<RevokeResult> {
+  // One statement, so the count and the update see the same keys.
+  const result = await pool.query<{ active: number; already_revoked: number; projects: string[] }>(
+    `WITH matching AS (
+       SELECT id, project_id, revoked_at FROM api_keys WHERE key_prefix = $1
+     ), counts AS (
+       SELECT count(*) FILTER (WHERE revoked_at IS NULL)::int AS active,
+              count(*) FILTER (WHERE revoked_at IS NOT NULL)::int AS already_revoked
+       FROM matching
+     ), revoked AS (
+       UPDATE api_keys AS k SET revoked_at = now()
+       FROM matching AS m, counts AS c
+       WHERE k.id = m.id AND k.revoked_at IS NULL AND (c.active = 1 OR $2::boolean)
+       RETURNING k.project_id
+     )
+     SELECT c.active, c.already_revoked,
+            ARRAY(SELECT p.name FROM revoked AS r JOIN projects AS p ON p.id = r.project_id ORDER BY p.name) AS projects
+     FROM counts AS c`,
+    [keyPrefix, all],
+  );
+  const row = result.rows[0];
+  return { revokedProjects: row?.projects ?? [], active: row?.active ?? 0, alreadyRevoked: row?.already_revoked ?? 0 };
+}

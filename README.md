@@ -490,6 +490,7 @@ Every field, limit and status code is in
 | --- | --- | --- |
 | `DATABASE_URL` | (required) | PostgreSQL connection string |
 | `PORT` | `4000` | HTTP port |
+| `HOST` | `127.0.0.1`; in the Docker image, `0.0.0.0` | The address the server listens on. The default is this machine only. **`0.0.0.0` exposes the server to your network**, over plain HTTP: see [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#behind-a-reverse-proxy) |
 | `INGEST_MAX_BODY_BYTES` | `5242880` (5 MiB) | Largest `POST /v1/spans` body, measured after decompression |
 | `REINCARN8_ESTIMATE_COSTS` | `true` | `false` stops estimating the cost of LLM calls that report none. See [docs/COSTS.md](docs/COSTS.md) |
 | `REINCARN8_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [docs/COSTS.md](docs/COSTS.md#your-own-prices) |
@@ -644,7 +645,7 @@ The server source is under `packages/server/src/`.
 | `shared/` | Errors, JSON types and request validators used by every module |
 | `config/` | Database pool, migration runner, limits, and loading the root `.env` |
 | `web/` | Serving the built viewer, and the security headers |
-| `scripts/` | `create-key.ts`, behind `npm run keys:create` |
+| `scripts/` | The admin commands: `npm run keys:create`, `keys:revoke` and `traces:prune` |
 
 Migrations live in `packages/server/migrations/`. `002_create_tracing_tables.sql` maps
 every span column to its OpenTelemetry GenAI attribute.

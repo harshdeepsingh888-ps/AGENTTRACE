@@ -17,6 +17,12 @@ const API_KEY_RANDOM_BYTES = 32;
 const DISPLAY_PREFIX_LENGTH = API_KEY_PREFIX.length + 8;
 
 const API_KEY_PATTERN = /^at_[A-Za-z0-9_-]{43}$/;
+const DISPLAY_PREFIX_PATTERN = /^at_[A-Za-z0-9_-]{8}$/;
+
+/** Whether `value` is a key's display prefix, and not a whole key. */
+export function isApiKeyPrefix(value: string): boolean {
+  return DISPLAY_PREFIX_PATTERN.test(value);
+}
 
 export interface GeneratedApiKey {
   /** The full key. Shown to the user once and never stored. */

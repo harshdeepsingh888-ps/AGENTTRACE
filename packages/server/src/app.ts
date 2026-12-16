@@ -1,5 +1,5 @@
 import cors from "cors";
-import express, { type Express } from "express";
+import express, { type Express, type RequestHandler } from "express";
 
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
 import { createApiKeyAuth, type ApiKeyAuthDeps } from "./modules/auth/auth.middleware";
@@ -32,6 +32,12 @@ async function healthy({ ping, timeoutMs = DEFAULT_HEALTH_TIMEOUT_MS }: HealthDe
     clearTimeout(timer);
   }
 }
+
+/** Traces hold prompts and outputs: no browser or proxy keeps a copy. */
+const noStore: RequestHandler = (_request, response, next) => {
+  response.setHeader("Cache-Control", "no-store");
+  next();
+};
 
 /**
  * Each API is mounted only when its dependencies are given, so a test can
@@ -81,6 +87,8 @@ export function createApp(deps: AppDeps): Express {
     // cannot make the server read a multi-megabyte body. Each /v1 route
     // parses its own body, with its own size limit.
     const auth = createApiKeyAuth(deps.v1);
+    // Before authentication, so that errors carry it too.
+    app.use(["/v1", "/otlp"], noStore);
     app.use("/v1", auth, createTracingRouter(deps.v1));
     // OpenTelemetry exporters: the same key, validation, limits and storage.
     app.use("/otlp", createOtlpRouter(auth, deps.v1));

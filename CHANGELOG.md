@@ -96,10 +96,14 @@ If you ran it before the rename:
 - Span outlines (`?payloads=false`) carry `replayMode`, the span's `reincarn8.replay.mode` attribute, so a client can tell a replay's served step from a call that was made. (#26)
 - `REINCARN8_RETENTION_DAYS` deletes traces, with their spans, that started more than that many days ago: a minute after the server starts and then hourly. Unset or `0` keeps everything; a bad value stops the server at startup. See `docs/SELF_HOSTING.md`. (#31)
 - `npm run traces:prune -- --older-than <days> [--project <id>] [--dry-run]` deletes old traces once, or says what it would delete. (#31)
+- `npm run keys:revoke -- --prefix at_XXXXXXXX` revokes an API key, given its first 11 characters. (#45)
+- `HOST`: the address the server listens on. (#45)
 
 #### Changed
 
 - A trace's `status` is its root span's status, so an agent that recovered from a failed tool call is `ok`, while `errorCount` still shows the failure. Until the root arrives, the status is `error` if any span received so far failed. (#1)
+- **The server listens on `127.0.0.1` by default** when run from source. It used to accept connections from the whole network. Set `HOST=0.0.0.0` to get that back. The Docker image sets it already. (#45)
+- Every `/v1` and `/otlp` response has `Cache-Control: no-store`, so browsers and proxies keep no copy of your traces. (#45)
 - The legacy DAG executor and the `/runs` API are removed. `/runs` now answers with a JSON 404. (#5)
 - Span payloads are stored as `json`, not `jsonb` (migration 006), so a value served in a replay keeps its key order. Rows stored before keep JSONB's order. (#5)
   - The migration rewrites the `spans` table under an exclusive lock: on a large existing table, plan for downtime.
