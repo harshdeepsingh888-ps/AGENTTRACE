@@ -260,6 +260,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- `docs/RELEASING.md` did not say to allow `npm publish` for the trusted publisher, which npm now leaves off by default. The npm release can be re-run when only one of the two packages was published, and the Python release runs the tests first. (#49)
 - Two Python blocks in `python/README.md` did not run: "LLM wrappers" did not import `OpenAI` and `Anthropic`, and "Replay" passed placeholder IDs that `r8.replay` rejects. (#14)
 - `main.py` in the Python example printed `python replay.py <id>`; it now prints the interpreter that ran it, so the hint uses the venv's Python. (#21)
 - The replay scripts in both examples printed a fixed "served from recording (0 ms, $0)"; they now print the served step's real duration. (#21)
