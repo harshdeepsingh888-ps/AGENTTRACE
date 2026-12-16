@@ -794,7 +794,7 @@ The repository has a 3-span trace in
 call, and a tool call made from that LLM call, which timed out.
 
 ```bash
-curl -s -X POST http://localhost:4000/v1/spans \
+curl -s -X POST http://127.0.0.1:4000/v1/spans \
   -H "Authorization: Bearer $REINCARN8_API_KEY" \
   -H "Content-Type: application/json" \
   --data-binary @examples/trace.json
@@ -807,7 +807,7 @@ curl -s -X POST http://localhost:4000/v1/spans \
 Running the same command again returns `{"accepted":0,"duplicates":3}`.
 
 ```bash
-curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
+curl -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
   -H "Authorization: Bearer $REINCARN8_API_KEY"
 ```
 

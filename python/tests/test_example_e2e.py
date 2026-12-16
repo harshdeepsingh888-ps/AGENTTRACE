@@ -54,7 +54,8 @@ def test_main_records_and_replay_resumes_from_the_failed_weather_call(server) ->
     assert found, replayed
     replay_id = found.group(1)
     base_url, _ = server
-    assert f"{base_url}/diff?base={trace_id}&head={replay_id}" in replayed
+    viewer_url = base_url.replace("127.0.0.1", "localhost")
+    assert f"{viewer_url}/diff?base={trace_id}&head={replay_id}" in replayed
     assert "No divergences: up to the replay point, every call matched the recording." in replayed
 
     diff = get_json(server, f"/v1/diff?base={trace_id}&head={replay_id}")

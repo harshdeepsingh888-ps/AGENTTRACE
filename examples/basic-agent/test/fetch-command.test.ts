@@ -7,7 +7,7 @@ import test from "node:test";
 
 import { fetchCommand } from "../src/fetch-command";
 
-const URL = "http://localhost:4000/v1/traces/e1d55672316a44ac0881f7b9636d65bb";
+const URL = "http://127.0.0.1:4000/v1/traces/e1d55672316a44ac0881f7b9636d65bb";
 
 test("Linux and macOS get curl with the shell's $REINCARN8_API_KEY", () => {
   for (const platform of ["linux", "darwin"] as const) {

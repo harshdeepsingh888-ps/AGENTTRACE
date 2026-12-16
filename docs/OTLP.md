@@ -21,12 +21,12 @@ Both encodings are converted the same way, so a span is stored the same whicheve
 Most exporters read the standard environment variables:
 
 ```bash
-OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4000/otlp/v1/traces
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4000/otlp/v1/traces
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<your Reincarn8 API key>
 ```
 
-- **The endpoint.** `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4000/otlp` works too: exporters add `/v1/traces` to it.
+- **The endpoint.** `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4000/otlp` works too: exporters add `/v1/traces` to it.
 - **The header value.** It is percent-encoded, as the specification says, so the space after `Bearer` is `%20`.
 - **The protocol.** `http/protobuf` and `http/json` both work. gRPC is not served, so set this when your exporter's default is `grpc`.
 
@@ -45,7 +45,7 @@ provider = TracerProvider(resource=Resource.create({"service.name": "my-agent"})
 provider.add_span_processor(
     BatchSpanProcessor(
         OTLPSpanExporter(
-            endpoint="http://localhost:4000/otlp/v1/traces",
+            endpoint="http://127.0.0.1:4000/otlp/v1/traces",
             headers={"Authorization": f"Bearer {os.environ['REINCARN8_API_KEY']}"},
         )
     )
@@ -62,7 +62,7 @@ import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 new NodeSDK({
   serviceName: "my-agent",
   traceExporter: new OTLPTraceExporter({
-    url: "http://localhost:4000/otlp/v1/traces",
+    url: "http://127.0.0.1:4000/otlp/v1/traces",
     headers: { Authorization: `Bearer ${process.env.REINCARN8_API_KEY}` },
   }),
 }).start();
