@@ -18,7 +18,7 @@ import urllib.request
 from typing import Any
 
 from agents_weather import FakeOpenAI, create_fixed_weather_api, run_agent
-from config import api_key, base_url, load_root_env
+from config import api_key, base_url, load_root_env, viewer_url
 
 from reincarn8 import Reincarn8, ReplayResult, ReplaySetupError
 
@@ -138,7 +138,7 @@ def main(argv: list[str]) -> int:
         sent = f"{stats.exported_spans} spans sent, {stats.dropped_spans} dropped"
         print(f"\nReplay trace ID: {result.trace_id} ({sent})")
         print("Compare it with the recording in the web UI:")
-        print(f"  {base_url()}/diff?base={trace_id}&head={result.trace_id}")
+        print(f"  {viewer_url()}/diff?base={trace_id}&head={result.trace_id}")
         return 0 if result.outcome.ok else 1
     except ReplaySetupError as error:
         print(f"Cannot replay ({error.code}): {error}", file=sys.stderr)

@@ -2,7 +2,7 @@
 
     python main.py
 
-Reads REINCARN8_API_KEY and REINCARN8_BASE_URL (default http://localhost:4000), from the shell or
+Reads REINCARN8_API_KEY and REINCARN8_BASE_URL (default http://127.0.0.1:4000), from the shell or
 the repository's root .env. Prints the trace ID to pass to replay.py.
 """
 
@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import sys
 
-from config import base_url, load_root_env
+from config import load_root_env, viewer_url
 from weather_agent import FakeOpenAI, run_agent
 
 from reincarn8 import Reincarn8
@@ -52,7 +52,7 @@ def main() -> int:
     print("\nReplay it from the failed get_weather call, with the weather API fixed:")
     print(f"  {interpreter()} replay.py {trace_id}")
     print("\nOr open it in the web UI:")
-    print(f"  {base_url()}/traces/{trace_id}")
+    print(f"  {viewer_url()}/traces/{trace_id}")
     return 0 if stats.dropped_spans == 0 else 1
 
 

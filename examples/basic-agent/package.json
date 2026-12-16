@@ -9,7 +9,7 @@
     "record": "node ../../scripts/with-env.mjs REINCARN8_RECORD=all -- tsx --test test/weather.cassette.test.ts",
     "test:replay": "tsx --test test/weather.cassette.test.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test test/agent.test.ts test/fetch-command.test.ts test/e2e.test.ts test/replay-e2e.test.ts test/anthropic-replay-e2e.test.ts test/weather.cassette.test.ts test/record-contract.test.ts"
+    "test": "tsx --test test/agent.test.ts test/base-url.test.ts test/fetch-command.test.ts test/e2e.test.ts test/replay-e2e.test.ts test/anthropic-replay-e2e.test.ts test/weather.cassette.test.ts test/record-contract.test.ts"
   },
   "dependencies": {
     "@reincarn8/sdk": "0.2.0"

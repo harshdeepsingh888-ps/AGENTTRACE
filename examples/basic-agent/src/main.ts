@@ -4,10 +4,9 @@ import path from "node:path";
 import { createReincarn8 } from "@reincarn8/sdk";
 
 import { runAgent } from "./agent";
+import { serverUrl } from "./base-url";
 import { createFakeOpenAI } from "./fake-openai";
 import { fetchCommand } from "./fetch-command";
-
-const DEFAULT_BASE_URL = "http://localhost:4000";
 
 // The repository's root .env, where the README has you put
 // REINCARN8_API_KEY. Variables already set in the shell win.
@@ -36,10 +35,9 @@ async function main(): Promise<void> {
   }
 
   const { exportedSpans, droppedSpans } = r8.stats();
-  const baseUrl = (process.env.REINCARN8_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
   console.log(`Trace ID: ${traceId} (${exportedSpans} spans sent, ${droppedSpans} dropped)`);
   console.log("\nFetch it with:");
-  console.log(`  ${fetchCommand(`${baseUrl}/v1/traces/${traceId}`)}`);
+  console.log(`  ${fetchCommand(`${serverUrl()}/v1/traces/${traceId}`)}`);
 }
 
 void main();

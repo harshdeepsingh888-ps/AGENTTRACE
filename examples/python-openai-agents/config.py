@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-DEFAULT_BASE_URL = "http://localhost:4000"
+# Not localhost: the server listens on IPv4 only by default, and Windows tries localhost as ::1 first, which
+# adds about 2 seconds to every request.
+DEFAULT_BASE_URL = "http://127.0.0.1:4000"
 ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
 
 
@@ -28,6 +30,12 @@ def load_root_env(path: Path = ROOT_ENV) -> None:
 
 def base_url() -> str:
     return (os.environ.get("REINCARN8_BASE_URL", "").strip() or DEFAULT_BASE_URL).rstrip("/")
+
+
+def viewer_url() -> str:
+    """The web UI's address: the server's, but always localhost rather than 127.0.0.1. A browser keeps
+    the viewer's API key for each of those separately, and the READMEs open it at localhost."""
+    return base_url().replace("://127.0.0.1", "://localhost", 1)
 
 
 def api_key() -> str:

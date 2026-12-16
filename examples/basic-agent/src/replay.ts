@@ -4,6 +4,7 @@ import path from "node:path";
 import { createReincarn8, ReplaySetupError, type ReplayResult, type ReplayStep } from "@reincarn8/sdk";
 
 import { createFixedWeatherApi, runAgent, type AgentResult } from "./agent";
+import { serverUrl, viewerUrl } from "./base-url";
 import { createFakeOpenAI } from "./fake-openai";
 
 /**
@@ -16,7 +17,6 @@ import { createFakeOpenAI } from "./fake-openai";
  * Without a span ID it replays from the get_weather call that failed.
  */
 
-const DEFAULT_BASE_URL = "http://localhost:4000";
 const TRACE_ID = /^[0-9a-f]{32}$/;
 const SPAN_ID = /^[0-9a-f]{16}$/;
 
@@ -139,7 +139,7 @@ async function main(): Promise<number> {
     console.error("REINCARN8_API_KEY is not set: put the key you recorded with in .env.");
     return 1;
   }
-  const baseUrl = (process.env.REINCARN8_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
+  const baseUrl = serverUrl();
 
   // Reads REINCARN8_API_KEY and REINCARN8_BASE_URL.
   const r8 = createReincarn8();
@@ -159,7 +159,7 @@ async function main(): Promise<number> {
     const { exportedSpans, droppedSpans } = r8.stats();
     console.log(`\nReplay trace ID: ${result.traceId} (${exportedSpans} spans sent, ${droppedSpans} dropped)`);
     console.log("Compare it with the recording in the web UI:");
-    console.log(`  ${baseUrl}/diff?base=${traceId}&head=${result.traceId}`);
+    console.log(`  ${viewerUrl()}/diff?base=${traceId}&head=${result.traceId}`);
     return 0;
   } catch (error) {
     if (error instanceof ReplaySetupError) {
