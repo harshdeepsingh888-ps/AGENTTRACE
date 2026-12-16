@@ -10,8 +10,6 @@ It runs on Node 20 or later and has no dependencies.
 npm install --save-dev @reincarn8/cli
 ```
 
-> **Note:** This package is not on npm yet. Until it is published, use it from a clone of the repository.
-
 ## Commands
 
 ```bash

@@ -11,13 +11,11 @@ from any step, without paying again for the steps before it.
 
 ## Install
 
-The SDK is not on PyPI yet. Install it from this repository:
-
 ```bash
-pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
+pip install reincarn8
 ```
 
-From a clone, install it in editable mode instead: `pip install -e python` from the repository root.
+To work on the SDK, install a clone in editable mode: `pip install -e python` from the repository root.
 
 ## Quick start
 

@@ -102,7 +102,7 @@ Reincarn8 is not:
 It records and replays calls from any TypeScript or Python agent.
 
 The current limits:
-- There are SDKs for TypeScript and Python only, and they are not on npm or PyPI yet.
+- There are SDKs for TypeScript and Python only.
 - Traces that arrive over OpenTelemetry show in the viewer but cannot be replayed, because they carry no start order.
 
 ## Try it
