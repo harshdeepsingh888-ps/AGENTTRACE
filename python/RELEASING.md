@@ -47,6 +47,11 @@ On **PyPI**, go to [Your account → Publishing](https://pypi.org/manage/account
 On **TestPyPI**, do the same at [test.pypi.org → Publishing](https://test.pypi.org/manage/account/publishing/),
 with the same values but **Environment name `testpypi`**.
 
+A pending publisher expires after 30 days if nothing was published with it, and PyPI emails you 5 days before
+([PyPI's source](https://github.com/pypi/warehouse/blob/main/warehouse/oidc/tasks.py)). If it expired, add it again. It does
+not reserve the name either: if someone else registers `<name>` first, it stops working
+([PyPI docs](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)).
+
 Once a project exists, it is listed under "Your projects". From then on, manage its publisher there
 (Manage → Publishing).
 
@@ -114,8 +119,10 @@ deletion to yourself, and block force pushes. Then only you can start a release.
 
 - **The tag does not match the version.** Delete the tag (`git push --delete origin python-v<version>` and
   `git tag -d python-v<version>`), fix the version or the tag, and tag again.
-- **TestPyPI or PyPI rejected the upload.** Fix the cause and **re-run the failed jobs** from the run page. The
-  TestPyPI step skips files that are already there.
+- **TestPyPI or PyPI rejected the upload.** Fix the cause and choose **Re-run failed jobs** on the same run, also when
+  PyPI fails after TestPyPI worked. It uploads the files that were already built: the TestPyPI step skips those that are
+  already there, and PyPI accepts an identical file again. Do not move the tag: a new build could differ, and PyPI
+  refuses a different file under the same name.
 - **A version is broken after publishing.** A version number can never be reused on PyPI, not even after deleting
   it. Yank it on PyPI (Manage → Releases → Options → Yank) and release the next patch version.
 - **The trusted publisher was not found.** The owner, repository, workflow file name (`release-python.yml`) or
