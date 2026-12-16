@@ -1,12 +1,15 @@
 {
   "name": "@reincarn8/sdk",
   "version": "0.2.0",
-  "description": "TypeScript SDK that records agent steps, LLM calls and tool calls as Reincarn8 spans",
+  "description": "TypeScript SDK for Reincarn8, a replay-first debugger for AI agents: tracing, LLM wrappers, replay and cassette tests",
   "keywords": [
     "agents",
     "llm",
     "tracing",
-    "observability"
+    "observability",
+    "replay",
+    "testing",
+    "reincarn8"
   ],
   "license": "MIT",
   "repository": {
