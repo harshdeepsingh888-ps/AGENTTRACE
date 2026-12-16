@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import test, { type TestContext } from "node:test";
-import { gzipSync } from "node:zlib";
+import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 
 import { createApp, type V1Deps } from "../src/app";
 import { DEFAULT_INGEST_MAX_BODY_BYTES } from "../src/config/limits";
@@ -400,6 +400,36 @@ test("a gzipped batch under the limit is accepted", async (t) => {
 
   assert.equal(response.status, 200);
   assert.deepEqual(response.body, { accepted: 3, duplicates: 0 });
+});
+
+test("a body that does not decompress is a 400, not a 500, on every route that reads one", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const api = await startApi(t);
+  const json = JSON.stringify({ spans: THREE_SPANS });
+  const encodings: Array<[string, Buffer]> = [
+    ["gzip", gzipSync(json)],
+    ["deflate", deflateSync(json)],
+    ["br", brotliCompressSync(json)],
+  ];
+  for (const path of ["/v1/spans", "/otlp/v1/traces"]) {
+    for (const [encoding, compressed] of encodings) {
+      for (const body of [Buffer.from("not compressed at all"), compressed.subarray(0, compressed.length - 10)]) {
+        const response = await api.send(path, {
+          method: "POST",
+          headers: { "content-type": "application/json", "content-encoding": encoding },
+          body: new Uint8Array(body),
+        });
+        assert.equal(response.status, 400, `${path} ${encoding}`);
+        const message = "Request body could not be decompressed";
+        assert.deepEqual(
+          response.body,
+          path === "/v1/spans" ? { error: { code: "BAD_REQUEST", message } } : { code: 3, message },
+        );
+      }
+    }
+  }
+  assert.equal(logged.mock.callCount(), 0, "not logged as a server error");
+  assert.equal(api.repository.ingestCalls.length, 0);
 });
 
 test("an unsupported Content-Encoding or charset is a 415, not a 500", async (t) => {

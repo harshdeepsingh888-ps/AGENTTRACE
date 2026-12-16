@@ -25,6 +25,22 @@ function hasBodyParserType(error: unknown, type: string): boolean {
   return typeof error === "object" && error !== null && "type" in error && error.type === type;
 }
 
+/**
+ * A body that does not decompress as its Content-Encoding says: corrupt, or
+ * cut short. body-parser passes zlib's own error on with a 400 status and,
+ * unlike its other errors, no `type`.
+ */
+function isDecompressionError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    "status" in error &&
+    error.status === 400 &&
+    "code" in error &&
+    typeof error.code === "string" &&
+    !("type" in error)
+  );
+}
+
 function describeTooLargeBody(error: unknown): string {
   const limit =
     typeof error === "object" && error !== null && "limit" in error ? error.limit : undefined;
@@ -82,6 +98,10 @@ function describeClientError(error: unknown): ErrorDescription | null {
     hasBodyParserType(error, "request.aborted")
   ) {
     return { status: 400, code: "BAD_REQUEST", message: "Request body could not be read" };
+  }
+
+  if (isDecompressionError(error)) {
+    return { status: 400, code: "BAD_REQUEST", message: "Request body could not be decompressed" };
   }
 
   return null;
