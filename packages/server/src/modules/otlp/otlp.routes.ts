@@ -13,7 +13,7 @@ import { MAX_SPANS_PER_BATCH, validateSpanBatch } from "../tracing/span-validati
 import type { IngestSpan } from "../tracing/types";
 import type { TracingRouterDeps } from "../tracing/tracing.routes";
 import { convertExportRequest, type WireSpan } from "./otlp-convert";
-import { decodeExportRequest, encodeExportResponse, encodeStatus, ProtobufDecodeError } from "./otlp-protobuf";
+import { decodeExportRequest, encodeExportResponse, encodeStatus, ProtobufDecodeError, TooManySpansError } from "./otlp-protobuf";
 
 export type OtlpRouterDeps = Pick<TracingRouterDeps, "ingestSpans" | "ingestMaxBodyBytes">;
 
@@ -44,31 +44,47 @@ const requireOtlpHttp: RequestHandler = (request, _response, next) => {
   next(Object.assign(new Error(message), { otlpStatus: 415 }));
 };
 
-/**
- * Reads a protobuf body as bytes, with the limit and Content-Encoding
- * support of express.json. body-parser passes on a corrupt gzip stream as a
- * 400 with no `type`, which describeError would take for our own failure.
- */
-function protobufBody(limit: number): RequestHandler {
-  const raw = express.raw({ limit, type: PROTOBUF_TYPE });
-  return (request, response, next) => {
-    raw(request, response, (error?: unknown) => {
-      const undecodable =
-        error instanceof Error && "status" in error && error.status === 400 && !("type" in error);
-      next(undecodable ? new ValidationError("Request body could not be decompressed") : error);
-    });
-  };
+function tooManySpans(got: string): ValidationError {
+  return new ValidationError(
+    `An export may hold at most ${MAX_SPANS_PER_BATCH} spans; got ${got}. Lower the exporter's batch size (OTEL_BSP_MAX_EXPORT_BATCH_SIZE).`,
+  );
 }
 
-/** The request as the object its JSON form parses to. */
+/** The spans in a JSON body. Anything malformed counts as none: the conversion reports it. */
+function countSpans(body: unknown): number {
+  const list = (value: unknown, key: string): unknown[] => {
+    const items: unknown = typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
+    return Array.isArray(items) ? items : [];
+  };
+  let count = 0;
+  for (const resourceSpans of list(body, "resourceSpans")) {
+    for (const scopeSpans of list(resourceSpans, "scopeSpans")) {
+      count += list(scopeSpans, "spans").length;
+    }
+  }
+  return count;
+}
+
+/**
+ * The request as the object its JSON form parses to. An export with too many
+ * spans is refused here, before any is converted: converting millions of
+ * them would hold up every other request for seconds.
+ */
 function readExportRequest(request: Request): unknown {
   if (!isProtobuf(request)) {
+    const count = countSpans(request.body);
+    if (count > MAX_SPANS_PER_BATCH) {
+      throw tooManySpans(String(count));
+    }
     return request.body;
   }
   const body: unknown = request.body;
   try {
-    return decodeExportRequest(Buffer.isBuffer(body) ? body : Buffer.alloc(0));
+    return decodeExportRequest(Buffer.isBuffer(body) ? body : Buffer.alloc(0), MAX_SPANS_PER_BATCH);
   } catch (error) {
+    if (error instanceof TooManySpansError) {
+      throw tooManySpans(`more than ${MAX_SPANS_PER_BATCH}`);
+    }
     if (error instanceof ProtobufDecodeError) {
       throw new ValidationError(
         `The body must be an OTLP ExportTraceServiceRequest in protobuf: ${error.message}`,
@@ -137,17 +153,12 @@ export function createOtlpRouter(auth: RequestHandler, deps: OtlpRouterDeps): Ro
     "/v1/traces",
     requireOtlpHttp,
     express.json({ limit: deps.ingestMaxBodyBytes, type: JSON_TYPE }),
-    protobufBody(deps.ingestMaxBodyBytes),
+    express.raw({ limit: deps.ingestMaxBodyBytes, type: PROTOBUF_TYPE }),
     async (request, response) => {
       const projectId = requireProjectId(request);
       const converted = convertExportRequest(readExportRequest(request));
       if (!converted.ok) {
         throw new ValidationError(converted.message);
-      }
-      if (converted.spans.length > MAX_SPANS_PER_BATCH) {
-        throw new ValidationError(
-          `An export may hold at most ${MAX_SPANS_PER_BATCH} spans; got ${converted.spans.length}. Lower the exporter's batch size (OTEL_BSP_MAX_EXPORT_BATCH_SIZE).`,
-        );
       }
       const { spans, rejected } = acceptSpans(converted.spans);
       if (spans.length > 0) {

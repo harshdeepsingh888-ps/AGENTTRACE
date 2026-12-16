@@ -415,8 +415,43 @@ test("a bad body is a 400 Status in protobuf", async (t) => {
 
   const many = await post(encodeRequest(requestOf(...Array.from({ length: 1001 }, () => SPAN))));
   assert.equal(many.status, 400);
-  assert.match(statusMessage(many.body, 3), /^An export may hold at most 1000 spans; got 1001\./);
+  assert.match(statusMessage(many.body, 3), /^An export may hold at most 1000 spans; got more than 1000\./);
   assert.equal(batches.length, 0);
+});
+
+test("millions of empty spans are refused without converting them, in protobuf and JSON", async (t) => {
+  const { batches, post } = await startApp(t);
+  const timed = async (body: Buffer, contentType: string) => {
+    const start = performance.now();
+    const response = await post(body, { "content-type": contentType });
+    return { ...response, ms: performance.now() - start };
+  };
+  // Two bytes each, spread over two scopes: the limit is the whole export's.
+  const half = message(2, Buffer.alloc(2_600_000, Buffer.from([0x12, 0])));
+  const protobuf = await timed(message(1, half, half), PROTOBUF);
+  assert.equal(protobuf.status, 400);
+  assert.match(statusMessage(protobuf.body, 3), /^An export may hold at most 1000 spans; got more than 1000\. Lower the exporter's batch size/);
+  // Was 2.7 s or more; now about the time the body takes to arrive.
+  assert.ok(protobuf.ms < 1000, `protobuf took ${protobuf.ms} ms`);
+
+  const scope = `{"spans":[${"{},".repeat(849_999)}{}]}`;
+  const body = Buffer.from(`{"resourceSpans":[{"scopeSpans":[${scope}]},{"scopeSpans":[${scope}]}]}`);
+  const start = performance.now();
+  JSON.parse(body.toString());
+  const parse = performance.now() - start;
+  const json = await timed(body, "application/json");
+  assert.equal(json.status, 400);
+  assert.match((JSON.parse(json.body.toString()) as { message: string }).message, /^An export may hold at most 1000 spans; got 1700000\. /);
+  assert.ok(json.ms - parse < 1000, `JSON took ${json.ms} ms, ${parse} of it parsing`);
+  assert.equal(batches.length, 0);
+});
+
+test("exactly 1000 spans are accepted, in protobuf and JSON", async (t) => {
+  const { batches, post } = await startApp(t);
+  const request = requestOf(...Array.from({ length: 1000 }, (_, index) => ({ ...SPAN, spanId: (index + 1).toString(16).padStart(16, "0") })));
+  assert.equal((await post(encodeRequest(request))).status, 200);
+  assert.equal((await post(Buffer.from(JSON.stringify(request)), { "content-type": "application/json" })).status, 200);
+  assert.deepEqual(batches.map((batch) => batch.length), [1000, 1000]);
 });
 
 test("a wrong or missing key is a 401 Status in protobuf, before the body is read", async (t) => {

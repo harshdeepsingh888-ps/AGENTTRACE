@@ -89,7 +89,7 @@ To also replay these runs, use [`obsyraMiddleware` and `traceTools`](AI_SDK.md) 
 | --- | --- | --- |
 | Every span stored, or the export had no spans | 200 | `{}` |
 | Some spans invalid | 200 | `{"partialSuccess": {"rejectedSpans": "2", "errorMessage": "2 of 5 spans were rejected: span 1 (chat): traceId must be …"}}` |
-| The body is not an `ExportTraceServiceRequest`, is not valid protobuf or JSON, or holds more than 1000 spans | 400 | `{"code": 3, "message": "…"}` |
+| The body is not an `ExportTraceServiceRequest`, is not valid protobuf or JSON, cannot be decompressed, or holds more than 1000 spans | 400 | `{"code": 3, "message": "…"}` |
 | Missing or wrong API key | 401 | `{"code": 16, "message": "…"}` |
 | The body is over `INGEST_MAX_BODY_BYTES` (default 5 MiB, measured after gzip is undone) | 413 | `{"code": 3, "message": "…"}` |
 | Content-Type is neither `application/x-protobuf` nor `application/json` (gRPC, for example) | 415 | `{"code": 3, "message": "… OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf or http/json …"}` |

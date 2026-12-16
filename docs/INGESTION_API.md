@@ -68,7 +68,7 @@ what is in the way.
 | --- | --- | --- |
 | 400 | `VALIDATION_ERROR` | Invalid batch, span, `limit` or `cursor`. Also any body that is not parsed as JSON, for example the wrong `Content-Type` |
 | 400 | `MALFORMED_JSON` | Body is not valid JSON |
-| 400 | `BAD_REQUEST` | The body could not be read (aborted, or does not match `Content-Length`) |
+| 400 | `BAD_REQUEST` | The body could not be read (aborted, or does not match `Content-Length`), or could not be decompressed as its `Content-Encoding` says |
 | 401 | `UNAUTHORIZED` | Missing, malformed, unknown or revoked API key |
 | 404 | `NOT_FOUND` | Unknown route, or the trace does not exist in this project |
 | 409 | `trace_incomplete`, `not_replayable` | The trace cannot be replayed (yet): see [the cassette](#get-v1tracestraceidcassette) |
