@@ -336,10 +336,10 @@ ends another way. No model is called. Record or re-record the cassette with
 - [`examples/basic-agent/test/weather.cassette.test.ts`](examples/basic-agent/test/weather.cassette.test.ts);
 - [`examples/study-agent`](examples/study-agent/README.md).
 
-To turn a trace from the viewer into a test, pull it with the CLI. In a
-clone, run `npm install` and `npm run build` first:
+To turn a trace from the viewer into a test, pull it with the CLI:
 
 ```bash
+npm install --save-dev @reincarn8/cli   # in a clone of this repository: npm install && npm run build
 npx reincarn8 pull <traceId>        # .reincarn8/cassettes/<name>-<id>.cassette.json
 npx reincarn8 inspect <file>        # the span tree, in the terminal
 ```
@@ -348,8 +348,6 @@ npx reincarn8 inspect <file>        # the span tree, in the terminal
 `export REINCARN8_API_KEY=at_...` first, or
 `$env:REINCARN8_API_KEY = "at_..."` in PowerShell. Set `REINCARN8_BASE_URL`
 too if the server isn't at `http://127.0.0.1:4000`.
-
-> **Note:** `@reincarn8/sdk` and `@reincarn8/cli` are not published to npm yet, so use them from a clone for now.
 
 In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) does three things:
 - runs the tests with `REINCARN8_RECORD=none`;
@@ -370,10 +368,8 @@ The [Python SDK](python/README.md) records the same spans as the TypeScript SDK,
 clients, and replays runs and cassette tests the same way. It needs Python 3.10 or later and has no runtime
 dependencies.
 
-It isn't on PyPI yet, so install it from this repository:
-
 ```bash
-pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
+pip install reincarn8
 ```
 
 [`examples/python-weather-agent`](examples/python-weather-agent/README.md) is the Python twin of

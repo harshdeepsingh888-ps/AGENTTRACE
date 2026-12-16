@@ -17,8 +17,6 @@ server in the background.
 npm install @reincarn8/sdk
 ```
 
-> **Note:** This package is not on npm yet. Until it is published, use it from a clone of the repository.
-
 Inside the Reincarn8 repository it is a workspace package, and `npm
 install` at the root links it. To use a build of your checkout from
 another project, build it and install the folder:

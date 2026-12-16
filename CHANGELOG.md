@@ -3,11 +3,17 @@
 User-visible changes to every part of this repository: the server, the web UI, the TypeScript SDK (with
 `@reincarn8/cli` and the `replay-tests` GitHub Action), the Python SDK, and the examples and docs.
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Nothing has been published
-yet, so everything is under Unreleased; a release moves its entries into a section of its own (see
-[docs/RELEASING.md](docs/RELEASING.md) and [python/RELEASING.md](python/RELEASING.md)).
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). A release
+moves its entries out of Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md) and
+[python/RELEASING.md](python/RELEASING.md)):
+- `[<version>]` is a release of the npm packages, with the server, the web UI, the examples and the docs as they were then;
+- `[python-v<version>]` is a release of the Python SDK.
 
 ## [Unreleased]
+
+## [0.2.0] - YYYY-MM-DD
+
+The first release on npm.
 
 ### Renamed from AgentTrace
 
@@ -206,6 +212,49 @@ If you ran it before the rename:
 - `npx reincarn8` failed in a clone, even after `npm run build`, because npm does not link a command whose file is missing at install. The command is now a committed file that loads the built CLI. (#30)
 - Error messages from `r8.replay` and `r8.record` called them `at.replay` and `at.record`, the name before the rename. (#43)
 
+### Examples and docs
+
+#### Added
+
+- `docs/VISION.md`, `docs/INGESTION_API.md`, `examples/trace.json`, a README quickstart and a `docker-compose.yml` running PostgreSQL 16. (#1)
+- `examples/basic-agent` (`npm run example`), a traced weather agent. (#2)
+- `npm run replay -w examples/basic-agent -- <traceId> [spanId]` replays the example agent with a fixed weather API, and `docs/REPLAY.md` documents replay. (#5)
+- In the repository, not published: (#6)
+  - `examples/study-agent`, an AI SDK agent;
+  - CI on Ubuntu and Windows.
+- `docs/SELF_HOSTING.md` (with reverse-proxy and backup instructions), `docs/OTLP.md`, a 60-second quickstart against the Docker stack, and a CI badge in the README. (#8)
+- Release automation: `.github/workflows/release.yml` publishes `@reincarn8/sdk` and `@reincarn8/cli` from a `v*` tag by trusted publishing, after a required reviewer approves in the `npm` environment; one-time steps are in `docs/RELEASING.md`. (#9, #12)
+- `.github/workflows/release-python.yml` publishes the Python SDK from a `python-v*` tag to TestPyPI, then PyPI, by trusted publishing; steps are in `python/RELEASING.md`. (#11)
+- `examples/python-weather-agent`, the Python twin of `examples/basic-agent`, with `main.py`, `replay.py` and an offline cassette test. (#14)
+- A `## Python` section in the root README and an Install section in `python/README.md`. (#14)
+- `npm run demo:capture` regenerates the README screenshots and a new hero GIF (`docs/screenshots/demo.gif`). `REINCARN8_CAPTURE_CHROMIUM` points it at another Chromium build. (#15, #18)
+- `docs/COSTS.md`: how costs are estimated, the price sources and date, overrides, service tiers and the limits. (#17, #20)
+- `examples/python-openai-agents`, an OpenAI Agents SDK weather agent: `main.py` records a run in which the tool times out once, `replay.py <trace_id>` replays it from the failed tool call with the tool fixed and prints the diff link, and a committed cassette test replays it offline. It runs on a scripted fake model, with no network and no OpenAI key, and pins `openai-agents` 0.27.0 and `openai` 3.69.0. (#29)
+
+#### Changed
+
+- The examples and docs call the API at `http://127.0.0.1:4000`, not `localhost`, which costs Python about 2 seconds a request on Windows. Links to the web UI still say `localhost`, because a browser keeps the API key for each address separately. (#46)
+- The Node.js floor is `^20.19.0 || >=22.12.0`, which the web tooling needs. (#4)
+
+#### Fixed
+
+- `docs/RELEASING.md` did not say to allow `npm publish` for the trusted publisher, which npm now leaves off by default. The npm release can be re-run when only one of the two packages was published, and the Python release runs the tests first. (#49)
+- Two Python blocks in `python/README.md` did not run: "LLM wrappers" did not import `OpenAI` and `Anthropic`, and "Replay" passed placeholder IDs that `r8.replay` rejects. (#14)
+- `main.py` in the Python example printed `python replay.py <id>`; it now prints the interpreter that ran it, so the hint uses the venv's Python. (#21)
+- The replay scripts in both examples printed a fixed "served from recording (0 ms, $0)"; they now print the served step's real duration. (#21)
+- The command `npm run example` prints to fetch its trace failed in PowerShell; on Windows it is now `curl.exe` with `$env:REINCARN8_API_KEY`. (#30)
+- The README has PowerShell forms of the `POSTGRES_PORT` and `TEST_DATABASE_URL` commands, and says that `npx reincarn8` needs a build in a clone. (#30)
+- `npm install` no longer changes `package-lock.json` in a fresh clone. (#35)
+- `npm run build` with `REINCARN8_API_KEY` set sent three traces named `smoke` to the server. It now sends nothing. (#42)
+- The docs say that `reincarn8 pull` reads `REINCARN8_API_KEY` from the shell, not from `.env`. (#35)
+- The Python examples' install steps say to run them from the repository root. (#35)
+- The README says to stop the Docker server and clear its API key before running from source. Otherwise the two servers share a port, and the old key is used instead of the one in `.env`. (#40)
+- The quick start in `python/README.md` says what it needs: a server and its key, the `openai` package and an OpenAI key. (#40)
+
+## [python-v0.1.0] - YYYY-MM-DD
+
+The first release. It includes the rename from AgentTrace, described under 0.2.0.
+
 ### Python SDK
 
 #### Added
@@ -233,43 +282,3 @@ If you ran it before the rename:
 #### Fixed
 
 - A call made through `with_raw_response` or `with_streaming_response` recorded the raw HTTP response as its output, with no tokens, and a replay handed back the served value where a raw response was expected. The span now reads the value `parse()` returns, and a served call returns a stand-in whose `parse()` gives the served value. (#25)
-
-### Examples and docs
-
-#### Added
-
-- `docs/VISION.md`, `docs/INGESTION_API.md`, `examples/trace.json`, a README quickstart and a `docker-compose.yml` running PostgreSQL 16. (#1)
-- `examples/basic-agent` (`npm run example`), a traced weather agent. (#2)
-- `npm run replay -w examples/basic-agent -- <traceId> [spanId]` replays the example agent with a fixed weather API, and `docs/REPLAY.md` documents replay. (#5)
-- In the repository, not published: (#6)
-  - `examples/study-agent`, an AI SDK agent;
-  - CI on Ubuntu and Windows.
-- `docs/SELF_HOSTING.md` (with reverse-proxy and backup instructions), `docs/OTLP.md`, a 60-second quickstart against the Docker stack, and a CI badge in the README. (#8)
-- Release automation: `.github/workflows/release.yml` publishes `@reincarn8/sdk` and `@reincarn8/cli` from a `v*` tag by trusted publishing, after a required reviewer approves in the `npm` environment; one-time steps are in `docs/RELEASING.md`. (#9, #12)
-- `.github/workflows/release-python.yml` publishes the Python SDK from a `python-v*` tag to TestPyPI, then PyPI, by trusted publishing; steps are in `python/RELEASING.md`. (#11)
-- `examples/python-weather-agent`, the Python twin of `examples/basic-agent`, with `main.py`, `replay.py` and an offline cassette test. (#14)
-- A `## Python` section in the root README and an Install section in `python/README.md`, which install it from this repository. (#14)
-- `npm run demo:capture` regenerates the README screenshots and a new hero GIF (`docs/screenshots/demo.gif`). `REINCARN8_CAPTURE_CHROMIUM` points it at another Chromium build. (#15, #18)
-- `docs/COSTS.md`: how costs are estimated, the price sources and date, overrides, service tiers and the limits. (#17, #20)
-- `examples/python-openai-agents`, an OpenAI Agents SDK weather agent: `main.py` records a run in which the tool times out once, `replay.py <trace_id>` replays it from the failed tool call with the tool fixed and prints the diff link, and a committed cassette test replays it offline. It runs on a scripted fake model, with no network and no OpenAI key, and pins `openai-agents` 0.27.0 and `openai` 3.69.0. (#29)
-
-#### Changed
-
-- The examples and docs call the API at `http://127.0.0.1:4000`, not `localhost`, which costs Python about 2 seconds a request on Windows. Links to the web UI still say `localhost`, because a browser keeps the API key for each address separately. (#46)
-- The Node.js floor is `^20.19.0 || >=22.12.0`, which the web tooling needs. (#4)
-
-#### Fixed
-
-- `docs/RELEASING.md` did not say to allow `npm publish` for the trusted publisher, which npm now leaves off by default. The npm release can be re-run when only one of the two packages was published, and the Python release runs the tests first. (#49)
-- Two Python blocks in `python/README.md` did not run: "LLM wrappers" did not import `OpenAI` and `Anthropic`, and "Replay" passed placeholder IDs that `r8.replay` rejects. (#14)
-- `main.py` in the Python example printed `python replay.py <id>`; it now prints the interpreter that ran it, so the hint uses the venv's Python. (#21)
-- The replay scripts in both examples printed a fixed "served from recording (0 ms, $0)"; they now print the served step's real duration. (#21)
-- The command `npm run example` prints to fetch its trace failed in PowerShell; on Windows it is now `curl.exe` with `$env:REINCARN8_API_KEY`. (#30)
-- The README has PowerShell forms of the `POSTGRES_PORT` and `TEST_DATABASE_URL` commands, and says that `npx reincarn8` needs a build in a clone. (#30)
-- The docs say that `@reincarn8/sdk` and `@reincarn8/cli` are not published to npm yet. (#30)
-- `npm install` no longer changes `package-lock.json` in a fresh clone. (#35)
-- `npm run build` with `REINCARN8_API_KEY` set sent three traces named `smoke` to the server. It now sends nothing. (#42)
-- The docs say that `reincarn8 pull` reads `REINCARN8_API_KEY` from the shell, not from `.env`. (#35)
-- The Python examples' install steps say to run them from the repository root. (#35)
-- The README says to stop the Docker server and clear its API key before running from source. Otherwise the two servers share a port, and the old key is used instead of the one in `.env`. (#40)
-- The quick start in `python/README.md` says what it needs: a server and its key, the `openai` package and an OpenAI key. (#40)
