@@ -22,6 +22,13 @@ obsyra --help
 
 ### pull
 
+`pull` reads two environment variables from your shell. It does not read `.env`.
+
+| Variable | Meaning |
+| --- | --- |
+| `OBSYRA_API_KEY` | An API key of the trace's project. Required |
+| `OBSYRA_BASE_URL` | The server. Default `http://localhost:4000` |
+
 `pull` downloads `GET /v1/traces/<traceId>/cassette`. It writes the file to:
 
 ```text

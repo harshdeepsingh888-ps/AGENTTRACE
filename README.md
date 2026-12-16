@@ -336,6 +336,11 @@ npx obsyra pull <traceId>        # .obsyra/cassettes/<name>-<id>.cassette.json
 npx obsyra inspect <file>        # the span tree, in the terminal
 ```
 
+`pull` reads the key from your shell, not from `.env`: run
+`export OBSYRA_API_KEY=at_...` first, or
+`$env:OBSYRA_API_KEY = "at_..."` in PowerShell. Set `OBSYRA_BASE_URL`
+too if the server isn't at `http://localhost:4000`.
+
 > **Note:** `@obsyra/sdk` and `@obsyra/cli` are not published to npm yet, so use them from a clone for now.
 
 In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) does three things:
