@@ -247,3 +247,6 @@ If you ran it before the rename:
 - The command `npm run example` prints to fetch its trace failed in PowerShell; on Windows it is now `curl.exe` with `$env:OBSYRA_API_KEY`. (#30)
 - The README has PowerShell forms of the `POSTGRES_PORT` and `TEST_DATABASE_URL` commands, and says that `npx obsyra` needs a build in a clone. (#30)
 - The docs say that `@obsyra/sdk` and `@obsyra/cli` are not published to npm yet. (#30)
+- `npm install` no longer changes `package-lock.json` in a fresh clone. (#35)
+- The docs say that `obsyra pull` reads `OBSYRA_API_KEY` from the shell, not from `.env`. (#35)
+- The Python examples' install steps say to run them from the repository root. (#35)

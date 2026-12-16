@@ -38,7 +38,7 @@ The Agents SDK's own tracing, which sends traces to OpenAI's platform, is turned
 
 ## 1. Install
 
-You need Python 3.10 or later. Run these commands from this folder. They install:
+You need Python 3.10 or later. Run these commands from the repository root. They install:
 - the SDK, from this repository's `python/` folder;
 - `openai-agents` 0.27.0 and `openai` 3.69.0, the versions this example was tested with;
 - `pytest`.
