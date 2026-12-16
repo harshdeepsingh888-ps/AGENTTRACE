@@ -20,12 +20,13 @@ async function main(): Promise<void> {
   try {
     const { values } = parseArgs({ options: { prefix: { type: "string" }, all: { type: "boolean", default: false } } });
     if (values.prefix === undefined || !isApiKeyPrefix(values.prefix.trim())) {
-      throw new Error("--prefix takes the first 11 characters of the key (at_ and 8 more), not the whole key.");
+      throw new Error("not a key prefix");
     }
     prefix = values.prefix.trim();
     all = values.all;
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+  } catch {
+    // Not the error's own message: parseArgs quotes the arguments in it.
+    console.error("--prefix takes the first 11 characters of the key (at_ and 8 more), not the whole key.");
     console.error(USAGE);
     process.exitCode = 1;
     return;

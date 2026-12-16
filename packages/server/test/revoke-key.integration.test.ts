@@ -50,11 +50,21 @@ test(
     const unknown = generateApiKey().keyPrefix;
     assert.deepEqual(await revoke("--prefix", unknown), { code: 1, output: `No key has the prefix ${unknown}.` });
 
-    // A whole key is refused, and not printed back.
-    const whole = await revoke("--prefix", other.key);
-    assert.equal(whole.code, 1);
-    assert.match(whole.output, /--prefix takes the first 11 characters of the key[^]*Usage: npm run keys:revoke/);
-    assert.equal(whole.output.includes(other.key), false);
+    // A whole key is refused, and not printed back, wherever it was typed.
+    for (const args of [
+      ["--prefix", other.key],
+      [other.key],
+      ["--prefix", other.keyPrefix, other.key],
+      ["--key", other.key],
+      [`--${other.key}`],
+      [`--all=${other.key}`],
+    ]) {
+      const whole = await revoke(...args);
+      const shape = args.join(" ").replaceAll(other.key, "<key>");
+      assert.equal(whole.code, 1, shape);
+      assert.match(whole.output, /^--prefix takes the first 11 characters of the key[^]*Usage: npm run keys:revoke/, shape);
+      assert.equal(whole.output.includes(other.key), false, shape);
+    }
     for (const args of [[], ["--prefix", "at_%"], ["--prefix", ""]]) {
       assert.equal((await revoke(...args)).code, 1, args.join(" "));
     }
