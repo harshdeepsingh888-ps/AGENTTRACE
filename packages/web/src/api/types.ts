@@ -68,7 +68,7 @@ export interface TraceSummary {
   /** The most common costNote among those; null when none has one. */
   unpricedCostNote?: string | null;
   updatedAt: string;
-  /** Set when the trace is a replay recorded by the SDK's at.replay. */
+  /** Set when the trace is a replay recorded by the SDK's r8.replay. */
   replayOf: ReplayOf | null;
 }
 

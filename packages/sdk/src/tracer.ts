@@ -61,9 +61,9 @@ interface TraceState {
    */
   readonly wallAnchorMs: number;
   readonly monotonicAnchorMs: number;
-  /** Set on the trace an at.replay runs as: every span in it is matched to the recording. */
+  /** Set on the trace an r8.replay runs as: every span in it is matched to the recording. */
   readonly replay?: ReplaySession;
-  /** Set on the trace an at.record runs as: its spans are collected into a cassette. */
+  /** Set on the trace an r8.record runs as: its spans are collected into a cassette. */
   readonly recorder?: TraceRecorder;
 }
 
@@ -415,15 +415,15 @@ export class Tracer {
   /** False when disabled, and from shutdown() on. */
   recording: boolean;
   /**
-   * at.replay calls in progress. While it is 0, replay costs every span one
+   * r8.replay calls in progress. While it is 0, replay costs every span one
    * comparison; the replay scope below is read only when it is not.
    */
   activeReplays = 0;
-  /** The at.replay whose function is running, until its root span claims it. */
+  /** The r8.replay whose function is running, until its root span claims it. */
   private readonly replayScope = new AsyncLocalStorage<ReplaySession>();
-  /** at.record calls in progress, until every span of their trace ended. */
+  /** r8.record calls in progress, until every span of their trace ended. */
   private activeRecordings = 0;
-  /** The at.record whose function is running, until its root span claims it. */
+  /** The r8.record whose function is running, until its root span claims it. */
   private readonly recordScope = new AsyncLocalStorage<TraceRecorder>();
 
   constructor(
@@ -436,7 +436,7 @@ export class Tracer {
     this.recording = config.enabled && exporter !== undefined;
   }
 
-  /** Whether spans are made at all: recording, or inside at.replay or at.record. */
+  /** Whether spans are made at all: recording, or inside r8.replay or r8.record. */
   get active(): boolean {
     return this.recording || this.activeReplays > 0 || this.activeRecordings > 0;
   }
@@ -598,7 +598,7 @@ export class Tracer {
     return enabled && endpoint !== "" ? { baseUrl: endpoint.replace(/\/v1\/spans$/, ""), apiKey } : undefined;
   }
 
-  /** Whether at.replay or at.record is running in this async context. */
+  /** Whether r8.replay or r8.record is running in this async context. */
   private nested(): boolean {
     const trace = this.storage.getStore()?.trace;
     return (
@@ -609,13 +609,13 @@ export class Tracer {
     );
   }
 
-  /** at.record: see Reincarn8.record. Rejects only with ReplaySetupError. */
+  /** r8.record: see Reincarn8.record. Rejects only with ReplaySetupError. */
   async record<T>(fn: unknown): Promise<RecordResult<Awaited<T>>> {
     if (typeof fn !== "function") {
-      throw new ReplaySetupError("invalid_options", "at.record: the argument must be the function to record");
+      throw new ReplaySetupError("invalid_options", "r8.record: the argument must be the function to record");
     }
     if (this.nested()) {
-      throw new ReplaySetupError("nested_replay", "at.record cannot run inside at.replay or another at.record");
+      throw new ReplaySetupError("nested_replay", "r8.record cannot run inside r8.replay or another r8.record");
     }
     const recorder = new TraceRecorder();
     const run = fn as () => T | Promise<T>;
@@ -636,19 +636,19 @@ export class Tracer {
     }
     const cassette = recorder.cassette(new Date(this.config.clock.now()));
     if (cassette === undefined || recorder.traceId === undefined) {
-      throw new ReplaySetupError("invalid_cassette", "at.record: the function started no trace, so there is nothing to record");
+      throw new ReplaySetupError("invalid_cassette", "r8.record: the function started no trace, so there is nothing to record");
     }
     return { cassette, traceId: recorder.traceId, outcome };
   }
 
   /**
-   * at.replay: see Reincarn8.replay. Rejects only with ReplaySetupError,
+   * r8.replay: see Reincarn8.replay. Rejects only with ReplaySetupError,
    * before fn runs. With a recorder (cassetteTest), the replay trace is also
-   * collected, as at.record collects one.
+   * collected, as r8.record collects one.
    */
   async replay<T>(options: unknown, fn: unknown, recorder?: TraceRecorder): Promise<ReplayResult<Awaited<T>>> {
     if (this.nested()) {
-      throw new ReplaySetupError("nested_replay", "at.replay cannot run inside another replay or at.record");
+      throw new ReplaySetupError("nested_replay", "r8.replay cannot run inside another replay or r8.record");
     }
     const settings = readReplayOptions(options, fn);
     const cassette =
@@ -670,7 +670,7 @@ export class Tracer {
     }
     try {
       // Outside any span of the caller's: the first span fn starts is the
-      // replay's root, even when at.replay is called inside a trace.
+      // replay's root, even when r8.replay is called inside a trace.
       outcome = { ok: true, value: await this.storage.exit(() => this.replayScope.run(session, run)) };
     } catch (error) {
       outcome = { ok: false, error };
@@ -732,7 +732,7 @@ export interface TracerDeps {
   onBeforeExit?: (listener: () => void) => () => void;
   /** Replaces the monotonic clock, to test it apart from the wall clock. */
   monotonicNow?: () => number;
-  /** Downloads cassettes for at.replay; defaults to the global fetch. */
+  /** Downloads cassettes for r8.replay; defaults to the global fetch. */
   fetchCassette?: CassetteFetch;
 }
 

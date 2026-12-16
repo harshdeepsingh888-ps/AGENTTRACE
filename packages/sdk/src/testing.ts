@@ -38,7 +38,7 @@ export interface CassetteTestOptions<T> {
   record?: RecordMode;
   /** Replays from this span rather than the whole run: it and what follows run live. */
   fromSpanId?: string;
-  /** Tools allowed to run live after fromSpanId, as in at.replay. */
+  /** Tools allowed to run live after fromSpanId, as in r8.replay. */
   liveTools?: "all" | readonly string[];
   /** Also fail when the run returns another value than it recorded. Default true. */
   compareOutput?: boolean;
@@ -206,9 +206,9 @@ export function lineDiff(recorded: readonly string[], replayed: readonly string[
 }
 
 /**
- * Runs `run` against a cassette file. Records it (at.record) when the
+ * Runs `run` against a cassette file. Records it (r8.record) when the
  * record mode says so, writing the file; otherwise replays it offline
- * (at.replay, the whole run unless fromSpanId is given) and throws
+ * (r8.replay, the whole run unless fromSpanId is given) and throws
  * CassetteTestError when:
  *
  * - a call before the replay point diverged from the recording;
@@ -225,14 +225,14 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
   const file = options.cassette;
   const name = options.name ?? defaultName(file);
   const mode = recordMode(options.record);
-  const at = options.reincarn8;
-  const tracer = tracerOf(at);
+  const r8 = options.reincarn8;
+  const tracer = tracerOf(r8);
   if (tracer === undefined) {
     throw new CassetteTestError("cassetteTest: reincarn8 must be a Reincarn8 from createReincarn8()", []);
   }
 
   if (mode === "all" || (mode === "missing" && !existsSync(file))) {
-    const recorded = await at.record(options.run);
+    const recorded = await r8.record(options.run);
     saveCassette(file, recorded.cassette);
     writeReport({
       name,

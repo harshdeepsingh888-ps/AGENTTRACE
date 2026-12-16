@@ -6,8 +6,8 @@ const CASSETTE_FORMAT = "reincarn8.cassette";
 const CASSETTE_VERSION = 1;
 
 /**
- * Collects one trace for at.record: the first new trace started inside
- * the recorded function. Counts its open spans, so at.record can wait
+ * Collects one trace for r8.record: the first new trace started inside
+ * the recorded function. Counts its open spans, so r8.record can wait
  * until every one has ended.
  */
 export class TraceRecorder {
