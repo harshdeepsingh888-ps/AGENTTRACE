@@ -39,7 +39,7 @@ You need Docker with Compose v2. Run these from a checkout of this repository.
    docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project my-app
    ```
 
-Open http://localhost:4000 and paste the key into the viewer. Point the SDK at the server with `REINCARN8_BASE_URL=http://localhost:4000` and `REINCARN8_API_KEY`.
+Open http://localhost:4000 and paste the key into the viewer. Point the SDK at the server with `REINCARN8_BASE_URL=http://127.0.0.1:4000` and `REINCARN8_API_KEY`.
 
 What happens on start:
 - The server applies any pending migrations (`MIGRATE_ON_START=1`) before it listens.

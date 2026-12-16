@@ -36,7 +36,7 @@ Start the server and create an API key (see the
 
 ```bash
 export REINCARN8_API_KEY="at_..."
-export REINCARN8_BASE_URL="http://localhost:4000"   # the default
+export REINCARN8_BASE_URL="http://127.0.0.1:4000"
 ```
 
 ```ts

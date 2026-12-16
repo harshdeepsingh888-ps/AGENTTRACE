@@ -169,7 +169,7 @@ Answer: It's 14°C with light rain in Oslo, so yes, take an umbrella.
 Trace ID: e1d55672316a44ac0881f7b9636d65bb (5 spans sent, 0 dropped)
 
 Fetch it with:
-  curl -H "Authorization: Bearer $REINCARN8_API_KEY" http://localhost:4000/v1/traces/e1d55672316a44ac0881f7b9636d65bb
+  curl -H "Authorization: Bearer $REINCARN8_API_KEY" http://127.0.0.1:4000/v1/traces/e1d55672316a44ac0881f7b9636d65bb
 ```
 
 The curl command reads the key from your shell, so export it first
@@ -411,7 +411,7 @@ The server applies its migrations on start. `GET /healthz` checks the database.
 Any OpenTelemetry exporter can send traces to `POST /otlp/v1/traces`. This includes the Vercel AI SDK's `experimental_telemetry`. Configure the exporter with:
 
 ```bash
-OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4000/otlp/v1/traces
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4000/otlp/v1/traces
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf   # or http/json
 OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<your API key>
 ```
@@ -436,18 +436,18 @@ Run these commands in a second terminal, from the repository root.
 export REINCARN8_API_KEY="at_..."   # the key from step 4
 
 # Ingest the trace
-curl -s -X POST http://localhost:4000/v1/spans \
+curl -s -X POST http://127.0.0.1:4000/v1/spans \
   -H "Authorization: Bearer $REINCARN8_API_KEY" \
   -H "Content-Type: application/json" \
   --data-binary @examples/trace.json
 # {"accepted":3,"duplicates":0}
 
 # List traces, newest first
-curl -s "http://localhost:4000/v1/traces?limit=10" \
+curl -s "http://127.0.0.1:4000/v1/traces?limit=10" \
   -H "Authorization: Bearer $REINCARN8_API_KEY"
 
 # Fetch the trace with its span tree
-curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
+curl -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
   -H "Authorization: Bearer $REINCARN8_API_KEY"
 ```
 
@@ -464,8 +464,8 @@ In PowerShell, use `curl.exe` and quote the `@` argument:
 
 ```powershell
 $env:REINCARN8_API_KEY = "at_..."
-curl.exe -s -X POST http://localhost:4000/v1/spans -H "Authorization: Bearer $env:REINCARN8_API_KEY" -H "Content-Type: application/json" --data-binary "@examples/trace.json"
-curl.exe -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H "Authorization: Bearer $env:REINCARN8_API_KEY"
+curl.exe -s -X POST http://127.0.0.1:4000/v1/spans -H "Authorization: Bearer $env:REINCARN8_API_KEY" -H "Content-Type: application/json" --data-binary "@examples/trace.json"
+curl.exe -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H "Authorization: Bearer $env:REINCARN8_API_KEY"
 ```
 
 ## API
