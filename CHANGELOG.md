@@ -109,6 +109,8 @@ If you ran it before the rename:
   - `ai.usage.inputTokenDetails.cacheReadTokens` → `gen_ai.usage.cache_read.input_tokens`;
   - `openai.response.service_tier` and `gen_ai.openai.response.service_tier` → `obsyra.llm.service_tier`.
 - The server keeps running when PostgreSQL restarts. It used to exit as soon as a connection closed; now it logs the lost connection and opens a new one, and only requests in progress fail. (#32)
+- A corrupt or cut-short compressed body caused a 500 on `/v1/spans` and OTLP; it is now a 400. (#37)
+- An OTLP export with far more than 1000 spans held up the whole server for seconds before its 400. The spans are now counted before they are converted. (#37)
 
 ### Web UI
 
