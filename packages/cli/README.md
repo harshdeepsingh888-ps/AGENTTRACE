@@ -27,7 +27,7 @@ reincarn8 --help
 | Variable | Meaning |
 | --- | --- |
 | `REINCARN8_API_KEY` | An API key of the trace's project. Required |
-| `REINCARN8_BASE_URL` | The server. Default `http://localhost:4000` |
+| `REINCARN8_BASE_URL` | The server. Default `http://127.0.0.1:4000` |
 
 `pull` downloads `GET /v1/traces/<traceId>/cassette`. It writes the file to:
 
@@ -54,7 +54,7 @@ Trace 4bf92f3577b34da6a3ce929d0e0e4736  weather-agent  ok  4 spans  1500 ms
 
 | Variable | Meaning |
 | --- | --- |
-| `REINCARN8_BASE_URL` | The Reincarn8 server. Default `http://localhost:4000` |
+| `REINCARN8_BASE_URL` | The Reincarn8 server. Default `http://127.0.0.1:4000` |
 | `REINCARN8_API_KEY` | An API key of the trace's project. Required by `pull` |
 
 ## Exit codes

@@ -36,7 +36,7 @@ Start the server and create an API key (see the
 
 ```bash
 export REINCARN8_API_KEY="at_..."
-export REINCARN8_BASE_URL="http://127.0.0.1:4000"
+export REINCARN8_BASE_URL="http://127.0.0.1:4000"   # the default
 ```
 
 ```ts
@@ -363,7 +363,7 @@ changes. It works under `node:test`, vitest and jest. See
 | Option | Environment variable | Default | Meaning |
 | --- | --- | --- | --- |
 | `apiKey` | `REINCARN8_API_KEY` | none | Your project's key. Without one the SDK is disabled |
-| `baseUrl` | `REINCARN8_BASE_URL` | `http://localhost:4000` | The server. Spans go to `<baseUrl>/v1/spans`. Must be http or https |
+| `baseUrl` | `REINCARN8_BASE_URL` | `http://127.0.0.1:4000` | The server. Spans go to `<baseUrl>/v1/spans`. Must be http or https |
 | `enabled` | | `true` | `false` makes the SDK a no-op. Your code still runs |
 | `captureContent` | | `true` | `false` records no inputs or outputs. See [captureContent](#capturecontent) |
 | `maxPayloadBytes` | | `1048576` (1 MiB) | Largest input, output or attributes of one span, as UTF-8 JSON. At least 1024 |

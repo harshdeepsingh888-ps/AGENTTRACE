@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 /** Where `npm run dev:web` sends API calls; the server's default port. */
-const apiTarget = process.env.REINCARN8_DEV_API_URL ?? "http://localhost:4000";
+const apiTarget = process.env.REINCARN8_DEV_API_URL ?? "http://127.0.0.1:4000";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],

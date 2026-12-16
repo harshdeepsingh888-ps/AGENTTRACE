@@ -11,7 +11,7 @@ Start the server (`npm run dev` from the root, port 4000), then:
 npm run dev:web        # from the root: Vite on http://localhost:5173
 ```
 
-Vite proxies `/v1` and `/health` to `http://localhost:4000` (set
+Vite proxies `/v1` and `/health` to `http://127.0.0.1:4000` (set
 `REINCARN8_DEV_API_URL` to point it elsewhere), so the page and the API
 share an origin and no CORS setup is needed. Connect with the default
 server URL, which is the page's own origin.

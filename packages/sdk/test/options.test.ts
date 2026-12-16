@@ -27,6 +27,7 @@ test("defaults: every option has the documented default", () => {
 
   assert.equal(config.enabled, true);
   assert.equal(config.endpoint, `${DEFAULT_BASE_URL}/v1/spans`);
+  assert.equal(config.endpoint, "http://127.0.0.1:4000/v1/spans");
   assert.equal(config.captureContent, true);
   assert.equal(config.maxPayloadBytes, DEFAULT_MAX_PAYLOAD_BYTES);
   assert.equal(config.maxPayloadBytes, 1024 * 1024);

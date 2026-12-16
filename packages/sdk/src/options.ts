@@ -1,7 +1,8 @@
 import type { Report } from "./report";
 import type { Reincarn8Options, Clock, FetchLike } from "./types";
 
-export const DEFAULT_BASE_URL = "http://localhost:4000";
+/** Not localhost: that can resolve to ::1 first, and the server listens on IPv4 only by default. */
+export const DEFAULT_BASE_URL = "http://127.0.0.1:4000";
 export const DEFAULT_MAX_PAYLOAD_BYTES = 1024 * 1024;
 export const DEFAULT_MAX_QUEUE_SIZE = 10_000;
 export const DEFAULT_MAX_BATCH_SIZE = 200;

@@ -110,7 +110,7 @@ export interface Clock {
 export interface Reincarn8Options {
   /** Defaults to the REINCARN8_API_KEY environment variable. */
   apiKey?: string;
-  /** Defaults to REINCARN8_BASE_URL, then http://localhost:4000. */
+  /** Defaults to REINCARN8_BASE_URL, then http://127.0.0.1:4000. */
   baseUrl?: string;
   /** false turns the SDK into a no-op. Default true. */
   enabled?: boolean;
