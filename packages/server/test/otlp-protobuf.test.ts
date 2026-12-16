@@ -419,30 +419,42 @@ test("a bad body is a 400 Status in protobuf", async (t) => {
   assert.equal(batches.length, 0);
 });
 
-test("millions of empty spans are refused without converting them, in protobuf and JSON", async (t) => {
+// Each export ends in something malformed. Only a server that reads or
+// converts past the 1000-span limit gets there and reports that instead, so
+// these show that it stops early, without timing it.
+test("protobuf: decoding stops at the 1001st span, before the bytes after it", async (t) => {
   const { batches, post } = await startApp(t);
-  const timed = async (body: Buffer, contentType: string) => {
-    const start = performance.now();
-    const response = await post(body, { "content-type": contentType });
-    return { ...response, ms: performance.now() - start };
-  };
-  // Two bytes each, spread over two scopes: the limit is the whole export's.
-  const half = message(2, Buffer.alloc(2_600_000, Buffer.from([0x12, 0])));
-  const protobuf = await timed(message(1, half, half), PROTOBUF);
-  assert.equal(protobuf.status, 400);
-  assert.match(statusMessage(protobuf.body, 3), /^An export may hold at most 1000 spans; got more than 1000\. Lower the exporter's batch size/);
-  // Was 2.7 s or more; now about the time the body takes to arrive.
-  assert.ok(protobuf.ms < 1000, `protobuf took ${protobuf.ms} ms`);
+  const emptySpans = (count: number) => Array.from({ length: count }, () => bytes(2, Buffer.alloc(0)));
+  const malformed = Buffer.from([0]); // Field number 0 does not exist.
+  // Over two resources: the limit is the whole export's.
+  const exportOf = (count: number) =>
+    Buffer.concat([message(1, message(2, ...emptySpans(600))), message(1, message(2, ...emptySpans(count - 600), malformed))]);
 
-  const scope = `{"spans":[${"{},".repeat(849_999)}{}]}`;
-  const body = Buffer.from(`{"resourceSpans":[{"scopeSpans":[${scope}]},{"scopeSpans":[${scope}]}]}`);
-  const start = performance.now();
-  JSON.parse(body.toString());
-  const parse = performance.now() - start;
-  const json = await timed(body, "application/json");
-  assert.equal(json.status, 400);
-  assert.match((JSON.parse(json.body.toString()) as { message: string }).message, /^An export may hold at most 1000 spans; got 1700000\. /);
-  assert.ok(json.ms - parse < 1000, `JSON took ${json.ms} ms, ${parse} of it parsing`);
+  const atLimit = await post(exportOf(1000));
+  assert.equal(atLimit.status, 400);
+  assert.match(statusMessage(atLimit.body, 3), /invalid field number at byte \d+$/, "at the limit, the malformed bytes are reached");
+
+  const over = await post(exportOf(1001));
+  assert.equal(over.status, 400);
+  assert.match(statusMessage(over.body, 3), /^An export may hold at most 1000 spans; got more than 1000\. Lower the exporter's batch size/);
+  assert.equal(batches.length, 0);
+});
+
+test("JSON: spans are counted before any is converted", async (t) => {
+  const { batches, post } = await startApp(t);
+  const emptySpans = (count: number) => ({ scopeSpans: [{ spans: Array.from({ length: count }, () => ({})) }] });
+  // The count skips the malformed last entry; the conversion refuses it.
+  const send = async (count: number) => {
+    const body = { resourceSpans: [emptySpans(600), emptySpans(count - 600), "malformed"] };
+    const response = await post(Buffer.from(JSON.stringify(body)), { "content-type": "application/json" });
+    return { status: response.status, message: (JSON.parse(response.body.toString()) as { message: string }).message };
+  };
+
+  assert.deepEqual(await send(1000), { status: 400, message: "resourceSpans[2] must be an object" });
+
+  const over = await send(1001);
+  assert.equal(over.status, 400);
+  assert.match(over.message, /^An export may hold at most 1000 spans; got 1001\. Lower the exporter's batch size/);
   assert.equal(batches.length, 0);
 });
 
