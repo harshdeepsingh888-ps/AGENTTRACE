@@ -13,4 +13,7 @@ test("another server's address is used as it is", () => {
   const env = { REINCARN8_BASE_URL: " https://traces.example.com/ " };
   assert.equal(serverUrl(env), "https://traces.example.com");
   assert.equal(viewerUrl(env), "https://traces.example.com");
+  for (const url of ["http://127.0.0.10:4000", "http://127.0.0.1.nip.io", "https://traces.example.com/at"]) {
+    assert.equal(viewerUrl({ REINCARN8_BASE_URL: url }), url);
+  }
 });
