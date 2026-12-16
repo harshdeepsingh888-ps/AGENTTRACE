@@ -100,6 +100,11 @@ function describeClientError(error: unknown): ErrorDescription | null {
     return { status: 400, code: "BAD_REQUEST", message: "Request body could not be read" };
   }
 
+  // Express's error for a path such as /v1/traces/%ff.
+  if (error instanceof URIError && "status" in error && error.status === 400) {
+    return { status: 400, code: "BAD_REQUEST", message: "The URL path has invalid percent-encoding" };
+  }
+
   if (isDecompressionError(error)) {
     return { status: 400, code: "BAD_REQUEST", message: "Request body could not be decompressed" };
   }
