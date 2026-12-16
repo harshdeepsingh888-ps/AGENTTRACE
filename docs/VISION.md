@@ -1,6 +1,6 @@
-# Obsyra vision
+# Reincarn8 vision
 
-Obsyra is a **replay-first debugger for AI agents**. It works with any agent
+Reincarn8 is a **replay-first debugger for AI agents**. It works with any agent
 framework, and TypeScript comes first.
 
 > Reproduce any agent failure from the exact step it broke, without paying again
@@ -10,7 +10,7 @@ framework, and TypeScript comes first.
 
 **Record.** An SDK runs inside the developer's own app. It captures every agent
 step, LLM call and tool call as spans in a trace and sends them to the
-Obsyra server.
+Reincarn8 server.
 
 **Replay from any step.** Re-run an agent from step N. Steps 1..N-1 return their
 recorded outputs, so they cost nothing and give the same result every time.
@@ -23,7 +23,7 @@ Step N onward runs live, and the old and new runs are compared side by side.
 - **Developer-first.** The fastest path from "my agent did something weird" to
   "I see exactly why" wins over everything else.
 - **Framework-agnostic.** Never make users restructure their agent to use
-  Obsyra. Instrumentation wraps what they already have.
+  Reincarn8. Instrumentation wraps what they already have.
 - **Production-minded.**
   - Data is isolated per project.
   - Payloads have size limits.
@@ -52,7 +52,7 @@ These are deliberately out of scope until replay works end to end:
    compare the two runs; see [REPLAY.md](REPLAY.md). It retired the earlier DAG executor and node types (`runs/`,
    `execution/`, `nodes/` and the `/runs` API), whose tables migration 004
    drops.
-5. **Traces as tests** (done). `@obsyra/sdk/testing`, the `obsyra`
+5. **Traces as tests** (done). `@reincarn8/sdk/testing`, the `reincarn8`
    CLI, a GitHub Action, and Vercel AI SDK support; see [TESTING.md](TESTING.md).
 6. **Self-hosting and OpenTelemetry** (done). A Docker image and compose
    file ([SELF_HOSTING.md](SELF_HOSTING.md)), and OTLP/HTTP ingestion

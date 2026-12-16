@@ -1,7 +1,7 @@
-# @obsyra/sdk
+# @reincarn8/sdk
 
-The TypeScript SDK for [Obsyra](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/README.md). It records your agent's
-steps, LLM calls and tool calls as spans, and sends them to an Obsyra
+The TypeScript SDK for [Reincarn8](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/README.md). It records your agent's
+steps, LLM calls and tool calls as spans, and sends them to a Reincarn8
 server in the background.
 
 - **Zero runtime dependencies.** The OpenAI and Anthropic wrappers work by
@@ -14,19 +14,19 @@ server in the background.
 ## Install
 
 ```bash
-npm install @obsyra/sdk
+npm install @reincarn8/sdk
 ```
 
 > **Note:** This package is not on npm yet. Until it is published, use it from a clone of the repository.
 
-Inside the Obsyra repository it is a workspace package, and `npm
+Inside the Reincarn8 repository it is a workspace package, and `npm
 install` at the root links it. To use a build of your checkout from
 another project, build it and install the folder:
 
 ```bash
-npm run build -w @obsyra/sdk
+npm run build -w @reincarn8/sdk
 cd ../your-project
-npm install /path/to/obsyra/packages/sdk
+npm install /path/to/reincarn8/packages/sdk
 ```
 
 ## Quickstart
@@ -35,24 +35,24 @@ Start the server and create an API key (see the
 [root README](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/README.md#quickstart)), then set:
 
 ```bash
-export OBSYRA_API_KEY="at_..."
-export OBSYRA_BASE_URL="http://localhost:4000"   # the default
+export REINCARN8_API_KEY="at_..."
+export REINCARN8_BASE_URL="http://localhost:4000"   # the default
 ```
 
 ```ts
 import OpenAI from "openai";
-import { createObsyra, wrapOpenAI } from "@obsyra/sdk";
+import { createReincarn8, wrapOpenAI } from "@reincarn8/sdk";
 
-const at = createObsyra(); // reads OBSYRA_API_KEY and OBSYRA_BASE_URL
+const r8 = createReincarn8(); // reads REINCARN8_API_KEY and REINCARN8_BASE_URL
 const openai = wrapOpenAI(new OpenAI());
 const question = "How do I reset my password?";
 
-const searchDocs = at.wrap(
+const searchDocs = r8.wrap(
   async (query: string) => [`Result for ${query}`],
   { name: "search_docs", kind: "retrieval" },
 );
 
-const answer = await at.trace("support-agent", { input: { question } }, async () => {
+const answer = await r8.trace("support-agent", { input: { question } }, async () => {
   const docs = await searchDocs(question);
   const completion = await openai.chat.completions.create({
     model: "gpt-4o-mini",
@@ -65,7 +65,7 @@ const answer = await at.trace("support-agent", { input: { question } }, async ()
 });
 
 // In a script: send what is still queued before the process exits.
-await at.shutdown();
+await r8.shutdown();
 ```
 
 This records one trace: a `support-agent` span with two children,
@@ -77,14 +77,14 @@ example` from the root).
 
 ## API
 
-### `createObsyra(options?)`
+### `createReincarn8(options?)`
 
-Returns an `Obsyra`. It never throws. A bad option is reported and
+Returns a `Reincarn8`. It never throws. A bad option is reported and
 replaced by its default. Without an API key the SDK is disabled: every call
 below still runs your code, records nothing, and you get one `disabled`
 message. Options are listed under [Configuration](#configuration).
 
-### `at.trace(name, [options], fn)`
+### `r8.trace(name, [options], fn)`
 
 Runs `fn` as the root span of a **new trace**, even when called inside
 another span. The kind defaults to `"agent"`. `fn` receives the span's
@@ -93,7 +93,7 @@ handle.
 Returns a Promise of `fn`'s result. If `fn` throws or rejects, the span is
 marked `error` and the promise rejects with the same error, unchanged.
 
-### `at.span(name, [options], fn)`
+### `r8.span(name, [options], fn)`
 
 Like `trace()`, but the span is a child of the active span. Outside any
 span it starts a new trace. The kind defaults to `"function"`.
@@ -102,7 +102,7 @@ The active span follows your async calls through `AsyncLocalStorage`, so
 nested `span()`, `wrap()` and LLM calls attach to the right parent without
 any handle being passed around.
 
-### `at.wrap(fn, options?)`
+### `r8.wrap(fn, options?)`
 
 Returns a function with the same signature as `fn` that records every call
 as a span:
@@ -118,7 +118,7 @@ stays synchronous, and an async one returns the same promise object.
 | `name` | `fn.name` |
 | `kind` | `"function"` |
 | `attributes` | none |
-| `replay` | `"cache"` or `"rerun"`: what [`at.replay`](#atreplayoptions-fn) does with it before the replay point. Default: serve `llm`, `tool` and `retrieval`, rerun the rest |
+| `replay` | `"cache"` or `"rerun"`: what [`r8.replay`](#r8replayoptions-fn) does with it before the replay point. Default: serve `llm`, `tool` and `retrieval`, rerun the rest |
 
 Wrap anything with side effects (sending email, paying, writing) with
 `kind: "tool"`: a replay serves tools from the recording before the replay
@@ -189,8 +189,8 @@ reported (0 included):
 | `anthropic.usage.cache_creation.ephemeral_1h_input_tokens` | Not reported by OpenAI | `usage.cache_creation.ephemeral_1h_input_tokens` |
 | `openai.usage.cache_creation.ttl_30m_input_tokens` | `usage.input_tokens_details.cache_write_tokens_details.ttl_30m_tokens` (Responses) | Not reported by Anthropic |
 | `openai.usage.cache_creation.ttl_12h_input_tokens` | `usage.input_tokens_details.cache_write_tokens_details.ttl_12h_tokens` (Responses) | Not reported by Anthropic |
-| `obsyra.llm.service_tier` | `service_tier` of the response (for a stream, the last chunk that has it), verbatim: `"priority"` and `"fast"` are both OpenAI's Fast tier; `"auto"` is never recorded | `usage.service_tier` |
-| `obsyra.llm.speed` | Not reported by OpenAI | `usage.speed` |
+| `reincarn8.llm.service_tier` | `service_tier` of the response (for a stream, the last chunk that has it), verbatim: `"priority"` and `"fast"` are both OpenAI's Fast tier; `"auto"` is never recorded | `usage.service_tier` |
+| `reincarn8.llm.speed` | Not reported by OpenAI | `usage.speed` |
 
 For an Anthropic stream these are read from `message_start` and updated by
 `message_delta`; a field a later event leaves out or sends as `null` keeps
@@ -240,9 +240,9 @@ end the span as soon as they happen. Two consequences:
 - a call whose result you never read is not parsed, so its span is never
   sent.
 
-The spans go to `options.obsyra` if you pass one. Otherwise they go to
-the most recently created `Obsyra`, looked up at each call. That is why
-`wrapOpenAI` can run before `createObsyra`.
+The spans go to `options.reincarn8` if you pass one. Otherwise they go to
+the most recently created `Reincarn8`, looked up at each call. That is why
+`wrapOpenAI` can run before `createReincarn8`.
 
 **Streaming.** With `stream: true`, chunks reach you unchanged while the
 SDK rebuilds the message: text, tool calls and tool arguments. Every way of
@@ -253,7 +253,7 @@ span ends when one of these happens:
 - the stream is read to the end;
 - the stream fails, and the span is marked `error`;
 - you stop early (`break` out of `for await`). The span is then marked
-  `obsyra.stream.incomplete = true`.
+  `reincarn8.stream.incomplete = true`.
 
 OpenAI's Chat Completions API sends token usage in a stream only if you
 ask for it with `stream_options: { include_usage: true }`. The SDK never
@@ -265,21 +265,21 @@ A Responses API stream is recorded from its final event,
 holds the whole response: output, model and usage. If you stop reading
 before that event, the span's output is the `response.output_text.delta`
 text received so far, without tokens, and the span is marked
-`obsyra.stream.incomplete = true`.
+`reincarn8.stream.incomplete = true`.
 
 Other methods, such as `embeddings.create`, are not traced.
 
-### `at.flush()`
+### `r8.flush()`
 
 Sends every span queued so far. The promise resolves when that is done, and
 never rejects.
 
-### `at.shutdown()`
+### `r8.shutdown()`
 
 Flushes, then stops recording. Spans started afterwards are not recorded,
 but your functions still run.
 
-### `at.stats()`
+### `r8.stats()`
 
 Returns counters:
 
@@ -287,7 +287,7 @@ Returns counters:
 - `exportedSpans`: spans the server accepted;
 - `droppedSpans`: spans given up on.
 
-### `at.replay(options, fn)`
+### `r8.replay(options, fn)`
 
 Runs `fn` again as a replay of a recorded trace, from one of its spans:
 `llm`, `tool` and `retrieval` calls before that span return their recorded
@@ -296,11 +296,11 @@ everything after it run live. The replay is recorded as a new trace linked
 to the source, which the viewer can compare with it.
 
 ```ts
-const result = await at.replay(
+const result = await r8.replay(
   { sourceTraceId: "<trace id>", fromSpanId: "<span id>", liveTools: ["search"] },
   () => runMyAgent(question),
 );
-await at.flush();
+await r8.flush();
 console.log(result.traceId, result.outcome, result.divergences);
 ```
 
@@ -314,7 +314,7 @@ can be replayed and the limitations are in
 Without `fromSpanId`, the whole run is replayed: every recorded `llm`,
 `tool` and `retrieval` call is served, and your own code runs again.
 
-### `at.record(fn)`
+### `r8.record(fn)`
 
 Runs `fn` live. It resolves to `{ cassette, traceId, outcome }` once every
 span of the first trace `fn` started has ended. The cassette is the one the
@@ -324,11 +324,11 @@ built in memory, so no API key or server is needed.
 ## Vercel AI SDK
 
 ```ts
-import { obsyraMiddleware, traceTools } from "@obsyra/sdk";
+import { reincarn8Middleware, traceTools } from "@reincarn8/sdk";
 import { generateText, wrapLanguageModel } from "ai";
 
 const result = await generateText({
-  model: wrapLanguageModel({ model, middleware: obsyraMiddleware() }),
+  model: wrapLanguageModel({ model, middleware: reincarn8Middleware() }),
   tools: traceTools({ search, saveNote }),
   prompt,
 });
@@ -340,20 +340,20 @@ replay. See [docs/AI_SDK.md](https://github.com/harshdeepsingh888-ps/AGENTTRACE/
 
 ## Traces as tests
 
-`@obsyra/sdk/testing` turns a recorded run into a regression test that
+`@reincarn8/sdk/testing` turns a recorded run into a regression test that
 replays offline:
 
 ```ts
-import { cassetteTest } from "@obsyra/sdk/testing";
+import { cassetteTest } from "@reincarn8/sdk/testing";
 
 const { value } = await cassetteTest({
-  obsyra: at,
+  reincarn8: r8,
   cassette: "test/cassettes/agent.cassette.json",
   run: () => runMyAgent(question),
 });
 ```
 
-Record the cassette once with `OBSYRA_RECORD=missing`. After that, the
+Record the cassette once with `REINCARN8_RECORD=missing`. After that, the
 test fails with `CassetteTestError` when a call, the outcome or the output
 changes. It works under `node:test`, vitest and jest. See
 [docs/TESTING.md](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/docs/TESTING.md).
@@ -362,8 +362,8 @@ changes. It works under `node:test`, vitest and jest. See
 
 | Option | Environment variable | Default | Meaning |
 | --- | --- | --- | --- |
-| `apiKey` | `OBSYRA_API_KEY` | none | Your project's key. Without one the SDK is disabled |
-| `baseUrl` | `OBSYRA_BASE_URL` | `http://localhost:4000` | The server. Spans go to `<baseUrl>/v1/spans`. Must be http or https |
+| `apiKey` | `REINCARN8_API_KEY` | none | Your project's key. Without one the SDK is disabled |
+| `baseUrl` | `REINCARN8_BASE_URL` | `http://localhost:4000` | The server. Spans go to `<baseUrl>/v1/spans`. Must be http or https |
 | `enabled` | | `true` | `false` makes the SDK a no-op. Your code still runs |
 | `captureContent` | | `true` | `false` records no inputs or outputs. See [captureContent](#capturecontent) |
 | `maxPayloadBytes` | | `1048576` (1 MiB) | Largest input, output or attributes of one span, as UTF-8 JSON. At least 1024 |
@@ -400,20 +400,20 @@ Keep content out of the attributes you set yourself.
 ## Shutdown
 
 Spans are sent in the background, in batches. In a short-lived script,
-`await at.shutdown()` before the process exits. Otherwise the last spans can
+`await r8.shutdown()` before the process exits. Otherwise the last spans can
 be lost.
 
 The SDK also flushes on Node's `beforeExit` event, which covers a script
 that simply runs out of work. `beforeExit` does not fire on
 `process.exit()`, on a signal, or after an uncaught exception.
 
-In a long-running server, call `at.shutdown()` from your SIGTERM handler.
+In a long-running server, call `r8.shutdown()` from your SIGTERM handler.
 
 Neither the flush timer nor a retry's wait keeps a process alive on its own.
 When the process runs out of work, the `beforeExit` flush tries each batch
 once: if the server cannot be reached, the spans still queued are dropped,
 counted in `stats().droppedSpans`, with one warning, and the process exits.
-`await at.shutdown()` keeps retrying (each wait at most 30 seconds) instead.
+`await r8.shutdown()` keeps retrying (each wait at most 30 seconds) instead.
 
 ## How spans are sent
 
@@ -452,8 +452,8 @@ PostgreSQL cannot store NUL characters or unpaired UTF-16 surrogates, so
 they become `U+FFFD`.
 
 A value over `maxPayloadBytes` is replaced by
-`{ "obsyra.truncated": true, limitBytes, preview }`. The span then lists
-the field in its `obsyra.truncated_fields` attribute.
+`{ "reincarn8.truncated": true, limitBytes, preview }`. The span then lists
+the field in its `reincarn8.truncated_fields` attribute.
 
 Text fields are cut to the server's limits:
 
@@ -485,9 +485,9 @@ Problems go to `logger`, never to your code. Each has one of these types:
 From the repository root:
 
 ```bash
-npm run typecheck -w @obsyra/sdk
-npm test -w @obsyra/sdk
-npm run build -w @obsyra/sdk
+npm run typecheck -w @reincarn8/sdk
+npm test -w @reincarn8/sdk
+npm run build -w @reincarn8/sdk
 ```
 
 Tests run against the source. The build writes `dist/` with tsup, then

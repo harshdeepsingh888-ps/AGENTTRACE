@@ -1,8 +1,8 @@
-# Obsyra
+# Reincarn8
 
 [![CI](https://github.com/harshdeepsingh888-ps/AGENTTRACE/actions/workflows/ci.yml/badge.svg)](https://github.com/harshdeepsingh888-ps/AGENTTRACE/actions/workflows/ci.yml)
 
-Obsyra is a **replay-first debugger for AI agents**. It works with any
+Reincarn8 is a **replay-first debugger for AI agents**. It works with any
 agent framework, and TypeScript comes first.
 
 > Reproduce any agent failure from the exact step it broke, without paying again
@@ -25,7 +25,7 @@ See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 **Status:** Phases 1 to 5 are done.
 
 - **Storage:** the server stores spans and serves traces.
-- **Recording:** the TypeScript SDK, [`@obsyra/sdk`](packages/sdk/README.md), records spans from your code.
+- **Recording:** the TypeScript SDK, [`@reincarn8/sdk`](packages/sdk/README.md), records spans from your code.
   - OpenAI, Anthropic and Vercel AI SDK calls are traced automatically. You can also send
 spans with plain HTTP. The wire contract is in
 [docs/INGESTION_API.md](docs/INGESTION_API.md). The trace viewer shows
@@ -34,8 +34,8 @@ trace from any step, serving the steps before it from the recording, and
 the viewer compares the two runs: see [docs/REPLAY.md](docs/REPLAY.md).
 
 **Traces as tests:** a recorded run replays offline as a regression test, in CI too:
-- [`@obsyra/sdk/testing`](docs/TESTING.md);
-- the [`obsyra` CLI](packages/cli/README.md);
+- [`@reincarn8/sdk/testing`](docs/TESTING.md);
+- the [`reincarn8` CLI](packages/cli/README.md);
 - a [GitHub Action](actions/replay-tests/action.yml).
 
 ## 60-second quickstart
@@ -45,7 +45,7 @@ The first image build takes a few minutes. After that, getting from
 nothing to a replayed run takes under a minute. The example agent uses
 a scripted model, so no model API key is needed.
 
-1. Start Obsyra and create a key:
+1. Start Reincarn8 and create a key:
 
    ```bash
    docker compose -f docker-compose.full.yml up -d --build --wait
@@ -55,11 +55,11 @@ a scripted model, so no model API key is needed.
 2. Set the key, then install:
 
    ```bash
-   export OBSYRA_API_KEY=<the at_... key>
+   export REINCARN8_API_KEY=<the at_... key>
    npm install
    ```
 
-   In PowerShell, set the key with `$env:OBSYRA_API_KEY = "<the at_... key>"` instead.
+   In PowerShell, set the key with `$env:REINCARN8_API_KEY = "<the at_... key>"` instead.
 
 3. Run the example agent:
 
@@ -133,7 +133,7 @@ You need Node.js 20.19 or later (or 22.12 or later) and Docker.
 ## Trace an agent with the SDK
 
 [`examples/basic-agent`](examples/basic-agent/src/agent.ts) is a small
-weather agent traced with [`@obsyra/sdk`](packages/sdk/README.md). Its
+weather agent traced with [`@reincarn8/sdk`](packages/sdk/README.md). Its
 OpenAI-compatible client is a fake, so it needs no OpenAI key. It runs:
 
 - an agent span, `weather-agent`;
@@ -145,11 +145,11 @@ With the server from the quickstart running, add the key from step 4 to
 `.env`:
 
 ```bash
-OBSYRA_API_KEY=at_...
+REINCARN8_API_KEY=at_...
 ```
 
 The example loads `.env` itself, with `process.loadEnvFile` (Node.js
-20.12 or later). On an older Node.js, export `OBSYRA_API_KEY` in your
+20.12 or later). On an older Node.js, export `REINCARN8_API_KEY` in your
 shell instead. Then run the example in a second terminal:
 
 ```bash
@@ -161,13 +161,13 @@ Answer: It's 14°C with light rain in Oslo, so yes, take an umbrella.
 Trace ID: e1d55672316a44ac0881f7b9636d65bb (5 spans sent, 0 dropped)
 
 Fetch it with:
-  curl -H "Authorization: Bearer $OBSYRA_API_KEY" http://localhost:4000/v1/traces/e1d55672316a44ac0881f7b9636d65bb
+  curl -H "Authorization: Bearer $REINCARN8_API_KEY" http://localhost:4000/v1/traces/e1d55672316a44ac0881f7b9636d65bb
 ```
 
 The curl command reads the key from your shell, so export it first
-(`export OBSYRA_API_KEY=at_...`). On Windows the example prints the
-PowerShell form instead, `curl.exe` with `$env:OBSYRA_API_KEY`; set the
-key with `$env:OBSYRA_API_KEY = "at_..."`.
+(`export REINCARN8_API_KEY=at_...`). On Windows the example prints the
+PowerShell form instead, `curl.exe` with `$env:REINCARN8_API_KEY`; set the
+key with `$env:REINCARN8_API_KEY = "at_..."`.
 
 The trace has status `ok`, 5 spans and 1 error. The first `get_weather`
 call failed, but the retry succeeded and the agent answered. Its 4 steps
@@ -180,11 +180,11 @@ An [AI SDK](https://ai-sdk.dev) agent is traced by a middleware on its
 model and a wrapper around its tools:
 
 ```ts
-import { obsyraMiddleware, traceTools } from "@obsyra/sdk";
+import { reincarn8Middleware, traceTools } from "@reincarn8/sdk";
 import { generateText, wrapLanguageModel } from "ai";
 
-const model = wrapLanguageModel({ model: yourModel, middleware: obsyraMiddleware() });
-const result = await at.trace("agent", () =>
+const model = wrapLanguageModel({ model: yourModel, middleware: reincarn8Middleware() });
+const result = await r8.trace("agent", () =>
   generateText({ model, tools: traceTools({ weather }), prompt: "Umbrella in Oslo?" }),
 );
 ```
@@ -281,19 +281,19 @@ to compare the two runs:
 
 ![The diff page: the replay's first LLM call served from the recording, get_weather changed from error to ok and marked as the first divergence, the retry only in the recording](docs/screenshots/diff.png)
 
-In your own code, wrap the agent's entry point in `at.replay`. Every span in
+In your own code, wrap the agent's entry point in `r8.replay`. Every span in
 the viewer has **Replay from here**, which gives you this snippet with the
 IDs filled in:
 
 ```ts
-const result = await at.replay(
+const result = await r8.replay(
   {
     sourceTraceId: "<trace id>",
     fromSpanId: "<span id>",
   },
   () => runMyAgent(question),
 );
-await at.flush();
+await r8.flush();
 console.log(result.traceId, result.divergences);
 ```
 
@@ -308,15 +308,15 @@ replayed, the limitations and the whole API are in
 Record a run once, commit the cassette, and replay it offline in every test run:
 
 ```ts
-import { createObsyra } from "@obsyra/sdk";
-import { cassetteTest } from "@obsyra/sdk/testing";
+import { createReincarn8 } from "@reincarn8/sdk";
+import { cassetteTest } from "@reincarn8/sdk/testing";
 
 test("the weather agent", async () => {
-  const at = createObsyra({ enabled: false });
+  const r8 = createReincarn8({ enabled: false });
   const { value } = await cassetteTest({
-    obsyra: at,
+    reincarn8: r8,
     cassette: "test/cassettes/weather.cassette.json",
-    run: () => runAgent(at, client),
+    run: () => runAgent(r8, client),
   });
   assert.match(value.answer, /umbrella/);
 });
@@ -324,7 +324,7 @@ test("the weather agent", async () => {
 
 The test fails when the agent makes another call, with another input, or
 ends another way. No model is called. Record or re-record the cassette with
-`OBSYRA_RECORD=missing` or `all`. Both examples do this:
+`REINCARN8_RECORD=missing` or `all`. Both examples do this:
 - [`examples/basic-agent/test/weather.cassette.test.ts`](examples/basic-agent/test/weather.cassette.test.ts);
 - [`examples/study-agent`](examples/study-agent/README.md).
 
@@ -332,19 +332,19 @@ To turn a trace from the viewer into a test, pull it with the CLI. In a
 clone, run `npm install` and `npm run build` first:
 
 ```bash
-npx obsyra pull <traceId>        # .obsyra/cassettes/<name>-<id>.cassette.json
-npx obsyra inspect <file>        # the span tree, in the terminal
+npx reincarn8 pull <traceId>        # .reincarn8/cassettes/<name>-<id>.cassette.json
+npx reincarn8 inspect <file>        # the span tree, in the terminal
 ```
 
 `pull` reads the key from your shell, not from `.env`: run
-`export OBSYRA_API_KEY=at_...` first, or
-`$env:OBSYRA_API_KEY = "at_..."` in PowerShell. Set `OBSYRA_BASE_URL`
+`export REINCARN8_API_KEY=at_...` first, or
+`$env:REINCARN8_API_KEY = "at_..."` in PowerShell. Set `REINCARN8_BASE_URL`
 too if the server isn't at `http://localhost:4000`.
 
-> **Note:** `@obsyra/sdk` and `@obsyra/cli` are not published to npm yet, so use them from a clone for now.
+> **Note:** `@reincarn8/sdk` and `@reincarn8/cli` are not published to npm yet, so use them from a clone for now.
 
 In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) does three things:
-- runs the tests with `OBSYRA_RECORD=none`;
+- runs the tests with `REINCARN8_RECORD=none`;
 - writes a summary of every replay to the job summary;
 - uploads the reports.
 
@@ -425,22 +425,22 @@ These traces show in the viewer, but they cannot be replayed. See [docs/OTLP.md]
 Run these commands in a second terminal, from the repository root.
 
 ```bash
-export OBSYRA_API_KEY="at_..."   # the key from step 4
+export REINCARN8_API_KEY="at_..."   # the key from step 4
 
 # Ingest the trace
 curl -s -X POST http://localhost:4000/v1/spans \
-  -H "Authorization: Bearer $OBSYRA_API_KEY" \
+  -H "Authorization: Bearer $REINCARN8_API_KEY" \
   -H "Content-Type: application/json" \
   --data-binary @examples/trace.json
 # {"accepted":3,"duplicates":0}
 
 # List traces, newest first
 curl -s "http://localhost:4000/v1/traces?limit=10" \
-  -H "Authorization: Bearer $OBSYRA_API_KEY"
+  -H "Authorization: Bearer $REINCARN8_API_KEY"
 
 # Fetch the trace with its span tree
 curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
-  -H "Authorization: Bearer $OBSYRA_API_KEY"
+  -H "Authorization: Bearer $REINCARN8_API_KEY"
 ```
 
 Sending the same batch again is safe: it returns
@@ -455,9 +455,9 @@ its root span. The detail response nests `get_weather` under `chat` under
 In PowerShell, use `curl.exe` and quote the `@` argument:
 
 ```powershell
-$env:OBSYRA_API_KEY = "at_..."
-curl.exe -s -X POST http://localhost:4000/v1/spans -H "Authorization: Bearer $env:OBSYRA_API_KEY" -H "Content-Type: application/json" --data-binary "@examples/trace.json"
-curl.exe -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H "Authorization: Bearer $env:OBSYRA_API_KEY"
+$env:REINCARN8_API_KEY = "at_..."
+curl.exe -s -X POST http://localhost:4000/v1/spans -H "Authorization: Bearer $env:REINCARN8_API_KEY" -H "Content-Type: application/json" --data-binary "@examples/trace.json"
+curl.exe -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H "Authorization: Bearer $env:REINCARN8_API_KEY"
 ```
 
 ## API
@@ -483,33 +483,33 @@ Every field, limit and status code is in
 | `DATABASE_URL` | (required) | PostgreSQL connection string |
 | `PORT` | `4000` | HTTP port |
 | `INGEST_MAX_BODY_BYTES` | `5242880` (5 MiB) | Largest `POST /v1/spans` body, measured after decompression |
-| `OBSYRA_ESTIMATE_COSTS` | `true` | `false` stops estimating the cost of LLM calls that report none. See [docs/COSTS.md](docs/COSTS.md) |
-| `OBSYRA_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [docs/COSTS.md](docs/COSTS.md#your-own-prices) |
-| `OBSYRA_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago. Checked hourly; `0` or unset keeps everything. `npm run traces:prune` deletes once. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#retention) |
+| `REINCARN8_ESTIMATE_COSTS` | `true` | `false` stops estimating the cost of LLM calls that report none. See [docs/COSTS.md](docs/COSTS.md) |
+| `REINCARN8_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [docs/COSTS.md](docs/COSTS.md#your-own-prices) |
+| `REINCARN8_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago. Checked hourly; `0` or unset keeps everything. `npm run traces:prune` deletes once. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#retention) |
 | `TEST_DATABASE_URL` | unset | Database for the integration and end-to-end tests. They are skipped when this is unset |
-| `OBSYRA_PERF` | unset | With `1`, the server's 2,000-span diff timing test holds its strict bound, a 300 ms median, instead of the default 2,000 ms. Use it on a quiet machine |
-| `OBSYRA_API_KEY` | unset | The SDK's API key. Read by the SDK and `npm run example` |
-| `OBSYRA_BASE_URL` | `http://localhost:4000`; in Python, `http://127.0.0.1:4000` | The server the SDK sends spans to |
-| `OBSYRA_UI_DIR` | `packages/web/dist` | The built viewer the server serves |
-| `OBSYRA_DEV_API_URL` | `http://localhost:4000` | Where `npm run dev:web` proxies `/v1` |
+| `REINCARN8_PERF` | unset | With `1`, the server's 2,000-span diff timing test holds its strict bound, a 300 ms median, instead of the default 2,000 ms. Use it on a quiet machine |
+| `REINCARN8_API_KEY` | unset | The SDK's API key. Read by the SDK and `npm run example` |
+| `REINCARN8_BASE_URL` | `http://localhost:4000`; in Python, `http://127.0.0.1:4000` | The server the SDK sends spans to |
+| `REINCARN8_UI_DIR` | `packages/web/dist` | The built viewer the server serves |
+| `REINCARN8_DEV_API_URL` | `http://localhost:4000` | Where `npm run dev:web` proxies `/v1` |
 
-## How Obsyra compares
+## How Reincarn8 compares
 
-Obsyra sits next to tools that each solve part of this. The Obsyra
+Reincarn8 sits next to tools that each solve part of this. The Reincarn8
 column points at code in this repository. The other columns describe each
 project's documented focus as of December 2026. They are not a feature
 audit; check each project's docs.
 
-| | Obsyra | Laminar | LangGraph time travel | Temporal |
+| | Reincarn8 | Laminar | LangGraph time travel | Temporal |
 | --- | --- | --- | --- | --- |
 | What it is | Tracing, replay from a step, and traces as tests, for agents in any framework | Open-source observability for LLM apps: OpenTelemetry-based tracing, and evals that can run in CI | Replaying and forking a LangGraph run from a saved checkpoint | Durable execution: workflows survive crashes by replaying their event history |
-| What you change in your code | Wrap the model clients and tools (`wrapOpenAI`, `wrapAnthropic`, `obsyraMiddleware`, `traceTools`, `at.wrap`; in Python, `wrap_openai`, `wrap_anthropic`, `obs.wrap`) | Add its SDK and instrumentation | Build the agent as a LangGraph graph, with a checkpointer | Write the agent as deterministic workflows and activities |
+| What you change in your code | Wrap the model clients and tools (`wrapOpenAI`, `wrapAnthropic`, `reincarn8Middleware`, `traceTools`, `r8.wrap`; in Python, `wrap_openai`, `wrap_anthropic`, `r8.wrap`) | Add its SDK and instrumentation | Build the agent as a LangGraph graph, with a checkpointer | Write the agent as deterministic workflows and activities |
 | What a replay starts from | Recorded spans: each LLM and tool call's input and output ([cassette](packages/server/src/modules/tracing/cassette.ts)) | n/a | The graph state saved at each step | The workflow's event history |
 | Earlier steps on replay | Served from the recording, matched by input; a changed input is a divergence ([session.ts](packages/sdk/src/replay/session.ts)) | n/a | Not re-run: execution resumes from the checkpoint's state | Activity results come from history; workflow code re-runs deterministically |
 | Recorded runs as offline tests | `cassetteTest` ([testing.ts](packages/sdk/src/testing.ts)); in Python, `cassette_test` and a pytest fixture ([python/README.md](python/README.md#record-and-cassette-tests)) | Evals over datasets (a different idea: scores outputs, does not replay calls) | No | No |
 | Self-hosted | Yes: Node.js and PostgreSQL | Yes | Yes (the library) | Yes |
 
-Where Obsyra is behind:
+Where Reincarn8 is behind:
 - It has SDKs for TypeScript and Python only.
 - It has no evals.
 - Its replay relies on your code: code that runs again must be deterministic, and a served call's side effects do not happen (see [docs/REPLAY.md](docs/REPLAY.md#limitations)).
@@ -552,15 +552,15 @@ the server's size limit.
 With the compose database:
 
 ```bash
-docker compose exec postgres createdb -U postgres obsyra_test
-TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/obsyra_test npm test
+docker compose exec postgres createdb -U postgres reincarn8_test
+TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/reincarn8_test npm test
 ```
 
 In PowerShell:
 
 ```powershell
-docker compose exec postgres createdb -U postgres obsyra_test
-$env:TEST_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:5432/obsyra_test"
+docker compose exec postgres createdb -U postgres reincarn8_test
+$env:TEST_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:5432/reincarn8_test"
 npm test
 ```
 
@@ -584,13 +584,13 @@ They fail on any console error or CSP violation. Their screenshots go to
 
 ```bash
 npx playwright install chromium    # once
-TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/obsyra_test npm run test:e2e
+TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/reincarn8_test npm run test:e2e
 ```
 
 In PowerShell, set the variable first:
 
 ```powershell
-$env:TEST_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:5432/obsyra_test"
+$env:TEST_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:5432/reincarn8_test"
 npm run test:e2e
 ```
 
@@ -600,7 +600,7 @@ skips the tests unless `E2E=1` is set too.)
 
 The README's screenshots and demo GIF in `docs/screenshots/` are made by
 `npm run demo:capture`, which needs Docker and Playwright's Chromium (or set
-`OBSYRA_CAPTURE_CHROMIUM` to another Chromium or Chrome). Two captures
+`REINCARN8_CAPTURE_CHROMIUM` to another Chromium or Chrome). Two captures
 give identical files: see
 [Regenerating the visuals](docs/launch/demo-script.md#regenerating-the-visuals).
 The older `npm run screenshots -w packages/web` writes the same three PNGs
@@ -613,10 +613,10 @@ it delegates to the right package.
 
 | Path | Contents |
 | --- | --- |
-| `packages/server/` | The API server, `@obsyra/server` |
-| `packages/sdk/` | The TypeScript SDK, `@obsyra/sdk` |
-| `packages/web/` | The trace viewer, `@obsyra/web` (React, Vite) |
-| `packages/cli/` | The `obsyra` command line, `@obsyra/cli` |
+| `packages/server/` | The API server, `@reincarn8/server` |
+| `packages/sdk/` | The TypeScript SDK, `@reincarn8/sdk` |
+| `packages/web/` | The trace viewer, `@reincarn8/web` (React, Vite) |
+| `packages/cli/` | The `reincarn8` command line, `@reincarn8/cli` |
 | `python/` | The Python SDK, with its pytest plugin for cassette tests |
 | `examples/basic-agent/` | An example agent traced with the SDK, a script that replays it, and its cassette test |
 | `examples/study-agent/` | A Vercel AI SDK agent on a local model, with cassette and replay tests |

@@ -13,15 +13,15 @@ often as needed, without paying for steps 1 to 6 again and without them
 behaving differently this time.
 
 ```ts
-import { createObsyra } from "@obsyra/sdk";
+import { createReincarn8 } from "@reincarn8/sdk";
 
-const at = createObsyra();
+const r8 = createReincarn8();
 
-const result = await at.replay(
+const result = await r8.replay(
   { sourceTraceId: "4bf92f3577b34da6a3ce929d0e0e4736", fromSpanId: "a1b2c3d4e5f60718" },
   () => runMyAgent(question), // call your agent's entry point, as in production
 );
-await at.flush();
+await r8.flush();
 
 console.log(result.traceId, result.divergences);
 ```
@@ -72,7 +72,7 @@ script is [examples/basic-agent/src/replay.ts](../examples/basic-agent/src/repla
 
 ## Concepts
 
-**Recording.** Any trace the SDK recorded. `at.replay` downloads it as a
+**Recording.** Any trace the SDK recorded. `r8.replay` downloads it as a
 *cassette* from `GET /v1/traces/:traceId/cassette`: every span with its
 input, output, error and `sequence` (the order spans started).
 
@@ -146,12 +146,12 @@ spans are not gated.
 **The replay trace.** The replay is recorded like any run, with these
 attributes:
 
-- on its root span, `obsyra.replay.source_trace_id` and
-  `obsyra.replay.from_span_id`, from which the server links it to its
+- on its root span, `reincarn8.replay.source_trace_id` and
+  `reincarn8.replay.from_span_id`, from which the server links it to its
   source (`GET /v1/traces?replayOf=`);
-- on every span, `obsyra.replay.mode` (`cached`, `live` or `blocked`),
-  `obsyra.replay.source_span_id` when it was matched, and
-  `obsyra.replay.divergence` when it diverged.
+- on every span, `reincarn8.replay.mode` (`cached`, `live` or `blocked`),
+  `reincarn8.replay.source_span_id` when it was matched, and
+  `reincarn8.replay.divergence` when it diverged.
 
 A served span records the recorded output and model, and no token usage or
 cost: the replay trace's totals are what the replay itself spent. The diff
@@ -159,7 +159,7 @@ reports what the served steps cost in the recording as "saved".
 
 **The diff.** `GET /v1/diff?base=<source>&head=<replay>`, shown at
 `/diff?base=&head=` in the viewer, aligns the two traces span by span.
-For a replay, spans are paired through `obsyra.replay.source_span_id`;
+For a replay, spans are paired through `reincarn8.replay.source_span_id`;
 for two unrelated traces, by their place in the tree (kind, name and order
 among siblings). Each row is `same`, `changed` (with the fields that differ:
 name, status, error, input, output, model), `added` (only in the head),
@@ -172,7 +172,7 @@ differing row below it: the deepest place the runs first went apart.
 
 - **A trace recorded by the SDK**, once its root span has arrived. Spans
   sent without a `sequence` (by plain HTTP, or before sequences existed)
-  make the cassette answer 409 and `at.replay` fail with `not_replayable`.
+  make the cassette answer 409 and `r8.replay` fail with `not_replayable`.
 - **From any span** under the trace's first root. A span whose parent never
   arrived cannot be reached.
 - **When every call to serve has a usable recording.** Checked before your
@@ -180,12 +180,12 @@ differing row below it: the deepest place the runs first went apart.
   before the point can be served if:
   - its output is the function's return value: a span whose output was set
     with `span.setOutput()` cannot be served, since what the caller received
-    was not recorded (`obsyra.output.source` is `set_output`);
+    was not recorded (`reincarn8.output.source` is `set_output`);
   - its output was not cut by `maxPayloadBytes`;
   - content was captured (`captureContent` was not off).
 
   A call that failed in the recording can always be served: it throws again.
-  Otherwise `at.replay` rejects with `not_replayable` and lists the spans.
+  Otherwise `r8.replay` rejects with `not_replayable` and lists the spans.
 
 ## Limitations
 
@@ -259,7 +259,7 @@ or a plain object, and the program may behave differently.
 A call that failed in the recording throws an `Error` whose `name`,
 `message` and `stack` are the recorded ones. It is not an instance of the
 original class: catch it by `error.name`, not `instanceof`. It has
-`obsyraReplayed: true`.
+`reincarn8Replayed: true`.
 
 **LLM calls** traced with `wrapOpenAI` and `wrapAnthropic` are served as
 responses rebuilt from the recording:
@@ -278,7 +278,7 @@ responses rebuilt from the recording:
   input JSON text exactly as the model streamed it (spacing, `1.0`, key
   order), in one piece, so code that keeps the streamed text gets the same
   bytes. The SDK records that text next to the parsed `input`, under the
-  reserved key `obsyra.input_json`, and never hands that key to your
+  reserved key `reincarn8.input_json`, and never hands that key to your
   code. A call recorded without streaming, or by an SDK from before this
   key, has no such text: its input is written out with `JSON.stringify`.
 - The recorded model is kept, even if the request now names another.
@@ -291,18 +291,18 @@ IDs, rate-limit information) are absent.
 
 ## API
 
-### at.replay(options, fn)
+### r8.replay(options, fn)
 
 ```ts
-at.replay<T>(options: ReplayOptions, fn: () => T | Promise<T>): Promise<ReplayResult<Awaited<T>>>
+r8.replay<T>(options: ReplayOptions, fn: () => T | Promise<T>): Promise<ReplayResult<Awaited<T>>>
 ```
 
 Runs `fn` as a replay. `fn` should call your agent the way production does:
 the replay recognizes calls by the spans they open. It runs outside any
-span of the caller. `at.replay` rejects only with `ReplaySetupError`, before
+span of the caller. `r8.replay` rejects only with `ReplaySetupError`, before
 `fn` runs; what `fn` returns or throws is in `result.outcome`.
 
-Spans are sent as for any run; call `at.flush()` (or `at.shutdown()` before
+Spans are sent as for any run; call `r8.flush()` (or `r8.shutdown()` before
 exiting) before opening the replay in the viewer.
 
 ### Full replay
@@ -343,7 +343,7 @@ diverged. This is the replay that [traces as tests](TESTING.md) use.
 
 | Error | When |
 | --- | --- |
-| `ReplaySetupError` | `at.replay` could not start. `code` says why (below); for `not_replayable`, `spanIds` lists the spans that cannot be served |
+| `ReplaySetupError` | `r8.replay` could not start. `code` says why (below); for `not_replayable`, `spanIds` lists the spans that cannot be served |
 | `ReplayDivergenceError` | Thrown at a call before the point that differs from the recording, with `onDivergence: "error"`. `divergence` describes it |
 | `ReplayBlockedError` | Thrown at a tool call after the point with a new input, when the tool is not in `liveTools`. `toolName` names it |
 
@@ -356,7 +356,7 @@ diverged. This is the replay that [traces as tests](TESTING.md) use.
 | `invalid_cassette` | The cassette is not a valid recording |
 | `span_not_found` | The recording has no span `fromSpanId` |
 | `not_replayable` | The trace or a call to serve cannot be replayed (see [What can be replayed](#what-can-be-replayed)) |
-| `nested_replay` | `at.replay` was called inside another replay |
+| `nested_replay` | `r8.replay` was called inside another replay |
 
 Outside a replay the SDK behaves exactly as before: none of these is ever
 thrown into your code.
