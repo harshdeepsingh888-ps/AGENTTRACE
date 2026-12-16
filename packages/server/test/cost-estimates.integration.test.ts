@@ -179,7 +179,7 @@ describe(
         keyPrefix: generated.keyPrefix,
       });
       key = generated.key;
-      tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "obsyra-prices-"));
+      tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "reincarn8-prices-"));
     });
     after(async () => {
       for (const close of closers) {
@@ -254,16 +254,16 @@ describe(
         span(replay, spanId, {
           ...MINI,
           ...fields,
-          attributes: { "obsyra.replay.mode": mode, "obsyra.replay.source_span_id": sourceSpanId },
+          attributes: { "reincarn8.replay.mode": mode, "reincarn8.replay.source_span_id": sourceSpanId },
         });
       await api.postSpans([
         span(replay, "a000000000000001", {
           kind: "agent",
           endTime: "2026-03-01T10:00:05.000Z",
           attributes: {
-            "obsyra.replay.source_trace_id": source,
-            "obsyra.replay.from_span_id": "a000000000000003",
-            "obsyra.replay.source_span_id": "a000000000000001",
+            "reincarn8.replay.source_trace_id": source,
+            "reincarn8.replay.from_span_id": "a000000000000003",
+            "reincarn8.replay.source_span_id": "a000000000000001",
           },
         }),
         replayed("a000000000000002", "cached", "a000000000000002"),
@@ -336,7 +336,7 @@ describe(
                     attribute("gen_ai.request.model", { stringValue: "gpt-4o-mini" }),
                     attribute("gen_ai.usage.input_tokens", { intValue: "120" }),
                     attribute("gen_ai.usage.output_tokens", { intValue: "30" }),
-                    attribute("obsyra.replay.mode", { stringValue: "cached" }),
+                    attribute("reincarn8.replay.mode", { stringValue: "cached" }),
                   ]),
                 ],
               },
@@ -391,7 +391,7 @@ describe(
           "gen_ai.usage.cache_creation.input_tokens": 3000,
           "openai.usage.cache_creation.ttl_30m_input_tokens": 3000,
           "openai.usage.cache_creation.ttl_12h_input_tokens": 0,
-          "obsyra.llm.service_tier": "default",
+          "reincarn8.llm.service_tier": "default",
         },
         cost: 0.0187,
       },
@@ -399,13 +399,13 @@ describe(
       {
         name: "priority, priced",
         fields: { model: "gpt-6.3-astra", provider: "openai", inputTokens: 1000, outputTokens: 100 },
-        attributes: { "obsyra.llm.service_tier": "priority" },
+        attributes: { "reincarn8.llm.service_tier": "priority" },
         cost: 0.024,
       },
       {
         name: "priority, no price",
         fields: { model: "claude-opus-5-5", provider: "anthropic", inputTokens: 1000, outputTokens: 100 },
-        attributes: { "obsyra.llm.service_tier": "priority" },
+        attributes: { "reincarn8.llm.service_tier": "priority" },
         cost: null,
         note: "tier_unpriced",
       },
@@ -413,20 +413,20 @@ describe(
       {
         name: "fast",
         fields: { model: "claude-opus-5-5", provider: "anthropic", inputTokens: 1000, outputTokens: 100 },
-        attributes: { "obsyra.llm.service_tier": "standard", "obsyra.llm.speed": "fast" },
+        attributes: { "reincarn8.llm.service_tier": "standard", "reincarn8.llm.speed": "fast" },
         cost: 0.012,
       },
       // 1000 × $0.375 + 100 × $2.25.
       {
         name: "flex",
         fields: { model: "gpt-5.4-mini", provider: "openai", inputTokens: 1000, outputTokens: 100 },
-        attributes: { "obsyra.llm.service_tier": "flex" },
+        attributes: { "reincarn8.llm.service_tier": "flex" },
         cost: 0.0006,
       },
       {
         name: "an unknown tier",
         fields: { model: "gpt-6.3-astra", provider: "openai", inputTokens: 1000, outputTokens: 100 },
-        attributes: { "obsyra.llm.service_tier": "turbo" },
+        attributes: { "reincarn8.llm.service_tier": "turbo" },
         cost: null,
         note: "tier_unpriced",
       },
@@ -445,7 +445,7 @@ describe(
         attributes: {
           "gen_ai.usage.cache_read.input_tokens": 200,
           "gen_ai.usage.cache_creation.input_tokens": 300,
-          "obsyra.llm.service_tier": "priority",
+          "reincarn8.llm.service_tier": "priority",
         },
         cost: 0.0071,
       },
@@ -476,7 +476,7 @@ describe(
       {
         name: "a tier that is not text",
         fields: SONNET,
-        attributes: { "obsyra.llm.service_tier": 1 },
+        attributes: { "reincarn8.llm.service_tier": 1 },
         cost: null,
         note: "tier_invalid",
       },
@@ -605,8 +605,8 @@ describe(
       assert.equal(detail.span.attributes["gen_ai.usage.input_tokens"], 100);
     });
 
-    test("OBSYRA_ESTIMATE_COSTS=false: nothing is estimated, on either path; reported costs still are stored", async () => {
-      const api = await startServer({ OBSYRA_ESTIMATE_COSTS: "false" });
+    test("REINCARN8_ESTIMATE_COSTS=false: nothing is estimated, on either path; reported costs still are stored", async () => {
+      const api = await startServer({ REINCARN8_ESTIMATE_COSTS: "false" });
       const traceId = newTraceId();
       await api.postSpans([
         span(traceId, "a000000000000001", { ...MINI, kind: "agent" }),
@@ -658,7 +658,7 @@ describe(
       });
     });
 
-    test("OBSYRA_PRICES_FILE: its prices win over the list prices, and it can price other providers", async () => {
+    test("REINCARN8_PRICES_FILE: its prices win over the list prices, and it can price other providers", async () => {
       const file = path.join(tempDir, "prices.json");
       fs.writeFileSync(
         file,
@@ -671,7 +671,7 @@ describe(
           ],
         }),
       );
-      const api = await startServer({ OBSYRA_PRICES_FILE: file });
+      const api = await startServer({ REINCARN8_PRICES_FILE: file });
       const traceId = newTraceId();
       await api.postSpans([
         span(traceId, "a000000000000001", { kind: "agent" }),
@@ -713,11 +713,11 @@ describe(
           provider: "anthropic",
           inputTokens: 1000,
           outputTokens: 100,
-          attributes: { "obsyra.llm.service_tier": "priority" },
+          attributes: { "reincarn8.llm.service_tier": "priority" },
         }),
         // LLM spans the total does not leave anything out for: no token counts, a served replay step.
         span(traceId, "a000000000000007", { model: "gpt-9", provider: "openai" }),
-        span(traceId, "a000000000000008", { ...MINI, model: "gpt-9", attributes: { "obsyra.replay.mode": "cached" } }),
+        span(traceId, "a000000000000008", { ...MINI, model: "gpt-9", attributes: { "reincarn8.replay.mode": "cached" } }),
         // Stored before cost notes: no note, still unpriced.
         span(traceId, "a000000000000009", { ...MINI, model: "gpt-10" }),
         span(traceId, "a00000000000000a", { kind: "tool" }),
@@ -755,7 +755,7 @@ describe(
           provider: "anthropic",
           inputTokens: 1000,
           outputTokens: 100,
-          attributes: { "obsyra.llm.service_tier": "priority" },
+          attributes: { "reincarn8.llm.service_tier": "priority" },
         }),
       ]);
       assert.deepEqual(coverage((await api.get<TraceJson>(`/v1/traces/${tie}`)).trace), {
@@ -776,8 +776,8 @@ describe(
       const odd = newTraceId();
       await api.postSpans([
         span(odd, "a000000000000001", { kind: "agent" }),
-        span(odd, "a000000000000002", { ...MINI, model: "gpt-9", attributes: { "obsyra.replay.mode": null } }),
-        span(odd, "a000000000000003", { ...MINI, model: "gpt-9", attributes: { "obsyra.replay.mode": 5 } }),
+        span(odd, "a000000000000002", { ...MINI, model: "gpt-9", attributes: { "reincarn8.replay.mode": null } }),
+        span(odd, "a000000000000003", { ...MINI, model: "gpt-9", attributes: { "reincarn8.replay.mode": 5 } }),
       ]);
       const oddOutline = await api.get<{ trace: CoverageJson; spans: OutlineSpanJson[] }>(
         `/v1/traces/${odd}?payloads=false`,
@@ -802,7 +802,7 @@ describe(
     });
 
     test("with estimation off, LLM calls without a cost still count as unpriced, with no note", async () => {
-      const api = await startServer({ OBSYRA_ESTIMATE_COSTS: "false" });
+      const api = await startServer({ REINCARN8_ESTIMATE_COSTS: "false" });
       const traceId = newTraceId();
       await api.postSpans([
         span(traceId, "a000000000000001", { kind: "agent" }),

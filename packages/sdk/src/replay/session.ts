@@ -139,14 +139,14 @@ export function liveInputHashes(input: { value: unknown } | undefined): { hash: 
 
 /**
  * Rebuilds the error a recorded span ended with, to throw it again: its
- * name, message and stack as recorded, marked obsyraReplayed. It is a
+ * name, message and stack as recorded, marked reincarn8Replayed. It is a
  * plain Error, so instanceof checks on the original class do not hold.
  */
 export function replayedError(recorded: CassetteSpan["error"]): Error {
   const error = new Error(recorded?.message ?? "The recorded call failed");
   error.name = recorded?.type ?? "Error";
   error.stack = recorded?.stack ?? `${error.name}: ${error.message}`;
-  Object.defineProperty(error, "obsyraReplayed", { value: true, enumerable: true });
+  Object.defineProperty(error, "reincarn8Replayed", { value: true, enumerable: true });
   return error;
 }
 

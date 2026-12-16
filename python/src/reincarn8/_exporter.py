@@ -226,7 +226,7 @@ class Exporter:
 
     def _ensure_thread(self) -> None:
         if self._thread is None or not self._thread.is_alive():
-            self._thread = threading.Thread(target=self._run, name="obsyra-exporter", daemon=True)
+            self._thread = threading.Thread(target=self._run, name="reincarn8-exporter", daemon=True)
             self._thread.start()
 
     def _ready(self) -> bool:
@@ -321,8 +321,8 @@ class Exporter:
             self._settle(dropped=len(batch) + lost)
             self._report(
                 "unauthorized",
-                "The server rejected the API key (401). Obsyra stops sending spans; "
-                "check OBSYRA_API_KEY",
+                "The server rejected the API key (401). Reincarn8 stops sending spans; "
+                "check REINCARN8_API_KEY",
             )
         elif kind == "rejected":
             self._settle(dropped=len(batch))

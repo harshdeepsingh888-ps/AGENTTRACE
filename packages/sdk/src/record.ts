@@ -2,7 +2,7 @@ import type { Cassette, CassetteSpan } from "./replay/types";
 import type { ExportedSpan, JsonValue } from "./types";
 
 /** The cassette format and version, as GET /v1/traces/:traceId/cassette writes them. */
-const CASSETTE_FORMAT = "obsyra.cassette";
+const CASSETTE_FORMAT = "reincarn8.cassette";
 const CASSETTE_VERSION = 1;
 
 /**

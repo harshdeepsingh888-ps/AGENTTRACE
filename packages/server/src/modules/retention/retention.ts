@@ -6,7 +6,7 @@ import { TRACE_LOCK_NAMESPACE } from "../tracing/tracing.repo";
 
 /**
  * Trace retention: deleting traces, with their spans, that started before
- * a cutoff. OBSYRA_RETENTION_DAYS runs it hourly in the server, and
+ * a cutoff. REINCARN8_RETENTION_DAYS runs it hourly in the server, and
  * npm run traces:prune runs it once. See docs/SELF_HOSTING.md.
  */
 
@@ -45,14 +45,14 @@ export function parseDays(value: string, name: string, min: number): number {
 }
 
 /**
- * Reads OBSYRA_RETENTION_DAYS: null (keep traces forever) when unset,
+ * Reads REINCARN8_RETENTION_DAYS: null (keep traces forever) when unset,
  * empty or 0, otherwise the number of days to keep.
  */
 export function parseRetentionDays(value: string | undefined): number | null {
   if (value === undefined || value.trim() === "") {
     return null;
   }
-  const days = parseDays(value, "OBSYRA_RETENTION_DAYS", 0);
+  const days = parseDays(value, "REINCARN8_RETENTION_DAYS", 0);
   return days === 0 ? null : days;
 }
 

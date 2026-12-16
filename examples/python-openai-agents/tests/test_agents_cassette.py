@@ -3,8 +3,8 @@ replayed offline and must still match. No server, no API key, no model: the cass
 
 After an intended change, record it again (it overwrites the cassette):
 
-    OBSYRA_RECORD=all python -m pytest          # bash
-    $env:OBSYRA_RECORD="all"; python -m pytest  # PowerShell
+    REINCARN8_RECORD=all python -m pytest          # bash
+    $env:REINCARN8_RECORD="all"; python -m pytest  # PowerShell
 """
 
 from __future__ import annotations
@@ -13,23 +13,23 @@ from pathlib import Path
 
 from agents_weather import FakeOpenAI, create_fixed_weather_api, run_agent
 
-from obsyra import Obsyra
-from obsyra.testing import acassette_test
+from reincarn8 import Reincarn8
+from reincarn8.testing import acassette_test
 
 CASSETTE = Path(__file__).parent / "cassettes" / "agents-weather.cassette.json"
 
 
-def quiet_obsyra() -> Obsyra:
+def quiet_reincarn8() -> Reincarn8:
     # enabled=False: record() and replay() work without a server; the logger skips the notice.
-    return Obsyra(enabled=False, logger=lambda _problem: None)
+    return Reincarn8(enabled=False, logger=lambda _problem: None)
 
 
 async def test_the_agents_sdk_weather_agent_still_does_what_its_cassette_recorded() -> None:
-    obs = quiet_obsyra()
+    r8 = quiet_reincarn8()
     model = FakeOpenAI()
     # The weather API with its timeout fixed: the model calls the tool once, then answers.
     run = await acassette_test(
-        lambda: run_agent(obs, model.client(), weather_api=create_fixed_weather_api()), CASSETTE, obsyra=obs
+        lambda: run_agent(r8, model.client(), weather_api=create_fixed_weather_api()), CASSETTE, reincarn8=r8
     )
 
     assert run.value["answer"] == "It's 14°C with light rain in Oslo, so yes, take an umbrella."
@@ -42,8 +42,8 @@ async def test_the_agents_sdk_weather_agent_still_does_what_its_cassette_recorde
 async def test_a_replay_from_the_failed_tool_call_serves_the_model_call_before_it() -> None:
     """What replay.py does, without a server: record the run whose tool times out, then replay it from the failed
     call with the tool fixed."""
-    obs = quiet_obsyra()
-    recorded = await obs.arecord(lambda: run_agent(obs, FakeOpenAI().client()))
+    r8 = quiet_reincarn8()
+    recorded = await r8.arecord(lambda: run_agent(r8, FakeOpenAI().client()))
     assert recorded.outcome.ok, recorded.outcome.error
     spans = recorded.cassette["spans"]
     assert [(span["kind"], span["name"], span["status"]) for span in spans] == [
@@ -57,8 +57,8 @@ async def test_a_replay_from_the_failed_tool_call_serves_the_model_call_before_i
     failed = spans[2]
 
     model = FakeOpenAI()
-    result = await obs.areplay(
-        lambda: run_agent(obs, model.client(), weather_api=create_fixed_weather_api()),
+    result = await r8.areplay(
+        lambda: run_agent(r8, model.client(), weather_api=create_fixed_weather_api()),
         cassette=recorded.cassette,
         from_span_id=failed["spanId"],
     )

@@ -177,7 +177,7 @@ const INSERT_SPANS_SQL = `
  * migration 007 has a NULL source next to a reported cost.
  *
  * Lineage (source_trace_id, replayed_from_span_id) comes from the root
- * span's obsyra.replay.* attributes, and only when both are ids: a
+ * span's reincarn8.replay.* attributes, and only when both are ids: a
  * malformed value is ignored, never a reason to reject the span.
  */
 const UPSERT_TRACE_SUMMARIES_SQL = `
@@ -190,8 +190,8 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
     summary.project_id, summary.trace_id, summary.name, summary.root_span_id, summary.status,
     summary.started_at, summary.ended_at, summary.span_count, summary.error_count,
     summary.input_tokens, summary.output_tokens, summary.cost_usd, summary.cost_source,
-    CASE WHEN lineage.lineage_ok THEN summary.root_attributes->>'obsyra.replay.source_trace_id' END,
-    CASE WHEN lineage.lineage_ok THEN summary.root_attributes->>'obsyra.replay.from_span_id' END,
+    CASE WHEN lineage.lineage_ok THEN summary.root_attributes->>'reincarn8.replay.source_trace_id' END,
+    CASE WHEN lineage.lineage_ok THEN summary.root_attributes->>'reincarn8.replay.from_span_id' END,
     now()
   FROM (
   SELECT
@@ -228,8 +228,8 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
   )
   CROSS JOIN LATERAL (
     SELECT COALESCE(
-      summary.root_attributes->>'obsyra.replay.source_trace_id' ~ '^[0-9a-f]{32}$'
-        AND summary.root_attributes->>'obsyra.replay.from_span_id' ~ '^[0-9a-f]{16}$',
+      summary.root_attributes->>'reincarn8.replay.source_trace_id' ~ '^[0-9a-f]{32}$'
+        AND summary.root_attributes->>'reincarn8.replay.from_span_id' ~ '^[0-9a-f]{16}$',
       false
     ) AS lineage_ok
   ) AS lineage
@@ -254,7 +254,7 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
  * worked out when the trace is read, not stored with its summary, so
  * every trace has them, older ones included, with no schema change.
  *
- * Unpriced: an LLM call that was made (no obsyra.replay.mode, or
+ * Unpriced: an LLM call that was made (no reincarn8.replay.mode, or
  * "live", as the estimator reads it) and reports a token count, with no
  * cost. That is exactly the spans the estimator gives a cost_note, plus
  * those stored before cost notes or with estimation off. The notes come
@@ -280,8 +280,8 @@ const LLM_COUNTS = `
         count(*) FILTER (
           WHERE s.cost_usd IS NULL
             AND (s.input_tokens IS NOT NULL OR s.output_tokens IS NOT NULL)
-            AND (s.attributes->'obsyra.replay.mode' IS NULL
-              OR s.attributes->'obsyra.replay.mode' = '"live"'::jsonb)
+            AND (s.attributes->'reincarn8.replay.mode' IS NULL
+              OR s.attributes->'reincarn8.replay.mode' = '"live"'::jsonb)
         ) AS unpriced
       FROM spans AS s
       WHERE s.project_id = t.project_id AND s.trace_id = t.trace_id AND s.kind = 'llm'
@@ -389,9 +389,9 @@ const GET_SPAN_OUTLINES_SQL = `
            + COALESCE(octet_length(output::text), 0)::bigint
            + octet_length(attributes::text)::bigint AS payload_bytes,
          error, model, provider, input_tokens, output_tokens, cost_usd, cost_source, cost_note,
-         CASE jsonb_typeof(attributes->'obsyra.replay.mode')
-           WHEN 'string' THEN attributes->>'obsyra.replay.mode'
-           ELSE (attributes->'obsyra.replay.mode')::text
+         CASE jsonb_typeof(attributes->'reincarn8.replay.mode')
+           WHEN 'string' THEN attributes->>'reincarn8.replay.mode'
+           ELSE (attributes->'reincarn8.replay.mode')::text
          END AS replay_mode
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2
@@ -416,8 +416,8 @@ const GET_DIFF_SPANS_SQL = `
          error->>'type' AS error_type, error->>'message' AS error_message,
          model, provider, input_tokens, output_tokens, cost_usd, cost_source,
          md5(input::jsonb::text) AS input_hash, md5(output::jsonb::text) AS output_hash,
-         attributes->>'obsyra.replay.source_span_id' AS replay_source_span_id,
-         attributes->>'obsyra.replay.mode' AS replay_mode
+         attributes->>'reincarn8.replay.source_span_id' AS replay_source_span_id,
+         attributes->>'reincarn8.replay.mode' AS replay_mode
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2
   ORDER BY started_at, sequence NULLS LAST, span_id`;

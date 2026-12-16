@@ -47,8 +47,8 @@ interface ServerConfig {
 
 /**
  * Every setting read from the environment, checked before anything else
- * runs. OBSYRA_ESTIMATE_COSTS, OBSYRA_PRICES_FILE and
- * OBSYRA_RETENTION_DAYS included: a mistake in any of them throws,
+ * runs. REINCARN8_ESTIMATE_COSTS, REINCARN8_PRICES_FILE and
+ * REINCARN8_RETENTION_DAYS included: a mistake in any of them throws,
  * with a message saying what is wrong.
  */
 function loadConfig(): ServerConfig {
@@ -56,7 +56,7 @@ function loadConfig(): ServerConfig {
     port: getPort(),
     ingestMaxBodyBytes: parseIngestMaxBodyBytes(process.env.INGEST_MAX_BODY_BYTES),
     pricing: loadPricing(process.env),
-    retentionDays: parseRetentionDays(process.env.OBSYRA_RETENTION_DAYS),
+    retentionDays: parseRetentionDays(process.env.REINCARN8_RETENTION_DAYS),
   };
 }
 
@@ -100,8 +100,8 @@ function startServer({ port, ingestMaxBodyBytes, pricing, retentionDays }: Serve
   app.listen(port, () => {
     console.log(
       ui.built
-        ? `Obsyra listening on http://localhost:${port} (UI and API)`
-        : `Obsyra API listening on port ${port}`,
+        ? `Reincarn8 listening on http://localhost:${port} (UI and API)`
+        : `Reincarn8 API listening on port ${port}`,
     );
   });
 }
@@ -117,7 +117,7 @@ async function main(): Promise<void> {
   try {
     config = loadConfig();
   } catch (error) {
-    console.error(`Obsyra did not start: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`Reincarn8 did not start: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
     return;
   }

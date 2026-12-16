@@ -165,8 +165,8 @@ export function validateCassette(value: unknown): Cassette {
   if (!isRecord(value)) {
     throw invalid("not an object");
   }
-  if (value.format !== "obsyra.cassette") {
-    throw invalid('format must be "obsyra.cassette"');
+  if (value.format !== "reincarn8.cassette") {
+    throw invalid('format must be "reincarn8.cassette"');
   }
   if (value.version !== 1) {
     throw invalid(`version ${JSON.stringify(value.version)} is not supported; this SDK reads version 1`);
@@ -211,7 +211,7 @@ export function validateCassette(value: unknown): Cassette {
 
   spans.sort((a, b) => a.sequence - b.sequence);
   return {
-    format: "obsyra.cassette",
+    format: "reincarn8.cassette",
     version: 1,
     exportedAt: typeof value.exportedAt === "string" ? value.exportedAt : "",
     trace: {
@@ -278,7 +278,7 @@ export async function fetchCassette(
   if (server === undefined) {
     throw new ReplaySetupError(
       "no_server",
-      "Replaying a sourceTraceId needs the Obsyra server: set apiKey (or OBSYRA_API_KEY) and keep the SDK " +
+      "Replaying a sourceTraceId needs the Reincarn8 server: set apiKey (or REINCARN8_API_KEY) and keep the SDK " +
         "enabled, or pass a cassette instead.",
     );
   }
@@ -299,7 +299,7 @@ export async function fetchCassette(
     text = await response.text();
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new ReplaySetupError("no_server", `Could not reach the Obsyra server at ${server.baseUrl}: ${reason}`);
+    throw new ReplaySetupError("no_server", `Could not reach the Reincarn8 server at ${server.baseUrl}: ${reason}`);
   }
 
   const detail = errorMessage(text);

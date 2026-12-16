@@ -460,7 +460,7 @@ test("a wrong or missing key is a 401 Status in protobuf, before the body is rea
   const wrong = await post(Buffer.alloc(1000, 0xff), { authorization: "Bearer at_wrong" });
   assert.deepEqual([wrong.status, wrong.type], [401, PROTOBUF]);
   assert.equal(statusMessage(wrong.body, 16), "Invalid or revoked API key");
-  assert.equal(wrong.headers.get("www-authenticate"), 'Bearer realm="obsyra"');
+  assert.equal(wrong.headers.get("www-authenticate"), 'Bearer realm="reincarn8"');
   assert.equal((await post(Buffer.alloc(0), { authorization: "" })).status, 401);
   assert.equal(batches.length, 0);
 });
@@ -511,7 +511,7 @@ describe(
         resource: resourceFromAttributes({ "service.name": "exporter-test" }),
         spanProcessors: [new SimpleSpanProcessor(memory)],
       });
-      const tracer = provider.getTracer("obsyra-test", "1.2.3");
+      const tracer = provider.getTracer("reincarn8-test", "1.2.3");
       const chat = tracer.startSpan("chat gpt-4o-mini", {
         attributes: {
           "gen_ai.operation.name": "chat",

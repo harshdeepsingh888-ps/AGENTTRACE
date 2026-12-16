@@ -1,9 +1,9 @@
 """Every Python code block in python/README.md runs, as written, in a test.
 
 Each block is taken from the README and run with:
-- Obsyra sending to a capture transport;
+- Reincarn8 sending to a capture transport;
 - openai.OpenAI and anthropic.Anthropic answering over mock HTTP transports (no network, no keys);
-- any names the block assumes (an `obs`, an `agent`, a trace ID) set up first.
+- any names the block assumes (an `r8`, an `agent`, a trace ID) set up first.
 
 A block added to the README without a test here fails test_every_python_block_has_a_test.
 """
@@ -23,10 +23,10 @@ import anthropic
 import openai
 import pytest
 
-import obsyra
+import reincarn8
 from helpers import FakeTransport, spans_by_name
-from obsyra import Obsyra
-from obsyra.testing import CassetteRunner, cassette_path_for
+from reincarn8 import Reincarn8
+from reincarn8.testing import CassetteRunner, cassette_path_for
 
 README = Path(__file__).resolve().parents[1] / "README.md"
 #: The real classes: the fixture replaces the module attributes with the fakes below.
@@ -135,39 +135,39 @@ class Env:
         cassette = self.cassettes.get(found.group(1)) if found else None
         return (200, json.dumps(cassette)) if cassette else (404, '{"error":"not found"}')
 
-    def obsyra(self, **options: Any) -> Obsyra:
-        """Obsyra, sending to the capture transport whatever the block passes."""
+    def reincarn8(self, **options: Any) -> Reincarn8:
+        """Reincarn8, sending to the capture transport whatever the block passes."""
         defaults: dict[str, Any] = {
             "api_key": "at_test",
-            "base_url": "http://obsyra.test",
+            "base_url": "http://reincarn8.test",
             "transport": self.transport,
             "flush_interval": 3600,
             "logger": lambda _problem: None,
             "_deps": {"sleep": lambda _s: None, "cassette_fetch": self.fetch},
         }
-        return Obsyra(**{**defaults, **options})
+        return Reincarn8(**{**defaults, **options})
 
 
 @pytest.fixture
 def env(monkeypatch: pytest.MonkeyPatch) -> Env:
     env = Env()
-    monkeypatch.setattr(obsyra, "Obsyra", env.obsyra)
+    monkeypatch.setattr(reincarn8, "Reincarn8", env.reincarn8)
     monkeypatch.setattr(openai, "OpenAI", env.providers.openai)
     monkeypatch.setattr(anthropic, "Anthropic", env.providers.anthropic)
     return env
 
 
-def weather_agent(obs: Obsyra, providers: FakeProviders) -> Callable[[str], str]:
+def weather_agent(r8: Reincarn8, providers: FakeProviders) -> Callable[[str], str]:
     """The agent the later blocks assume: a tool, then a model call."""
-    from obsyra import wrap_openai
+    from reincarn8 import wrap_openai
 
-    client = wrap_openai(providers.openai(), obsyra=obs)
+    client = wrap_openai(providers.openai(), reincarn8=r8)
 
-    @obs.span(kind="tool")
+    @r8.span(kind="tool")
     def get_weather(city: str) -> dict[str, Any]:
         return {"city": city, "temperature_c": 14}
 
-    @obs.trace("weather-agent")
+    @r8.trace("weather-agent")
     def agent(question: str) -> str:
         weather = get_weather("Oslo")
         reply = client.chat.completions.create(
@@ -193,16 +193,16 @@ def check_quick_start(code: str, env: Env) -> None:
 
 
 def check_spans(code: str, env: Env) -> None:
-    obs = env.obsyra()
+    r8 = env.reincarn8()
     fetched = []
     namespace = run_block(code, {
-        "obs": obs, "q": "Is it raining?", "results": ["doc 1"],
+        "r8": r8, "q": "Is it raining?", "results": ["doc 1"],
         "requests_get": lambda url: fetched.append(url) or "page",
     })
     asyncio.run(namespace["run"]("Is it raining?"))
     namespace["send_email"]("a@example.com", "hi")
     assert namespace["fetch"]("https://example.com") == "page"
-    assert obs.flush(5)
+    assert r8.flush(5)
     names = spans_by_name(env.transport)
     assert names["answer"]["input"] == {"question": "Is it raining?"}
     assert names["answer"]["model"] == "gpt-4o-mini" and names["answer"]["provider"] == "openai"
@@ -216,9 +216,9 @@ def check_spans(code: str, env: Env) -> None:
 
 
 def check_llm_wrappers(code: str, env: Env) -> None:
-    obs = env.obsyra()
-    namespace = run_block(code, {"obs": obs})
-    with obs.trace("calls"):
+    r8 = env.reincarn8()
+    namespace = run_block(code, {"r8": r8})
+    with r8.trace("calls"):
         chat = namespace["openai_client"].chat.completions.create(
             model="gpt-4o-mini", messages=[{"role": "user", "content": "Umbrella?"}]
         )
@@ -227,16 +227,16 @@ def check_llm_wrappers(code: str, env: Env) -> None:
         )
     assert chat.choices[0].message.content == ANSWER
     assert message.content[0].text == ANSWER
-    assert obs.flush(5)
+    assert r8.flush(5)
     llm = [span for span in env.transport.spans if span["kind"] == "llm"]
     assert [span["provider"] for span in llm] == ["openai", "anthropic"]
     assert [span["model"] for span in llm] == ["gpt-4o-mini-2024-07-18", "claude-sonnet-4-5"]
 
 
 def check_replay(code: str, env: Env) -> None:
-    obs = env.obsyra()
-    agent = weather_agent(obs, env.providers)
-    recorded = obs.record(lambda: agent("Umbrella?"))
+    r8 = env.reincarn8()
+    agent = weather_agent(r8, env.providers)
+    recorded = r8.record(lambda: agent("Umbrella?"))
     env.cassettes[recorded.trace_id] = recorded.cassette
     llm_span = next(span for span in recorded.cassette["spans"] if span["kind"] == "llm")
     before = len(env.providers.requests)
@@ -245,7 +245,7 @@ def check_replay(code: str, env: Env) -> None:
         return agent("Umbrella?")
 
     namespace = run_block(code, {
-        "obs": obs, "agent": lambda: agent("Umbrella?"), "async_agent": async_agent,
+        "r8": r8, "agent": lambda: agent("Umbrella?"), "async_agent": async_agent,
         "trace_id": recorded.trace_id, "span_id": llm_span["spanId"],
         "cassette_dict": json.loads(json.dumps(recorded.cassette)),
     })
@@ -260,20 +260,20 @@ def check_replay(code: str, env: Env) -> None:
 def check_record_and_cassette_tests(
     code: str, env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    obs = env.obsyra()
-    agent = weather_agent(obs, env.providers)
-    namespace = run_block(code, {"obs": obs, "agent": agent})
+    r8 = env.reincarn8()
+    agent = weather_agent(r8, env.providers)
+    namespace = run_block(code, {"r8": r8, "agent": agent})
     monkeypatch.chdir(tmp_path)
     runner = CassetteRunner(cassette_path_for(tmp_path / "tests" / "test_x.py", "test_with_fixture"), "fixture")
 
     # The first run records the cassettes, the second replays them without the model.
-    monkeypatch.setenv("OBSYRA_RECORD", "missing")
+    monkeypatch.setenv("REINCARN8_RECORD", "missing")
     namespace["test_weather_agent"]()
     namespace["test_with_fixture"](runner)
     assert (tmp_path / "tests" / "cassettes" / "weather.json").is_file()
     assert (tmp_path / "tests" / "cassettes" / "test_with_fixture.json").is_file()
     requests = len(env.providers.requests)
-    monkeypatch.setenv("OBSYRA_RECORD", "none")
+    monkeypatch.setenv("REINCARN8_RECORD", "none")
     namespace["test_weather_agent"]()
     namespace["test_with_fixture"](runner)
     assert len(env.providers.requests) == requests
@@ -308,12 +308,12 @@ def check_openai_agents_sdk(code: str, env: Env, tmp_path: Path, monkeypatch: py
     monkeypatch.setattr(_openai_shared, "_default_openai_client", None)
     agents.set_tracing_disabled(True)  # the Agents SDK's own tracing would send to OpenAI
     try:
-        obs = env.obsyra()
-        namespace = run_block(code, {"obs": obs})
+        r8 = env.reincarn8()
+        namespace = run_block(code, {"r8": r8})
     finally:
         agents.set_tracing_disabled(False)
     assert namespace["answer"] == ANSWER
-    assert obs.flush(5)
+    assert r8.flush(5)
     spans = sorted(env.transport.spans, key=lambda span: (span["startTime"], span.get("sequence") or 0))
     assert [(span["kind"], span["name"]) for span in spans] == [
         ("agent", "ask"), ("llm", "chat gpt-4.1"), ("tool", "get_weather"), ("llm", "chat gpt-4.1"),

@@ -1,7 +1,7 @@
 import type { SpanOutlineNode } from "../api/types";
 
 /**
- * What at.replay would do from a span, as far as the outline tells: the
+ * What r8.replay would do from a span, as far as the outline tells: the
  * SDK's rules, with every span's replay option at its default.
  *
  * - The replay goes live at the chosen span P. P and its ancestors run.
@@ -59,7 +59,7 @@ export function replayPlan(
       available: false,
       reason:
         "This span has no sequence number, so its place in the run is unknown. Spans recorded by an " +
-        "Obsyra SDK with replay support have one.",
+        "Reincarn8 SDK with replay support have one.",
     };
   }
 
@@ -129,7 +129,7 @@ function addUsage(
  */
 export function replaySnippet(sourceTraceId: string, fromSpanId: string): string {
   return [
-    "const result = await at.replay(",
+    "const result = await r8.replay(",
     "  {",
     `    sourceTraceId: ${JSON.stringify(sourceTraceId)},`,
     `    fromSpanId: ${JSON.stringify(fromSpanId)},`,

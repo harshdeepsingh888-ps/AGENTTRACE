@@ -123,7 +123,7 @@ def _camel(record: dict[str, Any]) -> dict[str, Any]:
 
 @dataclass
 class RecordResult:
-    """What obs.record returns: the run as a cassette (None if it started no trace)."""
+    """What r8.record returns: the run as a cassette (None if it started no trace)."""
 
     cassette: dict[str, Any] | None
     #: The recorded trace; all zeros if the function started none.
@@ -132,7 +132,7 @@ class RecordResult:
 
 
 class ReplaySetupError(Exception):
-    """obs.replay could not start: raised before the replayed function runs. `code` says why:
+    """r8.replay could not start: raised before the replayed function runs. `code` says why:
     no_server, cassette_not_found, unauthorized, invalid_cassette, invalid_options,
     span_not_found, not_replayable or nested_replay."""
 
@@ -163,7 +163,7 @@ class RecordedCallError(Exception):
     """A call that failed in the recording, raised again by a replay. Its class is named after
     the recorded error type; catch it by that name, or as RecordedCallError."""
 
-    obsyra_replayed = True
+    reincarn8_replayed = True
 
     def __init__(self, message: str, recorded_type: str, recorded_stack: str | None) -> None:
         super().__init__(message)

@@ -26,8 +26,8 @@ from agents.models import _openai_shared  # noqa: E402
 
 from helpers import make_trace  # noqa: E402
 from llm_helpers import MockLlm, response_object  # noqa: E402
-from obsyra import wrap_openai  # noqa: E402
-from obsyra.testing import acassette_test  # noqa: E402
+from reincarn8 import wrap_openai  # noqa: E402
+from reincarn8.testing import acassette_test  # noqa: E402
 
 QUESTION = "Umbrella in Oslo?"
 ANSWER = "It's 14°C with light rain in Oslo: take an umbrella."
@@ -80,17 +80,17 @@ def scripted(streamed: bool, *responses: dict[str, Any]) -> MockLlm:
 
 
 class WeatherAgent:
-    """An Agents SDK agent with one function tool, traced: the tool through obs.wrap, the model through
+    """An Agents SDK agent with one function tool, traced: the tool through r8.wrap, the model through
     wrap_openai."""
 
-    def __init__(self, obs: Any, mock: MockLlm, *, default_client: bool = False) -> None:
-        self.obs = obs
+    def __init__(self, r8: Any, mock: MockLlm, *, default_client: bool = False) -> None:
+        self.r8 = r8
         self.mock = mock
         self.tool_ran: list[str] = []
-        client = wrap_openai(mock.client(is_async=True), obsyra=obs)
+        client = wrap_openai(mock.client(is_async=True), reincarn8=r8)
 
         @function_tool
-        @obs.wrap(kind="tool")
+        @r8.wrap(kind="tool")
         def get_weather(city: str) -> str:
             """The current weather in a city."""
             self.tool_ran.append(city)
@@ -104,7 +104,7 @@ class WeatherAgent:
         self.agent = Agent(name="weather", instructions="Answer briefly.", tools=[get_weather], model=model)
 
     def run(self, streamed: bool):
-        @self.obs.trace(name="weather-run")
+        @self.r8.trace(name="weather-run")
         async def run() -> str:
             if streamed:
                 result = Runner.run_streamed(self.agent, QUESTION)
@@ -142,10 +142,10 @@ def assert_recorded(spans: list[dict[str, Any]]) -> None:
 
 @pytest.mark.parametrize("streamed", [False, True], ids=["run", "run_streamed"])
 async def test_a_run_records_llm_and_tool_spans(streamed: bool) -> None:
-    obs, transport = make_trace()
-    weather = WeatherAgent(obs, scripted(streamed, tool_call_response(), answer_response()))
+    r8, transport = make_trace()
+    weather = WeatherAgent(r8, scripted(streamed, tool_call_response(), answer_response()))
     assert await weather.run(streamed)() == ANSWER
-    assert obs.flush(5)
+    assert r8.flush(5)
     assert_recorded(transport.spans)
     assert weather.tool_ran == ["Oslo"]
 
@@ -153,30 +153,30 @@ async def test_a_run_records_llm_and_tool_spans(streamed: bool) -> None:
 async def test_set_default_openai_client_is_traced() -> None:
     before = _openai_shared.get_default_openai_client()
     try:
-        obs, transport = make_trace()
-        weather = WeatherAgent(obs, scripted(False, tool_call_response(), answer_response()), default_client=True)
+        r8, transport = make_trace()
+        weather = WeatherAgent(r8, scripted(False, tool_call_response(), answer_response()), default_client=True)
         assert await weather.run(False)() == ANSWER
-        assert obs.flush(5)
+        assert r8.flush(5)
         assert_recorded(transport.spans)
     finally:
         _openai_shared._default_openai_client = before
 
 
 async def record(streamed: bool) -> tuple[Any, Any]:
-    obs, _ = make_trace()
-    weather = WeatherAgent(obs, scripted(streamed, tool_call_response(), answer_response()))
-    recorded = await obs.arecord(weather.run(streamed))
+    r8, _ = make_trace()
+    weather = WeatherAgent(r8, scripted(streamed, tool_call_response(), answer_response()))
+    recorded = await r8.arecord(weather.run(streamed))
     assert recorded.outcome.ok, recorded.outcome.error
-    return obs, recorded.cassette
+    return r8, recorded.cassette
 
 
 @pytest.mark.parametrize("streamed", [False, True], ids=["run", "run_streamed"])
 async def test_replay_from_the_tool_serves_the_first_llm_call(streamed: bool) -> None:
-    obs, cassette = await record(streamed)
+    r8, cassette = await record(streamed)
     tool = next(span for span in cassette["spans"] if span["kind"] == "tool")
     # Only the call after the tool reaches the model.
-    weather = WeatherAgent(obs, scripted(streamed, answer_response()))
-    result = await obs.areplay(weather.run(streamed), cassette=cassette, from_span_id=tool["spanId"])
+    weather = WeatherAgent(r8, scripted(streamed, answer_response()))
+    result = await r8.areplay(weather.run(streamed), cassette=cassette, from_span_id=tool["spanId"])
     assert result.outcome.value == ANSWER
     assert result.divergences == [] and result.reached_replay_point is True
     assert result.calls["cached"] == 1
@@ -185,10 +185,10 @@ async def test_replay_from_the_tool_serves_the_first_llm_call(streamed: bool) ->
 
 @pytest.mark.parametrize("streamed", [False, True], ids=["run", "run_streamed"])
 async def test_replay_from_the_last_llm_call_serves_the_tool_too(streamed: bool) -> None:
-    obs, cassette = await record(streamed)
+    r8, cassette = await record(streamed)
     last = [span for span in cassette["spans"] if span["kind"] == "llm"][-1]
-    weather = WeatherAgent(obs, scripted(streamed, answer_response()))
-    result = await obs.areplay(weather.run(streamed), cassette=cassette, from_span_id=last["spanId"])
+    weather = WeatherAgent(r8, scripted(streamed, answer_response()))
+    result = await r8.areplay(weather.run(streamed), cassette=cassette, from_span_id=last["spanId"])
     assert result.outcome.value == ANSWER
     assert result.divergences == [] and result.calls["cached"] == 2
     assert weather.tool_ran == [] and len(weather.mock.requests) == 1
@@ -197,14 +197,14 @@ async def test_replay_from_the_last_llm_call_serves_the_tool_too(streamed: bool)
 @pytest.mark.parametrize("streamed", [False, True], ids=["run", "run_streamed"])
 async def test_a_cassette_test_of_a_run_passes_offline(streamed: bool, tmp_path) -> None:
     cassette = tmp_path / "weather.json"
-    obs, _ = make_trace()
-    recording = WeatherAgent(obs, scripted(streamed, tool_call_response(), answer_response()))
-    run = await acassette_test(recording.run(streamed), cassette, obsyra=obs, record="all")
+    r8, _ = make_trace()
+    recording = WeatherAgent(r8, scripted(streamed, tool_call_response(), answer_response()))
+    run = await acassette_test(recording.run(streamed), cassette, reincarn8=r8, record="all")
     assert run.mode == "recorded" and cassette.exists()
 
     # A client with no replies: any request fails the test.
-    offline = WeatherAgent(obs, MockLlm("openai"))
-    run = await acassette_test(offline.run(streamed), cassette, obsyra=obs)
+    offline = WeatherAgent(r8, MockLlm("openai"))
+    run = await acassette_test(offline.run(streamed), cassette, reincarn8=r8)
     assert run.mode == "replayed"
     assert run.replay.outcome.value == ANSWER and run.replay.calls["cached"] == 3
     assert offline.mock.requests == [] and offline.tool_ran == []
@@ -213,9 +213,9 @@ async def test_a_cassette_test_of_a_run_passes_offline(streamed: bool, tmp_path)
 async def test_a_recording_from_another_openai_agents_version_still_matches() -> None:
     """The Agents SDK names its version in the User-Agent it sends; headers are not recorded, so a cassette
     survives an upgrade (as long as what it sends the model stays the same)."""
-    obs, cassette = await record(False)
-    offline = WeatherAgent(obs, MockLlm("openai"))
+    r8, cassette = await record(False)
+    offline = WeatherAgent(r8, MockLlm("openai"))
     offline.agent.model_settings = ModelSettings(extra_headers={"User-Agent": "Agents/Python 0.0.1"})
-    result = await obs.areplay(offline.run(False), cassette=cassette)
+    result = await r8.areplay(offline.run(False), cassette=cassette)
     assert result.outcome.value == ANSWER and result.divergences == []
     assert result.calls["cached"] == 3 and offline.mock.requests == []

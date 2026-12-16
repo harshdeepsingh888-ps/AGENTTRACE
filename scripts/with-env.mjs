@@ -2,7 +2,7 @@
 // Runs a command with environment variables set, the same way in
 // PowerShell, cmd and POSIX shells (where `VAR=1 cmd` is not portable):
 //
-//   node scripts/with-env.mjs OBSYRA_RECORD=all -- tsx --test test/x.test.ts
+//   node scripts/with-env.mjs REINCARN8_RECORD=all -- tsx --test test/x.test.ts
 //
 // Exits with the command's exit code.
 import { spawnSync } from "node:child_process";

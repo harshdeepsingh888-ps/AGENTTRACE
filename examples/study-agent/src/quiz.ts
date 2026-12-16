@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { createObsyra } from "@obsyra/sdk";
+import { createReincarn8 } from "@reincarn8/sdk";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 
 import { runQuiz } from "./agent";
@@ -11,7 +11,7 @@ import { runQuiz } from "./agent";
 //   STUDY_AGENT_BASE_URL  default http://localhost:11434/v1
 //   STUDY_AGENT_MODEL     default llama3.1
 //   STUDY_AGENT_API_KEY   optional (Ollama needs none)
-// OBSYRA_API_KEY (from .env too) sends the trace to Obsyra.
+// REINCARN8_API_KEY (from .env too) sends the trace to Reincarn8.
 
 try {
   process.loadEnvFile(path.resolve("../../.env"));
@@ -25,9 +25,9 @@ const modelId = process.env.STUDY_AGENT_MODEL || "llama3.1";
 const provider = createOpenAICompatible({ name: "ollama", baseURL, apiKey: process.env.STUDY_AGENT_API_KEY || undefined });
 
 async function main(): Promise<void> {
-  const at = createObsyra();
+  const r8 = createReincarn8();
   try {
-    const { quiz, traceId } = await runQuiz(at, provider(modelId), topic, {
+    const { quiz, traceId } = await runQuiz(r8, provider(modelId), topic, {
       notesDir: path.resolve("notes"),
       outDir: path.resolve("out"),
     });
@@ -38,7 +38,7 @@ async function main(): Promise<void> {
     console.error(`Is the model server running at ${baseURL}, with ${modelId} pulled? See examples/study-agent/README.md.`);
     process.exitCode = 1;
   } finally {
-    await at.shutdown();
+    await r8.shutdown();
   }
 }
 

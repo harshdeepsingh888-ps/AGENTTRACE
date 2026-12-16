@@ -524,9 +524,9 @@ CHAT_ADAPTER = OpenAIChatAdapter()
 RESPONSES_ADAPTER = OpenAIResponsesAdapter()
 
 
-def wrap_openai(client: Any, obsyra: Any = None) -> Any:
+def wrap_openai(client: Any, reincarn8: Any = None) -> Any:
     """Records chat.completions.create and responses.create calls of an OpenAI or AsyncOpenAI
     client as llm spans. Returns the same client."""
-    patch_method(resource_at(client, ("chat", "completions")), "create", CHAT_ADAPTER, obsyra)
-    patch_method(resource_at(client, ("responses",)), "create", RESPONSES_ADAPTER, obsyra)
+    patch_method(resource_at(client, ("chat", "completions")), "create", CHAT_ADAPTER, reincarn8)
+    patch_method(resource_at(client, ("responses",)), "create", RESPONSES_ADAPTER, reincarn8)
     return client

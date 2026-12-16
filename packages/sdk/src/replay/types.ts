@@ -22,7 +22,7 @@ export interface CassetteSpan {
 
 /** A recorded trace to replay, as GET /v1/traces/:traceId/cassette returns it. */
 export interface Cassette {
-  format: "obsyra.cassette";
+  format: "reincarn8.cassette";
   version: 1;
   exportedAt: string;
   trace: {

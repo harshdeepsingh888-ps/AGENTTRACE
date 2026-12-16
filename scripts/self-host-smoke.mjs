@@ -4,7 +4,7 @@
 // `npm run keys:create` inside the container, ingests examples/trace.json,
 // reads the trace back, then removes the stack and its volume.
 //
-//   node scripts/self-host-smoke.mjs          (OBSYRA_PORT picks the host port, default 4000)
+//   node scripts/self-host-smoke.mjs          (REINCARN8_PORT picks the host port, default 4000)
 //   node scripts/self-host-smoke.mjs --keep   (leave the stack running)
 //
 // The API key is never printed.
@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const COMPOSE = ["compose", "-f", path.join(ROOT, "docker-compose.full.yml")];
-const BASE_URL = `http://127.0.0.1:${process.env.OBSYRA_PORT || "4000"}`;
+const BASE_URL = `http://127.0.0.1:${process.env.REINCARN8_PORT || "4000"}`;
 const keep = process.argv.includes("--keep");
 
 function docker(args, { quiet = false } = {}) {

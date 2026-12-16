@@ -2,7 +2,7 @@ import { ConflictError } from "../../shared/errors";
 import type { StoredTrace } from "./tracing.repo";
 import type { Cassette, CassetteSpan, StoredSpan } from "./types";
 
-export const CASSETTE_FORMAT = "obsyra.cassette";
+export const CASSETTE_FORMAT = "reincarn8.cassette";
 export const CASSETTE_VERSION = 1;
 /** Unnumbered spans listed in a not_replayable error, at most. */
 export const MAX_LISTED_UNSEQUENCED_SPANS = 20;
@@ -63,7 +63,7 @@ export function buildCassette({ trace, spans }: StoredTrace, exportedAt: Date): 
     throw new ConflictError(
       "not_replayable",
       `Trace ${trace.traceId} cannot be replayed: ${unsequenced.length} of its spans have no sequence ` +
-        "(sent by a client other than the Obsyra SDK, or before it numbered spans).",
+        "(sent by a client other than the Reincarn8 SDK, or before it numbered spans).",
       unsequenced.slice(0, MAX_LISTED_UNSEQUENCED_SPANS).map((span) => ({ spanId: span.spanId })),
     );
   }

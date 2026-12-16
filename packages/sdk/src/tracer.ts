@@ -30,9 +30,9 @@ import {
   serializePayload,
 } from "./serialize";
 import type {
-  Obsyra,
-  ObsyraOptions,
-  ObsyraStats,
+  Reincarn8,
+  Reincarn8Options,
+  Reincarn8Stats,
   ExportedSpan,
   JsonObject,
   JsonValue,
@@ -259,7 +259,7 @@ export class RecordingSpan {
   }
 
   /**
-   * For attributes the SDK records itself (obsyra.*, gen_ai.*). Their
+   * For attributes the SDK records itself (reincarn8.*, gen_ai.*). Their
    * values can still come from a provider's response, so they are cleaned
    * like labels.
    */
@@ -409,7 +409,7 @@ function cleanSdkValue(value: JsonValue): JsonValue {
   return value;
 }
 
-/** The part of an Obsyra the LLM wrappers build on. */
+/** The part of a Reincarn8 the LLM wrappers build on. */
 export class Tracer {
   readonly storage = new AsyncLocalStorage<SpanContext>();
   /** False when disabled, and from shutdown() on. */
@@ -575,7 +575,7 @@ export class Tracer {
       span.setModel(model ?? undefined, provider ?? undefined);
       outcome = replay.session.servedOutcome(replay.source);
     } else {
-      outcome = { ok: false, error: replay.error ?? new Error("obsyra: replay refused this call") };
+      outcome = { ok: false, error: replay.error ?? new Error("reincarn8: replay refused this call") };
     }
     span.end(outcome);
     if (outcome.ok) {
@@ -609,7 +609,7 @@ export class Tracer {
     );
   }
 
-  /** at.record: see Obsyra.record. Rejects only with ReplaySetupError. */
+  /** at.record: see Reincarn8.record. Rejects only with ReplaySetupError. */
   async record<T>(fn: unknown): Promise<RecordResult<Awaited<T>>> {
     if (typeof fn !== "function") {
       throw new ReplaySetupError("invalid_options", "at.record: the argument must be the function to record");
@@ -642,7 +642,7 @@ export class Tracer {
   }
 
   /**
-   * at.replay: see Obsyra.replay. Rejects only with ReplaySetupError,
+   * at.replay: see Reincarn8.replay. Rejects only with ReplaySetupError,
    * before fn runs. With a recorder (cassetteTest), the replay trace is also
    * collected, as at.record collects one.
    */
@@ -710,15 +710,15 @@ function splitArguments(
     : { options: readSpanOptions(optionsOrFn), fn: maybeFn };
 }
 
-const internals = new WeakMap<Obsyra, Tracer>();
+const internals = new WeakMap<Reincarn8, Tracer>();
 let defaultTracer: Tracer | undefined;
 
-/** The Tracer behind an Obsyra, for the LLM wrappers. */
-export function tracerOf(obsyra: Obsyra): Tracer | undefined {
-  return internals.get(obsyra);
+/** The Tracer behind a Reincarn8, for the LLM wrappers. */
+export function tracerOf(reincarn8: Reincarn8): Tracer | undefined {
+  return internals.get(reincarn8);
 }
 
-/** The most recently created Obsyra's Tracer: the wrappers' default. */
+/** The most recently created Reincarn8's Tracer: the wrappers' default. */
 export function getDefaultTracer(): Tracer | undefined {
   return defaultTracer;
 }
@@ -736,7 +736,7 @@ export interface TracerDeps {
   fetchCassette?: CassetteFetch;
 }
 
-function buildTracer(options: ObsyraOptions, deps: TracerDeps): Tracer {
+function buildTracer(options: Reincarn8Options, deps: TracerDeps): Tracer {
   const report = createReport(options.logger);
   const env = deps.env ?? (typeof process === "undefined" ? {} : process.env);
   const resolved = resolveConfig(options, env, report);
@@ -756,15 +756,15 @@ function buildTracer(options: ObsyraOptions, deps: TracerDeps): Tracer {
   return new Tracer(config, report, exporter, deps.random, deps.fetchCassette);
 }
 
-/** createObsyra with test seams; the public one passes none. */
-export function createObsyraWith(options: ObsyraOptions, deps: TracerDeps): Obsyra {
+/** createReincarn8 with test seams; the public one passes none. */
+export function createReincarn8With(options: Reincarn8Options, deps: TracerDeps): Reincarn8 {
   let tracer: Tracer;
   try {
     tracer = buildTracer(isRecord(options) ? options : {}, deps);
   } catch (error) {
     // Unreachable in practice; if it happens, run user code untraced.
     const report = createReport(undefined);
-    report("internal", "Obsyra could not start and records nothing", error);
+    report("internal", "Reincarn8 could not start and records nothing", error);
     tracer = buildTracer({ enabled: false, logger: () => {} }, deps);
   }
 
@@ -773,7 +773,7 @@ export function createObsyraWith(options: ObsyraOptions, deps: TracerDeps): Obsy
       const { options, fn } = splitArguments(optionsOrFn, maybeFn);
       if (typeof fn !== "function") {
         return Promise.reject(
-          new TypeError(`obsyra: ${newTrace ? "trace" : "span"}() needs a function to run`),
+          new TypeError(`reincarn8: ${newTrace ? "trace" : "span"}() needs a function to run`),
         );
       }
       const request: StartSpanRequest = {
@@ -794,9 +794,9 @@ export function createObsyraWith(options: ObsyraOptions, deps: TracerDeps): Obsy
       });
     };
 
-  const obsyra: Obsyra = {
-    trace: traceOrSpan(true, "agent") as Obsyra["trace"],
-    span: traceOrSpan(false, "function") as Obsyra["span"],
+  const reincarn8: Reincarn8 = {
+    trace: traceOrSpan(true, "agent") as Reincarn8["trace"],
+    span: traceOrSpan(false, "function") as Reincarn8["span"],
 
     wrap<A extends unknown[], R>(fn: (...args: A) => R, options?: WrapOptions) {
       if (typeof fn !== "function") {
@@ -841,7 +841,7 @@ export function createObsyraWith(options: ObsyraOptions, deps: TracerDeps): Obsy
       return tracer.exporter?.shutdown() ?? Promise.resolve();
     },
 
-    stats(): ObsyraStats {
+    stats(): Reincarn8Stats {
       return tracer.exporter?.stats() ?? { queuedSpans: 0, exportedSpans: 0, droppedSpans: 0 };
     },
 
@@ -854,9 +854,9 @@ export function createObsyraWith(options: ObsyraOptions, deps: TracerDeps): Obsy
     },
   };
 
-  internals.set(obsyra, tracer);
+  internals.set(reincarn8, tracer);
   defaultTracer = tracer;
-  return obsyra;
+  return reincarn8;
 }
 
 /**
@@ -864,6 +864,6 @@ export function createObsyraWith(options: ObsyraOptions, deps: TracerDeps): Obsy
  * `enabled: false`, it warns once and every method does nothing beyond
  * running the functions it is given.
  */
-export function createObsyra(options: ObsyraOptions = {}): Obsyra {
-  return createObsyraWith(options, {});
+export function createReincarn8(options: Reincarn8Options = {}): Reincarn8 {
+  return createReincarn8With(options, {});
 }

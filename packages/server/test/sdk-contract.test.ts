@@ -56,7 +56,7 @@ test("spans built from hostile values pass the server's validation, in bodies un
     choices: [{ index: 0, message: { role: "assistant", content: HUGE + NASTY }, finish_reason: NASTY }],
     usage: { prompt_tokens: 1e15, completion_tokens: -5 },
   }));
-  const openai = wrapOpenAI(client, { obsyra: at });
+  const openai = wrapOpenAI(client, { reincarn8: at });
   const tool = at.wrap((..._args: unknown[]) => hostile(), { name: LONG_NAME, kind: "tool" });
 
   await at
@@ -133,7 +133,7 @@ test("a span with more attributes than the server takes is cut by the SDK, and t
   assert.equal(attributes["user.0"], 0);
   assert.equal(attributes["user.223"], 223);
   assert.equal(attributes["user.224"], undefined);
-  assert.equal(attributes["obsyra.dropped_attributes"], 77);
+  assert.equal(attributes["reincarn8.dropped_attributes"], 77);
 });
 
 test("spans the Python SDK sends pass the server's validation", async () => {
@@ -151,7 +151,7 @@ test("spans the Python SDK sends pass the server's validation", async () => {
   const many = result.spans.find((span) => span.name === "many attributes")?.attributes ?? {};
   assert.equal(many["user.223"], 223);
   assert.equal(many["user.224"], undefined);
-  assert.equal(many["obsyra.dropped_attributes"], 77);
+  assert.equal(many["reincarn8.dropped_attributes"], 77);
   // Given a 100,000-deep input: the SDK cut it at 64 levels.
   const deep = result.spans.find((span) => span.name === "deep");
   assert.ok(JSON.stringify(deep?.input).includes("[Too deep]"));

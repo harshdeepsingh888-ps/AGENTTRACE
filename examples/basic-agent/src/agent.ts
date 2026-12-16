@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { wrapOpenAI, type Obsyra } from "@obsyra/sdk";
+import { wrapOpenAI, type Reincarn8 } from "@reincarn8/sdk";
 
 import type { ChatClient, ChatMessage, ToolDefinition } from "./chat";
 
@@ -83,14 +83,14 @@ export interface RunAgentOptions {
  * recording before the replay point and never repeats it by accident.
  */
 export async function runAgent(
-  at: Obsyra,
+  r8: Reincarn8,
   client: ChatClient,
   { question = "Do I need an umbrella in Oslo today?", weatherApi = createWeatherApi() }: RunAgentOptions = {},
 ): Promise<AgentResult> {
-  const openai = wrapOpenAI(client, { obsyra: at });
-  const getWeather = at.wrap(weatherApi, { name: "get_weather", kind: "tool" });
+  const openai = wrapOpenAI(client, { reincarn8: r8 });
+  const getWeather = r8.wrap(weatherApi, { name: "get_weather", kind: "tool" });
 
-  return at.trace("weather-agent", { input: { question } }, async (span) => {
+  return r8.trace("weather-agent", { input: { question } }, async (span) => {
     const messages: ChatMessage[] = [
       { role: "system", content: "Answer weather questions. Use get_weather for current conditions." },
       { role: "user", content: question },

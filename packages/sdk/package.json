@@ -1,7 +1,7 @@
 {
-  "name": "@obsyra/sdk",
+  "name": "@reincarn8/sdk",
   "version": "0.2.0",
-  "description": "TypeScript SDK that records agent steps, LLM calls and tool calls as Obsyra spans",
+  "description": "TypeScript SDK that records agent steps, LLM calls and tool calls as Reincarn8 spans",
   "keywords": [
     "agents",
     "llm",

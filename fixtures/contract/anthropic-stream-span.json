@@ -1,5 +1,5 @@
 {
-  "format": "obsyra.cassette",
+  "format": "reincarn8.cassette",
   "version": 1,
   "exportedAt": "2026-12-13T12:00:01.000Z",
   "trace": {
@@ -86,7 +86,7 @@
               "city": "Paris",
               "days": 1
             },
-            "obsyra.input_json": "{ \"unit\" : \"celsius\",  \"city\":\"Paris\" , \"days\": 1.0 }"
+            "reincarn8.input_json": "{ \"unit\" : \"celsius\",  \"city\":\"Paris\" , \"days\": 1.0 }"
           }
         ]
       },

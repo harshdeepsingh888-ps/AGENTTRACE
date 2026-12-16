@@ -12,8 +12,8 @@ import {
 import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "../src/index";
 import type { CassetteFetch } from "../src/replay/cassette";
 import type { Cassette, CassetteSpan, ReplayOptions, ReplayResult } from "../src/replay/types";
-import { createObsyraWith } from "../src/tracer";
-import type { Obsyra, ObsyraOptions, ExportedSpan } from "../src/types";
+import { createReincarn8With } from "../src/tracer";
+import type { Reincarn8, Reincarn8Options, ExportedSpan } from "../src/types";
 import { toCassette } from "./helpers/cassette";
 import { FakeFetch } from "./helpers/fake-fetch";
 import { createTestTrace, only } from "./helpers/test-trace";
@@ -35,7 +35,7 @@ interface WeatherImpl {
   notify?: boolean;
 }
 
-function weatherAgent(at: Obsyra, impl: WeatherImpl) {
+function weatherAgent(at: Reincarn8, impl: WeatherImpl) {
   const calls = { chat: 0, weather: 0, email: 0, notify: 0 };
   const errors: unknown[] = [];
   const chat = at.wrap(
@@ -100,7 +100,7 @@ function timeoutOnFirstCall(_city: string, attempt: number): string {
 }
 
 /** Records the agent once: chat, get_weather (fails), get_weather, chat, send_email. */
-async function recordWeather(options: Partial<ObsyraOptions> = {}) {
+async function recordWeather(options: Partial<Reincarn8Options> = {}) {
   const recorder = createTestTrace(options);
   const agent = weatherAgent(recorder.at, { weather: timeoutOnFirstCall });
   await agent.run(QUESTION);
@@ -213,8 +213,8 @@ test("a served step that failed throws the recorded error again", async () => {
   assert.equal(error.name, "TimeoutError");
   assert.equal(error.message, "weather API timed out");
   assert.equal(error.stack, source.failed.error?.stack);
-  assert.equal(Reflect.get(error, "obsyraReplayed"), true);
-  assert.ok(Object.keys(error).includes("obsyraReplayed"));
+  assert.equal(Reflect.get(error, "reincarn8Replayed"), true);
+  assert.ok(Object.keys(error).includes("reincarn8Replayed"));
 });
 
 test("after the replay point, a tool with a new input is blocked unless it is in liveTools", async () => {
@@ -457,7 +457,7 @@ test("a root with another name, a second trace and an unreached replay point are
 
 test("calls are matched by input, not order, and an equal input through JSON storage still matches", async () => {
   const cities = ["Paris", "London"];
-  const build = (at: Obsyra, order: readonly string[], spy: { count: number }) => {
+  const build = (at: Reincarn8, order: readonly string[], spy: { count: number }) => {
     const lookup = at.wrap(
       async (query: { city: string; units: { temp: string; precision: number }; note: string }) => {
         spy.count += 1;
@@ -496,7 +496,7 @@ test("calls are matched by input, not order, and an equal input through JSON sto
 
 test("a truncated input matches by the sha256 of its whole value", async () => {
   const big = { text: "x".repeat(6000), list: [1.5, 2, 3] };
-  const build = (at: Obsyra, input: unknown, spy: { count: number }) => {
+  const build = (at: Reincarn8, input: unknown, spy: { count: number }) => {
     const summarize = at.wrap(
       async (_doc: unknown) => {
         spy.count += 1;
@@ -539,7 +539,7 @@ test("a truncated input matches by the sha256 of its whole value", async () => {
 });
 
 test("an input too large to hash, or a replay without captureContent, matches by kind and name only", async () => {
-  const build = (at: Obsyra, input: string) => {
+  const build = (at: Reincarn8, input: string) => {
     const summarize = at.wrap(async (_doc: string) => "summary", { name: "summarize", kind: "tool" });
     return () =>
       at.trace("agent", async () => {
@@ -581,7 +581,7 @@ test("an input too large to hash, or a replay without captureContent, matches by
 // ---------------------------------------------------------------------
 
 test("a served synchronous function returns synchronously; an async one returns a promise", async () => {
-  const build = (at: Obsyra, spy: { count: number }, seen: string[]) => {
+  const build = (at: Reincarn8, spy: { count: number }, seen: string[]) => {
     const add = at.wrap(
       (a: number, b: number) => {
         spy.count += 1;
@@ -634,7 +634,7 @@ test("a served synchronous function returns synchronously; an async one returns 
 });
 
 test('replay: "rerun" runs a tool again before the replay point, "cache" serves a function', async () => {
-  const build = (at: Obsyra, spy: { tool: number; fn: number }) =>
+  const build = (at: Reincarn8, spy: { tool: number; fn: number }) =>
     () =>
       at.trace("agent", async () => {
         await at.span("read_clock", { kind: "tool", replay: "rerun" }, () => {
@@ -675,7 +675,7 @@ test('replay: "rerun" runs a tool again before the replay point, "cache" serves 
 });
 
 test("a served span's subtree is skipped, and its children are not missing calls", async () => {
-  const build = (at: Obsyra, spy: { count: number }) =>
+  const build = (at: Reincarn8, spy: { count: number }) =>
     () =>
       at.trace("agent", async () => {
         const found = await at.span("search", { kind: "retrieval" }, async () => {
@@ -765,7 +765,7 @@ test("a cassette is validated: shape, ids, sequences and a root", async () => {
 });
 
 test("recordings that cannot be served fail setup as not_replayable, naming the spans", async () => {
-  const build = (at: Obsyra) => () =>
+  const build = (at: Reincarn8) => () =>
     at.trace("agent", async () => {
       await at.span("pick", { kind: "tool" }, (span) => {
         span.setOutput("what was recorded");
@@ -858,7 +858,7 @@ test("at.replay inside a replay rejects with nested_replay", async () => {
 test("a cassette replay needs no server: spans are matched but not sent", async () => {
   const source = await recordWeather();
   const transport = new FakeFetch();
-  const at = createObsyraWith(
+  const at = createReincarn8With(
     { fetch: transport.fetch, logger: () => {} },
     { env: {}, onBeforeExit: () => () => {} },
   );
@@ -903,7 +903,7 @@ test("sourceTraceId downloads the cassette, and server answers map to setup erro
 
   const result = await at.replay(options, () => agent.run(QUESTION));
   assert.deepEqual(result.outcome, { ok: true, value: "It is sunny" });
-  assert.equal(requests[0]?.url, `http://obsyra.test/v1/traces/${source.cassette.trace.traceId}/cassette`);
+  assert.equal(requests[0]?.url, `http://reincarn8.test/v1/traces/${source.cassette.trace.traceId}/cassette`);
   assert.equal(requests[0]?.headers.authorization, "Bearer at_test_key");
 
   const errorBody = (code: string, message: string) => JSON.stringify({ error: { code, message } });
@@ -948,9 +948,9 @@ test("setOutput marks the span's output source, only when content is captured", 
 // Full replay, and at.record
 // ---------------------------------------------------------------------
 
-/** An Obsyra with no API key: nothing is sent. */
-function keyless(): Obsyra {
-  return createObsyraWith({ logger: () => {} }, { env: {}, onBeforeExit: () => () => {} });
+/** A Reincarn8 with no API key: nothing is sent. */
+function keyless(): Reincarn8 {
+  return createReincarn8With({ logger: () => {} }, { env: {}, onBeforeExit: () => () => {} });
 }
 
 test("a full replay (no fromSpanId) serves every recorded call and runs the agent again", async () => {
@@ -1056,7 +1056,7 @@ test("at.record rejects when fn starts no trace, and inside a replay", async () 
 });
 
 test("binary inputs: matched by their sha256, and by length in a recording from before the hash", async () => {
-  const build = (at: Obsyra, image: Buffer, spy: { count: number }) => {
+  const build = (at: Reincarn8, image: Buffer, spy: { count: number }) => {
     const describe = at.wrap(
       async (_image: Buffer) => {
         spy.count += 1;

@@ -49,8 +49,8 @@ jobs:
       - run: npm install --global npm@11
       - run: npm ci
       - run: npm run build
-      - run: npm publish --dry-run -w @obsyra/sdk
-      - run: npm publish --dry-run -w @obsyra/cli
+      - run: npm publish --dry-run -w @reincarn8/sdk
+      - run: npm publish --dry-run -w @reincarn8/cli
 
   postgres:
     name: full suite on PostgreSQL
@@ -60,7 +60,7 @@ jobs:
         image: postgres:16
         env:
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: obsyra_test
+          POSTGRES_DB: reincarn8_test
         ports:
           - 5432:5432
         options: >-
@@ -69,7 +69,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/obsyra_test
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/reincarn8_test
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -87,7 +87,7 @@ jobs:
         image: postgres:16
         env:
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: obsyra_test
+          POSTGRES_DB: reincarn8_test
         ports:
           - 5432:5432
         options: >-
@@ -96,7 +96,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/obsyra_test
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/reincarn8_test
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

@@ -32,7 +32,7 @@ class Problem:
 Logger = Callable[[Problem], None]
 Report = Callable[..., None]
 
-_log = logging.getLogger("obsyra")
+_log = logging.getLogger("reincarn8")
 
 
 def default_logger() -> Logger:
@@ -44,7 +44,7 @@ def default_logger() -> Logger:
             return
         seen.add(problem.type)
         detail = "" if problem.error is None else f" ({type(problem.error).__name__}: {problem.error})"
-        _log.warning("[obsyra] %s%s", problem.message, detail)
+        _log.warning("[reincarn8] %s%s", problem.message, detail)
 
     return log
 

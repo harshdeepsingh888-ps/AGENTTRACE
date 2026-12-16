@@ -14,7 +14,7 @@ import type {
  * - network: no HTTP response at all (server down, wrong host, CORS);
  * - http: any other non-2xx status;
  * - invalid_response: a 2xx that is not the JSON this API returns, which
- *   usually means the URL points at something other than Obsyra.
+ *   usually means the URL points at something other than Reincarn8.
  */
 export type ApiErrorKind = "unauthorized" | "not_found" | "network" | "http" | "invalid_response";
 
@@ -162,7 +162,7 @@ export function createApiClient(
       if (signal?.aborted) {
         throw error;
       }
-      throw new ApiError("network", `Could not reach the Obsyra server at ${baseUrl}.`);
+      throw new ApiError("network", `Could not reach the Reincarn8 server at ${baseUrl}.`);
     }
 
     let body: unknown = null;
@@ -191,7 +191,7 @@ export function createApiClient(
     if (!parsed) {
       throw new ApiError(
         "invalid_response",
-        `The server at ${baseUrl} did not answer with JSON. Is this an Obsyra server?`,
+        `The server at ${baseUrl} did not answer with JSON. Is this a Reincarn8 server?`,
         response.status,
       );
     }
@@ -201,7 +201,7 @@ export function createApiClient(
   function invalid(): ApiError {
     return new ApiError(
       "invalid_response",
-      `The server at ${baseUrl} did not answer like an Obsyra server.`,
+      `The server at ${baseUrl} did not answer like a Reincarn8 server.`,
     );
   }
 

@@ -1,11 +1,11 @@
-export { createObsyra } from "./tracer";
+export { createReincarn8 } from "./tracer";
 export { SDK_VERSION } from "./version";
 export type {
-  Obsyra,
-  ObsyraLogger,
-  ObsyraOptions,
-  ObsyraProblem,
-  ObsyraStats,
+  Reincarn8,
+  Reincarn8Logger,
+  Reincarn8Options,
+  Reincarn8Problem,
+  Reincarn8Stats,
   Clock,
   ExportedSpan,
   FetchLike,
@@ -23,9 +23,9 @@ export type {
   WrapOptions,
 } from "./types";
 export {
-  obsyraMiddleware,
+  reincarn8Middleware,
   traceTools,
-  type ObsyraMiddleware,
+  type Reincarn8Middleware,
   type AiSdkCallOptionsLike,
   type AiSdkGenerateResultLike,
   type AiSdkModelLike,

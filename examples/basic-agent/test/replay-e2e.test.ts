@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
 import {
-  createObsyra,
+  createReincarn8,
   ReplayBlockedError,
-  type Obsyra,
+  type Reincarn8,
   type JsonValue,
   type ReplayResult,
-} from "@obsyra/sdk";
+} from "@reincarn8/sdk";
 
 import type {
   Cassette,
@@ -68,15 +68,15 @@ describe("replay, end to end", { skip: TEST_DATABASE_URL === undefined ? SKIP_RE
     await server?.close();
   });
 
-  function obsyra(options: { maxPayloadBytes?: number } = {}): Obsyra {
-    return createObsyra({ apiKey: server.apiKey, baseUrl: server.baseUrl, ...options });
+  function reincarn8(options: { maxPayloadBytes?: number } = {}): Reincarn8 {
+    return createReincarn8({ apiKey: server.apiKey, baseUrl: server.baseUrl, ...options });
   }
 
   /** Records the example agent as it is, its weather API timing out once. */
   async function record(): Promise<{ traceId: string; root: SpanOutlineNode; children: SpanOutlineNode[] }> {
-    const at = obsyra();
-    const { traceId } = await runAgent(at, createFakeOpenAI());
-    await at.shutdown();
+    const r8 = reincarn8();
+    const { traceId } = await runAgent(r8, createFakeOpenAI());
+    await r8.shutdown();
     const outline = await server.getJson<TraceOutline>(`/v1/traces/${traceId}?payloads=false`);
     const root = outline.spans[0];
     assert.ok(root !== undefined && outline.spans.length === 1);
@@ -88,12 +88,12 @@ describe("replay, end to end", { skip: TEST_DATABASE_URL === undefined ? SKIP_RE
     const [llm1, failed, retry, llm2] = source.children;
     assert.ok(llm1 && failed && retry && llm2);
 
-    const at = obsyra();
+    const r8 = reincarn8();
     const weather = spied(createFixedWeatherApi());
-    const result = await at.replay({ sourceTraceId: source.traceId, fromSpanId: failed.spanId }, () =>
-      runAgent(at, createFakeOpenAI(), { weatherApi: weather.api }),
+    const result = await r8.replay({ sourceTraceId: source.traceId, fromSpanId: failed.spanId }, () =>
+      runAgent(r8, createFakeOpenAI(), { weatherApi: weather.api }),
     );
-    await at.flush();
+    await r8.flush();
 
     assert.ok(result.outcome.ok);
     assert.equal(result.outcome.value.answer, "It's 14°C with light rain in Oslo, so yes, take an umbrella.");
@@ -160,12 +160,12 @@ describe("replay, end to end", { skip: TEST_DATABASE_URL === undefined ? SKIP_RE
     const llm2 = source.children[3];
     assert.ok(llm2);
 
-    const at = obsyra();
+    const r8 = reincarn8();
     const weather = spied(createWeatherApi());
-    const result = await at.replay({ sourceTraceId: source.traceId, fromSpanId: llm2.spanId }, () =>
-      runAgent(at, createFakeOpenAI(), { weatherApi: weather.api }),
+    const result = await r8.replay({ sourceTraceId: source.traceId, fromSpanId: llm2.spanId }, () =>
+      runAgent(r8, createFakeOpenAI(), { weatherApi: weather.api }),
     );
-    await at.shutdown();
+    await r8.shutdown();
 
     assert.ok(result.outcome.ok);
     assert.equal(weather.calls(), 0);
@@ -194,10 +194,10 @@ describe("replay, end to end", { skip: TEST_DATABASE_URL === undefined ? SKIP_RE
     assert.ok(llm1);
 
     // The model now asks for Bergen: get_weather's input no longer matches.
-    const at = obsyra();
+    const r8 = reincarn8();
     const weather = spied(createFixedWeatherApi());
-    const blocked = await at.replay({ sourceTraceId: source.traceId, fromSpanId: llm1.spanId }, () =>
-      runAgent(at, askingFor("Bergen"), { weatherApi: weather.api }),
+    const blocked = await r8.replay({ sourceTraceId: source.traceId, fromSpanId: llm1.spanId }, () =>
+      runAgent(r8, askingFor("Bergen"), { weatherApi: weather.api }),
     );
     assert.equal(blocked.outcome.ok, false);
     assert.ok(!blocked.outcome.ok && blocked.outcome.error instanceof ReplayBlockedError);
@@ -211,11 +211,11 @@ describe("replay, end to end", { skip: TEST_DATABASE_URL === undefined ? SKIP_RE
     );
     assert.equal(blocked.calls.blocked, 2);
 
-    const allowed = await at.replay(
+    const allowed = await r8.replay(
       { sourceTraceId: source.traceId, fromSpanId: llm1.spanId, liveTools: ["get_weather"] },
-      () => runAgent(at, askingFor("Bergen"), { weatherApi: weather.api }),
+      () => runAgent(r8, askingFor("Bergen"), { weatherApi: weather.api }),
     );
-    await at.shutdown();
+    await r8.shutdown();
     assert.ok(allowed.outcome.ok);
     assert.match(allowed.outcome.value.answer, /in Bergen/);
     assert.equal(weather.calls(), 1);
@@ -266,18 +266,18 @@ describe("replay input matching through PostgreSQL", { skip: TEST_DATABASE_URL =
   });
 
   /** One tool call per input, then a last step to replay from. */
-  async function fidelityAgent(at: Obsyra, inputs: JsonValue[], onCall: () => void): Promise<string> {
+  async function fidelityAgent(r8: Reincarn8, inputs: JsonValue[], onCall: () => void): Promise<string> {
     let traceId = "";
-    const echo = at.wrap(
+    const echo = r8.wrap(
       async (_input: JsonValue) => {
         onCall();
         return { ok: true };
       },
       { name: "echo", kind: "tool" },
     );
-    const finish = at.wrap(async (count: number) => ({ count }), { name: "finish", kind: "tool" });
+    const finish = r8.wrap(async (count: number) => ({ count }), { name: "finish", kind: "tool" });
     // The callback returns nothing, so the root's output is the same in both runs.
-    await at.trace("fidelity", async (span) => {
+    await r8.trace("fidelity", async (span) => {
       traceId = span.traceId;
       for (const input of inputs) {
         await echo(input);
@@ -290,24 +290,24 @@ describe("replay input matching through PostgreSQL", { skip: TEST_DATABASE_URL =
   test("a served object keeps its key order, so text built from it before the replay point still matches", async () => {
     // Keys deliberately not in JSONB's order (shorter keys first).
     let traceId = "";
-    const run = (at: Obsyra, onCall: () => void) =>
-      at.trace("ordered", async (span) => {
+    const run = (r8: Reincarn8, onCall: () => void) =>
+      r8.trace("ordered", async (span) => {
         traceId = span.traceId;
-        const lookup = at.wrap(
+        const lookup = r8.wrap(
           async () => {
             onCall();
             return { temperatureC: 14, city: "Oslo", conditions: "light rain" };
           },
           { name: "lookup", kind: "tool" },
         );
-        const summarize = at.wrap(async (text: string) => text.length, { name: "summarize", kind: "tool" });
-        const finish = at.wrap(async () => "done", { name: "finish", kind: "tool" });
+        const summarize = r8.wrap(async (text: string) => text.length, { name: "summarize", kind: "tool" });
+        const finish = r8.wrap(async () => "done", { name: "finish", kind: "tool" });
         // As an agent puts a tool result into its next prompt.
         await summarize(JSON.stringify(await lookup()));
         await finish();
       });
 
-    const recorder = createObsyra({ apiKey: server.apiKey, baseUrl: server.baseUrl });
+    const recorder = createReincarn8({ apiKey: server.apiKey, baseUrl: server.baseUrl });
     await run(recorder, () => {});
     await recorder.shutdown();
     const sourceTraceId = traceId;
@@ -315,7 +315,7 @@ describe("replay input matching through PostgreSQL", { skip: TEST_DATABASE_URL =
     const finishSpan = cassette.spans.find((span) => span.name === "finish");
     assert.ok(finishSpan);
 
-    const replayer = createObsyra({ apiKey: server.apiKey, baseUrl: server.baseUrl });
+    const replayer = createReincarn8({ apiKey: server.apiKey, baseUrl: server.baseUrl });
     let lookups = 0;
     const result = await replayer.replay({ sourceTraceId, fromSpanId: finishSpan.spanId }, () =>
       run(replayer, () => (lookups += 1)),
@@ -337,7 +337,7 @@ describe("replay input matching through PostgreSQL", { skip: TEST_DATABASE_URL =
     const names = Object.keys(TRICKY_INPUTS);
     const inputs = Object.values(TRICKY_INPUTS);
 
-    const recorder = createObsyra({ apiKey: server.apiKey, baseUrl: server.baseUrl, maxPayloadBytes: MAX_PAYLOAD_BYTES });
+    const recorder = createReincarn8({ apiKey: server.apiKey, baseUrl: server.baseUrl, maxPayloadBytes: MAX_PAYLOAD_BYTES });
     let recordedCalls = 0;
     const sourceTraceId = await fidelityAgent(recorder, inputs, () => (recordedCalls += 1));
     await recorder.shutdown();
@@ -362,12 +362,12 @@ describe("replay input matching through PostgreSQL", { skip: TEST_DATABASE_URL =
     // Over the limit, the whole arguments array is replaced by the marker.
     const marker = echoes[names.indexOf("truncated")]?.input as Record<string, JsonValue>;
     assert.equal(typeof marker.sha256, "string");
-    assert.ok("obsyra.truncated" in marker);
+    assert.ok("reincarn8.truncated" in marker);
     const finish = cassette.spans.find((span) => span.name === "finish");
     assert.ok(finish);
 
     // The replay passes the same values, every object's keys reversed.
-    const replayer = createObsyra({ apiKey: server.apiKey, baseUrl: server.baseUrl, maxPayloadBytes: MAX_PAYLOAD_BYTES });
+    const replayer = createReincarn8({ apiKey: server.apiKey, baseUrl: server.baseUrl, maxPayloadBytes: MAX_PAYLOAD_BYTES });
     let replayedCalls = 0;
     const result = await replayer.replay({ sourceTraceId, fromSpanId: finish.spanId }, () =>
       fidelityAgent(replayer, inputs.map(reversedKeys), () => (replayedCalls += 1)),

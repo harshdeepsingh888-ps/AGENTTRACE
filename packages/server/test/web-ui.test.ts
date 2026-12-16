@@ -15,7 +15,7 @@ const HTML = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
 
 /** A temp directory laid out like packages/web/dist, plus a file beside it. */
 function makeUiDir(t: TestContext): string {
-  const root = mkdtempSync(path.join(tmpdir(), "obsyra-ui-"));
+  const root = mkdtempSync(path.join(tmpdir(), "reincarn8-ui-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const dir = path.join(root, "dist");
   mkdirSync(path.join(dir, "assets"), { recursive: true });

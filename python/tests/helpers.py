@@ -8,7 +8,7 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-from obsyra import Obsyra, Problem, Response
+from reincarn8 import Problem, Reincarn8, Response
 
 
 class FakeTransport:
@@ -34,20 +34,20 @@ def counter_random() -> Callable[[int], bytes]:
 
 def make_trace(
     transport: FakeTransport | None = None, problems: list[Problem] | None = None, **options: Any
-) -> tuple[Obsyra, FakeTransport]:
+) -> tuple[Reincarn8, FakeTransport]:
     transport = transport or FakeTransport()
     deps = options.pop("_deps", {})
     deps.setdefault("sleep", lambda _s: None)
-    obs = Obsyra(
+    r8 = Reincarn8(
         api_key="at_test",
-        base_url="http://obsyra.test",
+        base_url="http://reincarn8.test",
         transport=transport,
         flush_interval=3600,
         logger=(problems.append if problems is not None else (lambda _p: None)),
         _deps=deps,
         **options,
     )
-    return obs, transport
+    return r8, transport
 
 
 def spans_by_name(transport: FakeTransport) -> dict[str, dict[str, Any]]:

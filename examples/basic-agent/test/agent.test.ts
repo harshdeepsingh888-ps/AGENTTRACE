@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createObsyra } from "@obsyra/sdk";
+import { createReincarn8 } from "@reincarn8/sdk";
 
 import { MODEL, runAgent } from "../src/agent";
 import { createFakeOpenAI, FAKE_MODEL_VERSION, FAKE_USAGE } from "../src/fake-openai";
@@ -9,14 +9,14 @@ import { captureTransport } from "./capture";
 
 test("the agent records agent → llm → tool (fails) → tool (retried) → llm", async () => {
   const transport = captureTransport();
-  const at = createObsyra({
+  const r8 = createReincarn8({
     apiKey: "at_example_test",
-    baseUrl: "http://obsyra.test",
+    baseUrl: "http://reincarn8.test",
     fetch: transport.fetch,
   });
 
-  const { traceId, answer } = await runAgent(at, createFakeOpenAI());
-  await at.shutdown();
+  const { traceId, answer } = await runAgent(r8, createFakeOpenAI());
+  await r8.shutdown();
 
   assert.match(traceId, /^[0-9a-f]{32}$/);
   assert.equal(answer, "It's 14°C with light rain in Oslo, so yes, take an umbrella.");
@@ -52,10 +52,10 @@ test("the agent records agent → llm → tool (fails) → tool (retried) → ll
 
 test("without an API key the agent still runs, and nothing is sent", async () => {
   const transport = captureTransport();
-  const at = createObsyra({ apiKey: "", fetch: transport.fetch, logger: () => {} });
+  const r8 = createReincarn8({ apiKey: "", fetch: transport.fetch, logger: () => {} });
 
-  const { traceId, answer } = await runAgent(at, createFakeOpenAI());
-  await at.shutdown();
+  const { traceId, answer } = await runAgent(r8, createFakeOpenAI());
+  await r8.shutdown();
 
   assert.match(answer, /umbrella/);
   assert.equal(traceId, "0".repeat(32));

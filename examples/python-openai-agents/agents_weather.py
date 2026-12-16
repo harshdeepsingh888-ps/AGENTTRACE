@@ -1,11 +1,11 @@
-"""An OpenAI Agents SDK agent traced with the Obsyra Python SDK: the twin of examples/python-weather-agent.
+"""An OpenAI Agents SDK agent traced with the Reincarn8 Python SDK: the twin of examples/python-weather-agent.
 
 agent -> llm (asks for get_weather) -> tool (times out) -> llm (asks again) -> tool (succeeds) -> llm (answers).
 
 The Agents SDK runs the loop: Runner.run calls the model, runs the tool it asks for, and calls the model again. A tool
 that raises does not stop the run: @function_tool hands the model an error message instead, and the model asks again.
-Obsyra sees every step: the run through obs.trace, each model call through a wrap_openai-wrapped AsyncOpenAI, the
-tool through obs.wrap. The tool is kind "tool", so a replay serves it from the recording before the replay point and
+Reincarn8 sees every step: the run through r8.trace, each model call through a wrap_openai-wrapped AsyncOpenAI, the
+tool through r8.wrap. The tool is kind "tool", so a replay serves it from the recording before the replay point and
 never repeats it by accident.
 
 The model is a scripted fake: a real openai.AsyncOpenAI client whose Responses API requests are answered here, so the
@@ -22,9 +22,15 @@ from collections.abc import Callable
 from typing import Any
 
 import openai
-from agents import Agent, OpenAIResponsesModel, Runner, function_tool, set_tracing_disabled
+from agents import (
+    Agent,
+    OpenAIResponsesModel,
+    Runner,
+    function_tool,
+    set_tracing_disabled,
+)
 
-from obsyra import Obsyra, wrap_openai
+from reincarn8 import Reincarn8, wrap_openai
 
 MODEL = "gpt-4.1-mini"
 QUESTION = "Do I need an umbrella in Oslo today?"
@@ -37,7 +43,7 @@ FAKE_USAGE = (
 #: What @function_tool tells the model when a tool raises (the Agents SDK's default_tool_error_function).
 TOOL_ERROR = "An error occurred while running the tool."
 
-# The Agents SDK's own tracing sends its traces to OpenAI's platform, which needs an OpenAI key. Obsyra does not
+# The Agents SDK's own tracing sends its traces to OpenAI's platform, which needs an OpenAI key. Reincarn8 does not
 # use it; it stays off here, so the example sends nothing to OpenAI.
 set_tracing_disabled(True)
 
@@ -73,19 +79,19 @@ def create_fixed_weather_api() -> WeatherApi:
     return get_weather
 
 
-def build_agent(obs: Obsyra, client: openai.AsyncOpenAI, weather_api: WeatherApi | None = None) -> Agent:
-    """The Agents SDK agent, traced: its model through wrap_openai, its tool through obs.wrap."""
+def build_agent(r8: Reincarn8, client: openai.AsyncOpenAI, weather_api: WeatherApi | None = None) -> Agent:
+    """The Agents SDK agent, traced: its model through wrap_openai, its tool through r8.wrap."""
     api = weather_api or create_weather_api()
 
-    # @function_tool reads the name, signature and docstring through obs.wrap, so obs.wrap goes underneath.
+    # @function_tool reads the name, signature and docstring through r8.wrap, so r8.wrap goes underneath.
     @function_tool
-    @obs.wrap(kind="tool")
+    @r8.wrap(kind="tool")
     def get_weather(city: str) -> str:
         """The current weather in a city."""
         # JSON text: the model reads text, and the Agents SDK would pass it a dict as its Python repr.
         return json.dumps(api(city))
 
-    model = OpenAIResponsesModel(model=MODEL, openai_client=wrap_openai(client, obsyra=obs))
+    model = OpenAIResponsesModel(model=MODEL, openai_client=wrap_openai(client, reincarn8=r8))
     return Agent(
         name="weather-agent",
         instructions="Answer weather questions. Use get_weather for current conditions.",
@@ -95,11 +101,11 @@ def build_agent(obs: Obsyra, client: openai.AsyncOpenAI, weather_api: WeatherApi
 
 
 async def run_agent(
-    obs: Obsyra, client: openai.AsyncOpenAI, question: str = QUESTION, weather_api: WeatherApi | None = None
+    r8: Reincarn8, client: openai.AsyncOpenAI, question: str = QUESTION, weather_api: WeatherApi | None = None
 ) -> dict[str, str]:
     """Runs the agent once; returns its trace ID and answer."""
-    agent = build_agent(obs, client, weather_api)
-    with obs.trace("weather-agent", input={"question": question}) as span:
+    agent = build_agent(r8, client, weather_api)
+    with r8.trace("weather-agent", input={"question": question}) as span:
         result = await Runner.run(agent, question)
         answer = str(result.final_output)
         span.set_output({"answer": answer})

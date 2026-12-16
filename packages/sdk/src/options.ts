@@ -1,5 +1,5 @@
 import type { Report } from "./report";
-import type { ObsyraOptions, Clock, FetchLike } from "./types";
+import type { Reincarn8Options, Clock, FetchLike } from "./types";
 
 export const DEFAULT_BASE_URL = "http://localhost:4000";
 export const DEFAULT_MAX_PAYLOAD_BYTES = 1024 * 1024;
@@ -87,7 +87,7 @@ function readText(value: unknown): string | undefined {
  * that cannot send anything disables the SDK.
  */
 export function resolveConfig(
-  options: ObsyraOptions,
+  options: Reincarn8Options,
   env: Environment,
   report: Report,
 ): ResolvedConfig {
@@ -98,7 +98,7 @@ export function resolveConfig(
 
   const config: ResolvedConfig = {
     enabled: options.enabled !== false,
-    apiKey: readText(options.apiKey) ?? readText(env.OBSYRA_API_KEY) ?? "",
+    apiKey: readText(options.apiKey) ?? readText(env.REINCARN8_API_KEY) ?? "",
     endpoint: "",
     captureContent: options.captureContent !== false,
     maxPayloadBytes: readInteger(
@@ -147,18 +147,18 @@ export function resolveConfig(
   };
 
   if (!config.enabled) {
-    report("disabled", "Obsyra is disabled (enabled: false): nothing is recorded");
+    report("disabled", "Reincarn8 is disabled (enabled: false): nothing is recorded");
     return config;
   }
   if (config.apiKey === "") {
     report(
       "disabled",
-      "Obsyra is disabled: no API key. Pass apiKey or set OBSYRA_API_KEY. Nothing is recorded",
+      "Reincarn8 is disabled: no API key. Pass apiKey or set REINCARN8_API_KEY. Nothing is recorded",
     );
     return { ...config, enabled: false };
   }
 
-  const baseUrl = readText(options.baseUrl) ?? readText(env.OBSYRA_BASE_URL) ?? DEFAULT_BASE_URL;
+  const baseUrl = readText(options.baseUrl) ?? readText(env.REINCARN8_BASE_URL) ?? DEFAULT_BASE_URL;
   let parsed: URL | undefined;
   try {
     parsed = new URL(baseUrl);
@@ -166,11 +166,11 @@ export function resolveConfig(
     parsed = undefined;
   }
   if (parsed === undefined || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
-    report("disabled", `Obsyra is disabled: baseUrl ${JSON.stringify(baseUrl)} is not an http(s) URL`);
+    report("disabled", `Reincarn8 is disabled: baseUrl ${JSON.stringify(baseUrl)} is not an http(s) URL`);
     return { ...config, enabled: false };
   }
   if (config.fetch === undefined) {
-    report("disabled", "Obsyra is disabled: no global fetch (Node.js 20 or later has one)");
+    report("disabled", "Reincarn8 is disabled: no global fetch (Node.js 20 or later has one)");
     return { ...config, enabled: false };
   }
 

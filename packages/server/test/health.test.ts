@@ -44,7 +44,7 @@ test("MIGRATE_ON_START=1: when the migrations fail, the server does not start", 
       ...process.env,
       MIGRATE_ON_START: "1",
       // Nothing listens on port 9: the migrations cannot connect.
-      DATABASE_URL: "postgres://postgres:postgres@127.0.0.1:9/obsyra",
+      DATABASE_URL: "postgres://postgres:postgres@127.0.0.1:9/reincarn8",
       PORT: "4999",
     },
   });

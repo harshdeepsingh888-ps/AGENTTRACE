@@ -15,17 +15,17 @@ const OK = 0;
 const FAILED = 1;
 const USAGE = 2;
 
-const HELP = `obsyra: work with Obsyra traces from the command line
+const HELP = `reincarn8: work with Reincarn8 traces from the command line
 
 Usage:
-  obsyra pull <traceId> [-o <file>]   Download a trace as a cassette file
-  obsyra inspect <file>               Print a cassette as a tree of spans
-  obsyra --help | --version
+  reincarn8 pull <traceId> [-o <file>]   Download a trace as a cassette file
+  reincarn8 inspect <file>               Print a cassette as a tree of spans
+  reincarn8 --help | --version
 
-pull writes .obsyra/cassettes/<name>-<first 8 of the trace id>.cassette.json
+pull writes .reincarn8/cassettes/<name>-<first 8 of the trace id>.cassette.json
 unless -o names another file. It reads:
-  OBSYRA_BASE_URL   the server (default ${DEFAULT_BASE_URL})
-  OBSYRA_API_KEY    an API key of the trace's project (required)
+  REINCARN8_BASE_URL   the server (default ${DEFAULT_BASE_URL})
+  REINCARN8_API_KEY    an API key of the trace's project (required)
 
 Exit codes: 0 done, 1 the command failed, 2 wrong arguments or setup.
 `;
@@ -68,17 +68,17 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
     allowPositionals: true,
   });
   if (positionals.length !== 1) {
-    throw new CliError("pull takes one trace id: obsyra pull <traceId> [-o <file>]", USAGE);
+    throw new CliError("pull takes one trace id: reincarn8 pull <traceId> [-o <file>]", USAGE);
   }
   const traceId = (positionals[0] ?? "").toLowerCase();
   if (!TRACE_ID.test(traceId)) {
     throw new CliError(`${JSON.stringify(positionals[0])} is not a trace id (32 hex characters)`, USAGE);
   }
-  const apiKey = env.OBSYRA_API_KEY?.trim();
+  const apiKey = env.REINCARN8_API_KEY?.trim();
   if (apiKey === undefined || apiKey === "") {
-    throw new CliError("OBSYRA_API_KEY is not set. Create a key with npm run keys:create and set it.", USAGE);
+    throw new CliError("REINCARN8_API_KEY is not set. Create a key with npm run keys:create and set it.", USAGE);
   }
-  const baseUrl = (env.OBSYRA_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
+  const baseUrl = (env.REINCARN8_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
 
   let response: Response;
   try {
@@ -87,7 +87,7 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
     });
   } catch (error) {
     const cause = error instanceof Error && error.cause instanceof Error ? `: ${error.cause.message}` : "";
-    throw new CliError(`Could not reach the Obsyra server at ${baseUrl}${cause}. Is it running? (OBSYRA_BASE_URL)`, FAILED);
+    throw new CliError(`Could not reach the Reincarn8 server at ${baseUrl}${cause}. Is it running? (REINCARN8_BASE_URL)`, FAILED);
   }
   const text = await response.text();
   let body: unknown;
@@ -100,7 +100,7 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
     const message = serverMessage(body);
     switch (response.status) {
       case 401:
-        throw new CliError(`The server refused the API key (401). Check OBSYRA_API_KEY.${message ? ` ${message}` : ""}`, FAILED);
+        throw new CliError(`The server refused the API key (401). Check REINCARN8_API_KEY.${message ? ` ${message}` : ""}`, FAILED);
       case 404:
         throw new CliError(`Trace ${traceId} was not found (404) in this key's project.`, FAILED);
       case 409:
@@ -117,7 +117,7 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
     throw new CliError(`The server's answer is not a cassette: ${cassette}`, FAILED);
   }
 
-  const file = values.output ?? path.join(".obsyra", "cassettes", `${slug(cassette.trace.name)}-${traceId.slice(0, 8)}.cassette.json`);
+  const file = values.output ?? path.join(".reincarn8", "cassettes", `${slug(cassette.trace.name)}-${traceId.slice(0, 8)}.cassette.json`);
   try {
     await mkdir(path.dirname(path.resolve(file)), { recursive: true });
     await writeFile(file, `${JSON.stringify(body, null, 2)}\n`, "utf8");
@@ -130,7 +130,7 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
 async function inspect(args: string[]): Promise<string> {
   const { positionals } = parseArgs({ args, options: {}, allowPositionals: true });
   if (positionals.length !== 1) {
-    throw new CliError("inspect takes one file: obsyra inspect <file>", USAGE);
+    throw new CliError("inspect takes one file: reincarn8 inspect <file>", USAGE);
   }
   const file = positionals[0] ?? "";
   let text: string;
@@ -171,18 +171,18 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
       console.log(await inspect(rest));
       return OK;
     }
-    throw new CliError(`Unknown command ${JSON.stringify(command)}. Run obsyra --help.`, USAGE);
+    throw new CliError(`Unknown command ${JSON.stringify(command)}. Run reincarn8 --help.`, USAGE);
   } catch (error) {
     if (error instanceof CliError) {
-      console.error(`obsyra: ${error.message}`);
+      console.error(`reincarn8: ${error.message}`);
       return error.exitCode;
     }
     // parseArgs: an unknown option or a missing value.
     if (error instanceof TypeError && "code" in error && typeof error.code === "string" && error.code.startsWith("ERR_PARSE_ARGS")) {
-      console.error(`obsyra: ${error.message}`);
+      console.error(`reincarn8: ${error.message}`);
       return USAGE;
     }
-    console.error(`obsyra: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`reincarn8: ${error instanceof Error ? error.message : String(error)}`);
     return FAILED;
   }
 }

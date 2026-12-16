@@ -9,26 +9,26 @@ import time
 
 CHILD = """
 import sys, time
-from obsyra import Obsyra
+from reincarn8 import Reincarn8
 
-obs = Obsyra(api_key="at_test", base_url=sys.argv[1], max_queue_size=1000, max_batch_size=100)
+r8 = Reincarn8(api_key="at_test", base_url=sys.argv[1], max_queue_size=1000, max_batch_size=100)
 max_queued = 0
 
 def step(index):
     return index
 
-@obs.wrap(name="agent")
+@r8.wrap(name="agent")
 def agent():
     global max_queued
     total = 0
     for index in range(30_000):
-        with obs.span(f"step {index}", kind="tool"):
+        with r8.span(f"step {index}", kind="tool"):
             total += step(index)
-        max_queued = max(max_queued, obs.stats().queued_spans)
+        max_queued = max(max_queued, r8.stats().queued_spans)
     return total
 
 print("result", agent())
-stats = obs.stats()
+stats = r8.stats()
 print("max_queued", max_queued)
 print("accounted", stats.queued_spans + stats.exported_spans + stats.dropped_spans)
 print("work_done", time.time(), flush=True)
@@ -63,7 +63,7 @@ def test_30000_spans_with_the_server_down_keep_memory_bounded_and_exit_promptly(
     assert int(lines["accounted"]) <= 30_001
     elapsed = exited - float(lines["work_done"])
     assert elapsed < EXIT_BOUND_SECONDS, f"the process took {elapsed:.2f} s to exit after its work"
-    warnings = [line for line in child.stderr.splitlines() if "[obsyra]" in line]
+    warnings = [line for line in child.stderr.splitlines() if "[reincarn8]" in line]
     # The default logger reports each problem type once.
     assert len(warnings) == len(set(w.split("]", 1)[1][:40] for w in warnings)), child.stderr
     assert "Traceback" not in child.stderr, child.stderr

@@ -44,7 +44,7 @@ function idAttribute(span: IngestSpan | undefined, key: string, pattern: RegExp)
 
 /** A call that was made: no replay mode, or "live", as the SQL reads it. */
 function liveCall(span: IngestSpan): boolean {
-  return !Object.hasOwn(span.attributes, "obsyra.replay.mode") || span.attributes["obsyra.replay.mode"] === "live";
+  return !Object.hasOwn(span.attributes, "reincarn8.replay.mode") || span.attributes["reincarn8.replay.mode"] === "live";
 }
 
 /** The LLM span counts the SQL works out when it reads a trace. */
@@ -97,8 +97,8 @@ function summarize(traceId: TraceId, spans: IngestSpan[]): TraceSummary {
 }
 
 function replayOfRoot(root: IngestSpan | undefined): TraceSummary["replayOf"] {
-  const traceId = idAttribute(root, "obsyra.replay.source_trace_id", /^[0-9a-f]{32}$/);
-  const spanId = idAttribute(root, "obsyra.replay.from_span_id", /^[0-9a-f]{16}$/);
+  const traceId = idAttribute(root, "reincarn8.replay.source_trace_id", /^[0-9a-f]{32}$/);
+  const spanId = idAttribute(root, "reincarn8.replay.from_span_id", /^[0-9a-f]{16}$/);
   return traceId !== null && spanId !== null ? { traceId, spanId } : null;
 }
 
@@ -144,8 +144,8 @@ function toDiffSpan(span: IngestSpan): DiffSpan {
     costSource: span.costSource,
     inputHash: md5(span.input),
     outputHash: md5(span.output),
-    replaySourceSpanId: stringAttribute(span, "obsyra.replay.source_span_id"),
-    replayMode: stringAttribute(span, "obsyra.replay.mode"),
+    replaySourceSpanId: stringAttribute(span, "reincarn8.replay.source_span_id"),
+    replayMode: stringAttribute(span, "reincarn8.replay.mode"),
   };
 }
 
@@ -181,7 +181,7 @@ function toOutline(span: IngestSpan): SpanOutline {
     hasOutput,
     payloadBytes:
       (hasInput ? jsonBytes(input) : 0) + (hasOutput ? jsonBytes(output) : 0) + jsonBytes(attributes),
-    replayMode: textAttribute(span, "obsyra.replay.mode"),
+    replayMode: textAttribute(span, "reincarn8.replay.mode"),
   };
 }
 

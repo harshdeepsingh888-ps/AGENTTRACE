@@ -1,5 +1,5 @@
 {
-  "format": "obsyra.cassette",
+  "format": "reincarn8.cassette",
   "version": 1,
   "exportedAt": "2026-12-14T07:53:30.056Z",
   "trace": {
@@ -28,7 +28,7 @@
         "answer": "It's 14°C with light rain in Oslo, so yes, take an umbrella."
       },
       "attributes": {
-        "obsyra.output.source": "set_output"
+        "reincarn8.output.source": "set_output"
       },
       "model": null,
       "provider": null,

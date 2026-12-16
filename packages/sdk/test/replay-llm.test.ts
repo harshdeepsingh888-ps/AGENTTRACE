@@ -13,7 +13,7 @@ import { openAIResponsesAdapter } from "../src/llm/openai-responses";
 import type { RecordedLlmCall } from "../src/llm/replay";
 import type { Cassette, CassetteSpan, ReplayResult } from "../src/replay/types";
 import { tracerOf } from "../src/tracer";
-import type { Obsyra, ExportedSpan, JsonObject } from "../src/types";
+import type { Reincarn8, ExportedSpan, JsonObject } from "../src/types";
 import { toCassette } from "./helpers/cassette";
 import { createTestTrace, only } from "./helpers/test-trace";
 
@@ -82,7 +82,7 @@ async function readAll<T>(iterable: AsyncIterable<T>): Promise<T[]> {
  * replay's result and spans, and the recorded cassette.
  */
 async function recordAndReplay<C, T>(
-  makeClient: (fetch: Fetch, at: Obsyra) => C,
+  makeClient: (fetch: Fetch, at: Reincarn8) => C,
   recordFetch: Fetch,
   agent: (client: C) => Promise<T>,
 ): Promise<{ result: ReplayResult<Awaited<T>>; spans: ExportedSpan[]; cassette: Cassette; network: number }> {
@@ -260,7 +260,7 @@ function messageEvents(): Array<{ event: string; data: Record<string, unknown> }
 describe("openai chat.completions in a replay", () => {
   test("a served completion is rebuilt from the recording, with no request", async () => {
     const { result, spans, cassette, network } = await recordAndReplay(
-      (fetch, at) => wrapOpenAI(openAI(fetch), { obsyra: at }),
+      (fetch, at) => wrapOpenAI(openAI(fetch), { reincarn8: at }),
       fakeApi(json(COMPLETION)),
       async (client) => client.chat.completions.create(CHAT_REQUEST),
     );
@@ -285,7 +285,7 @@ describe("openai chat.completions in a replay", () => {
 
   test("withResponse() resolves with no HTTP response; asResponse() rejects", async () => {
     const { result } = await recordAndReplay(
-      (fetch, at) => wrapOpenAI(openAI(fetch), { obsyra: at }),
+      (fetch, at) => wrapOpenAI(openAI(fetch), { reincarn8: at }),
       fakeApi(json(COMPLETION), json(COMPLETION)),
       async (client) => {
         const { data, response } = await client.chat.completions.create(CHAT_REQUEST).withResponse();
@@ -307,7 +307,7 @@ describe("openai chat.completions in a replay", () => {
   test("a stream with tool calls and usage replays chunk by chunk, and through the stream() helper", async () => {
     const request = { ...CHAT_REQUEST, stream: true as const, stream_options: { include_usage: true } };
     const { result, spans, cassette } = await recordAndReplay(
-      (fetch, at) => wrapOpenAI(openAI(fetch), { obsyra: at }),
+      (fetch, at) => wrapOpenAI(openAI(fetch), { reincarn8: at }),
       fakeApi(sse(TOOL_CALL_CHUNKS.map((data) => ({ data })), { done: true })),
       async (client) => readAll(await client.chat.completions.create(request)),
     );
@@ -327,7 +327,7 @@ describe("openai chat.completions in a replay", () => {
     assert.deepEqual(chunks.at(-1)?.usage, { prompt_tokens: 9, completion_tokens: 2, total_tokens: 11 });
 
     const helper = await recordAndReplay(
-      (fetch, at) => wrapOpenAI(openAI(fetch), { obsyra: at }),
+      (fetch, at) => wrapOpenAI(openAI(fetch), { reincarn8: at }),
       fakeApi(sse(TOOL_CALL_CHUNKS.map((data) => ({ data })), { done: true })),
       async (client) => {
         const stream = client.chat.completions.stream({ ...CHAT_REQUEST, stream_options: { include_usage: true } });
@@ -345,7 +345,7 @@ describe("openai chat.completions in a replay", () => {
 
   test("a recorded API error is thrown again, as a plain Error", async () => {
     const { result, spans } = await recordAndReplay(
-      (fetch, at) => wrapOpenAI(openAI(fetch), { obsyra: at }),
+      (fetch, at) => wrapOpenAI(openAI(fetch), { reincarn8: at }),
       fakeApi(json({ error: { message: "Invalid model", type: "invalid_request_error" } }, 400)),
       async (client) => {
         try {
@@ -360,7 +360,7 @@ describe("openai chat.completions in a replay", () => {
     assert.ok(error instanceof Error);
     assert.equal(error.name, "BadRequestError");
     assert.match(error.message, /Invalid model/);
-    assert.equal(Reflect.get(error, "obsyraReplayed"), true);
+    assert.equal(Reflect.get(error, "reincarn8Replayed"), true);
     assert.equal(error instanceof OpenAI.BadRequestError, false);
     assert.equal(llmSpan(spans).status, "error");
   });
@@ -371,7 +371,7 @@ describe("openai chat.completions in a replay", () => {
 describe("openai responses in a replay", () => {
   test("a served response has the recorded output and output_text", async () => {
     const { result, spans, cassette, network } = await recordAndReplay(
-      (fetch, at) => wrapOpenAI(openAI(fetch), { obsyra: at }),
+      (fetch, at) => wrapOpenAI(openAI(fetch), { reincarn8: at }),
       fakeApi(json(RESPONSE)),
       async (client) => client.responses.create({ model: "gpt-4.1-mini", input: "Hi" }),
     );
@@ -389,7 +389,7 @@ describe("openai responses in a replay", () => {
 
   test("a stream replays its events, and the responses.stream() helper accepts them", async () => {
     const raw = await recordAndReplay(
-      (fetch, at) => wrapOpenAI(openAI(fetch), { obsyra: at }),
+      (fetch, at) => wrapOpenAI(openAI(fetch), { reincarn8: at }),
       fakeApi(sse(responseEvents())),
       async (client) => readAll(await client.responses.create({ model: "gpt-4.1-mini", input: "Hi", stream: true })),
     );
@@ -401,7 +401,7 @@ describe("openai responses in a replay", () => {
     assertServed(raw.spans, raw.cassette);
 
     const helper = await recordAndReplay(
-      (fetch, at) => wrapOpenAI(openAI(fetch), { obsyra: at }),
+      (fetch, at) => wrapOpenAI(openAI(fetch), { reincarn8: at }),
       fakeApi(sse(responseEvents())),
       async (client) => client.responses.stream({ model: "gpt-4.1-mini", input: "Hi" }).finalResponse(),
     );
@@ -422,7 +422,7 @@ describe("openai responses in a replay", () => {
 describe("anthropic messages in a replay", () => {
   test("a served message is rebuilt with its usage split back into cache parts", async () => {
     const { result, spans, cassette, network } = await recordAndReplay(
-      (fetch, at) => wrapAnthropic(anthropic(fetch), { obsyra: at }),
+      (fetch, at) => wrapAnthropic(anthropic(fetch), { reincarn8: at }),
       fakeApi(json(MESSAGE)),
       async (client) => client.messages.create(CLAUDE_REQUEST),
     );
@@ -442,7 +442,7 @@ describe("anthropic messages in a replay", () => {
 
   test("a stream with text and a tool call replays, and the messages.stream() helper accepts it", async () => {
     const raw = await recordAndReplay(
-      (fetch, at) => wrapAnthropic(anthropic(fetch), { obsyra: at }),
+      (fetch, at) => wrapAnthropic(anthropic(fetch), { reincarn8: at }),
       fakeApi(sse(messageEvents())),
       async (client) => readAll(await client.messages.create({ ...CLAUDE_REQUEST, stream: true })),
     );
@@ -478,7 +478,7 @@ describe("anthropic messages in a replay", () => {
     assertServed(raw.spans, raw.cassette);
 
     const helper = await recordAndReplay(
-      (fetch, at) => wrapAnthropic(anthropic(fetch), { obsyra: at }),
+      (fetch, at) => wrapAnthropic(anthropic(fetch), { reincarn8: at }),
       fakeApi(sse(messageEvents())),
       async (client) => client.messages.stream(CLAUDE_REQUEST).finalMessage(),
     );
@@ -494,7 +494,7 @@ describe("anthropic messages in a replay", () => {
 
   test("beta.messages is served too", async () => {
     const { result, network } = await recordAndReplay(
-      (fetch, at) => wrapAnthropic(anthropic(fetch), { obsyra: at }),
+      (fetch, at) => wrapAnthropic(anthropic(fetch), { reincarn8: at }),
       fakeApi(json(MESSAGE)),
       async (client) => client.beta.messages.create(CLAUDE_REQUEST),
     );
@@ -508,7 +508,7 @@ describe("anthropic messages in a replay", () => {
 describe("LLM calls that are not served", () => {
   test("a call before the replay point with another prompt rejects with ReplayDivergenceError", async () => {
     const recorder = createTestTrace();
-    const recordingClient = wrapOpenAI(openAI(fakeApi(json(COMPLETION))), { obsyra: recorder.at });
+    const recordingClient = wrapOpenAI(openAI(fakeApi(json(COMPLETION))), { reincarn8: recorder.at });
     await recorder.at.trace("agent", async () => {
       await recordingClient.chat.completions.create(CHAT_REQUEST);
       return recorder.at.span("finish", () => "done");
@@ -518,7 +518,7 @@ describe("LLM calls that are not served", () => {
 
     const { at } = createTestTrace();
     const offline = noNetwork();
-    const client = wrapOpenAI(openAI(offline.fetch), { obsyra: at });
+    const client = wrapOpenAI(openAI(offline.fetch), { reincarn8: at });
     const result = await at.replay({ cassette, fromSpanId: finish.spanId }, () =>
       at.trace("agent", async () => {
         await client.chat.completions.create({ ...CHAT_REQUEST, messages: [{ role: "user", content: "Bye" }] });
@@ -532,7 +532,7 @@ describe("LLM calls that are not served", () => {
 
   test("after the replay point the call runs live, recorded even with no server", async () => {
     const recorder = createTestTrace();
-    const recordingClient = wrapOpenAI(openAI(fakeApi(json(COMPLETION))), { obsyra: recorder.at });
+    const recordingClient = wrapOpenAI(openAI(fakeApi(json(COMPLETION))), { reincarn8: recorder.at });
     await recorder.at.trace("agent", async () => {
       await recorder.at.span("plan", () => "plan");
       return recordingClient.chat.completions.create(CHAT_REQUEST);
@@ -540,15 +540,15 @@ describe("LLM calls that are not served", () => {
     const cassette = toCassette(await recorder.sent());
     const plan = cassette.spans.find((span) => span.name === "plan") as CassetteSpan;
 
-    const { createObsyraWith } = await import("../src/tracer");
-    const at = createObsyraWith({ logger: () => {} }, { env: {}, onBeforeExit: () => () => {} });
+    const { createReincarn8With } = await import("../src/tracer");
+    const at = createReincarn8With({ logger: () => {} }, { env: {}, onBeforeExit: () => () => {} });
     let requests = 0;
     const live = wrapOpenAI(
       openAI(async () => {
         requests += 1;
         return json({ ...COMPLETION, id: "chatcmpl-live" })();
       }),
-      { obsyra: at },
+      { reincarn8: at },
     );
     const result = await at.replay({ cassette, fromSpanId: plan.spanId }, () =>
       at.trace("agent", async () => {

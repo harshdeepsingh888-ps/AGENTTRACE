@@ -1,6 +1,6 @@
 import type { RecordResult, ReplayOptions, ReplayResult } from "./replay/types";
 
-/** Kinds the Obsyra server accepts. */
+/** Kinds the Reincarn8 server accepts. */
 export type SpanKind = "agent" | "llm" | "tool" | "retrieval" | "function";
 
 export type SpanStatus = "ok" | "error";
@@ -52,7 +52,7 @@ export interface SpanHandle {
 }
 
 /** Something that went wrong inside the SDK. It never reaches user code. */
-export interface ObsyraProblem {
+export interface Reincarn8Problem {
   type: ProblemType;
   message: string;
   error?: unknown;
@@ -75,7 +75,7 @@ export type ProblemType =
  * those). The default writes each problem type once to console.warn, so a
  * failure on every span does not flood the logs.
  */
-export type ObsyraLogger = (problem: ObsyraProblem) => void;
+export type Reincarn8Logger = (problem: Reincarn8Problem) => void;
 
 /** Minimal fetch: the global fetch fits, and so does a test double. */
 export type FetchLike = (
@@ -107,10 +107,10 @@ export interface Clock {
   clearTimeout(handle: TimerHandle): void;
 }
 
-export interface ObsyraOptions {
-  /** Defaults to the OBSYRA_API_KEY environment variable. */
+export interface Reincarn8Options {
+  /** Defaults to the REINCARN8_API_KEY environment variable. */
   apiKey?: string;
-  /** Defaults to OBSYRA_BASE_URL, then http://localhost:4000. */
+  /** Defaults to REINCARN8_BASE_URL, then http://localhost:4000. */
   baseUrl?: string;
   /** false turns the SDK into a no-op. Default true. */
   enabled?: boolean;
@@ -126,14 +126,14 @@ export interface ObsyraOptions {
   maxBatchBytes?: number;
   /** How long a span waits before it is sent. Default 1000 ms. */
   flushIntervalMs?: number;
-  logger?: ObsyraLogger;
+  logger?: Reincarn8Logger;
   /** For tests and custom transports. Defaults to the global fetch. */
   fetch?: FetchLike;
   /** For tests. Defaults to performance.now() timing and Node timers. */
   clock?: Clock;
 }
 
-export interface ObsyraStats {
+export interface Reincarn8Stats {
   /** Spans waiting to be sent. */
   queuedSpans: number;
   /** Spans the server accepted. */
@@ -151,7 +151,7 @@ export interface WrapOptions {
   replay?: "cache" | "rerun";
 }
 
-export interface Obsyra {
+export interface Reincarn8 {
   /** Runs fn as the root span of a new trace. */
   trace<T>(name: string, fn: (span: SpanHandle) => T): Promise<Awaited<T>>;
   trace<T>(name: string, options: SpanOptions, fn: (span: SpanHandle) => T): Promise<Awaited<T>>;
@@ -168,7 +168,7 @@ export interface Obsyra {
   flush(): Promise<void>;
   /** Flushes, then stops: later spans run but are not recorded. Never rejects. */
   shutdown(): Promise<void>;
-  stats(): ObsyraStats;
+  stats(): Reincarn8Stats;
   /**
    * Runs fn again with the recorded trace standing in for every step before
    * `fromSpanId`: those llm, tool and retrieval calls return their recorded
@@ -183,7 +183,7 @@ export interface Obsyra {
    * Runs fn live and returns the first trace it started as a cassette,
    * the one the server would return for it, once every span of that trace
    * has ended. Needs no API key or server: the trace is also sent when the
-   * Obsyra has one. Rejects only with ReplaySetupError: inside at.replay
+   * Reincarn8 has one. Rejects only with ReplaySetupError: inside at.replay
    * or another at.record, or when fn started no trace. See docs/TESTING.md.
    */
   record<T>(fn: () => T | Promise<T>): Promise<RecordResult<Awaited<T>>>;

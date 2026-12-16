@@ -1,6 +1,6 @@
 """Cassettes: a recorded trace to replay (packages/sdk/src/replay/cassette.ts).
 
-GET /v1/traces/:traceId/cassette returns one; obs.record builds one locally.
+GET /v1/traces/:traceId/cassette returns one; r8.record builds one locally.
 """
 
 from __future__ import annotations
@@ -134,8 +134,8 @@ def validate_cassette(value: Any) -> dict[str, Any]:
 
     if not isinstance(value, dict):
         raise invalid("not an object")
-    if value.get("format") != "obsyra.cassette":
-        raise invalid('format must be "obsyra.cassette"')
+    if value.get("format") != "reincarn8.cassette":
+        raise invalid('format must be "reincarn8.cassette"')
     if value.get("version") != 1:
         raise invalid(f"version {value.get('version')!r} is not supported; this SDK reads version 1")
     trace = value.get("trace")
@@ -171,7 +171,7 @@ def validate_cassette(value: Any) -> dict[str, Any]:
         return found if isinstance(found, (int, float)) and not isinstance(found, bool) else fallback
 
     return {
-        "format": "obsyra.cassette",
+        "format": "reincarn8.cassette",
         "version": 1,
         "exportedAt": value["exportedAt"] if isinstance(value.get("exportedAt"), str) else "",
         "trace": {
@@ -217,7 +217,7 @@ def fetch_cassette(
     if server is None:
         raise ReplaySetupError(
             "no_server",
-            "Replaying a source_trace_id needs the Obsyra server: set api_key (or OBSYRA_API_KEY) and keep "
+            "Replaying a source_trace_id needs the Reincarn8 server: set api_key (or REINCARN8_API_KEY) and keep "
             "the SDK enabled, or pass a cassette instead.",
         )
     base_url, api_key = server
@@ -226,7 +226,7 @@ def fetch_cassette(
     try:
         status, text = (fetch or urllib_cassette_fetch)(url, headers)
     except Exception as error:
-        raise ReplaySetupError("no_server", f"Could not reach the Obsyra server at {base_url}: {error}") from None
+        raise ReplaySetupError("no_server", f"Could not reach the Reincarn8 server at {base_url}: {error}") from None
     detail = _error_field(text, "message")
     suffix = f": {detail}" if detail else ""
     if status in (401, 403):
@@ -250,7 +250,7 @@ def fetch_cassette(
 
 
 def cassette_from_spans(spans: list[dict[str, Any]], exported_at: str) -> dict[str, Any]:
-    """A cassette built from exported spans (what obs.record captured), as the server would serve it."""
+    """A cassette built from exported spans (what r8.record captured), as the server would serve it."""
     ordered = sorted(spans, key=lambda span: span["sequence"])
     root = next((span for span in ordered if "parentSpanId" not in span), ordered[0])
     cassette_spans = []
@@ -280,7 +280,7 @@ def cassette_from_spans(spans: list[dict[str, Any]], exported_at: str) -> dict[s
     start = min(span["startTime"] for span in ordered)
     end = max(span["endTime"] for span in ordered)
     return {
-        "format": "obsyra.cassette",
+        "format": "reincarn8.cassette",
         "version": 1,
         "exportedAt": exported_at,
         "trace": {

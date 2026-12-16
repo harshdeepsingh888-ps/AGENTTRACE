@@ -10,7 +10,7 @@ export interface PricingInfo {
   estimating: boolean;
   /** Date of the built-in list prices (YYYY-MM-DD). */
   tableDate: string;
-  /** tableDate of the OBSYRA_PRICES_FILE laid over them; null without one. */
+  /** tableDate of the REINCARN8_PRICES_FILE laid over them; null without one. */
   overridesTableDate: string | null;
 }
 
@@ -21,12 +21,12 @@ export interface Pricing {
 }
 
 export interface PricingEnv {
-  OBSYRA_ESTIMATE_COSTS?: string;
-  OBSYRA_PRICES_FILE?: string;
+  REINCARN8_ESTIMATE_COSTS?: string;
+  REINCARN8_PRICES_FILE?: string;
 }
 
 /**
- * Reads OBSYRA_ESTIMATE_COSTS: on unless "false" or "0". Anything but
+ * Reads REINCARN8_ESTIMATE_COSTS: on unless "false" or "0". Anything but
  * true/false/1/0 stops the server at startup rather than guessing.
  */
 export function parseEstimateCosts(value: string | undefined): boolean {
@@ -37,10 +37,10 @@ export function parseEstimateCosts(value: string | undefined): boolean {
   if (text === "false" || text === "0") {
     return false;
   }
-  throw new Error(`Invalid OBSYRA_ESTIMATE_COSTS value: ${value} (expected true or false)`);
+  throw new Error(`Invalid REINCARN8_ESTIMATE_COSTS value: ${value} (expected true or false)`);
 }
 
-/** Reads and checks the file OBSYRA_PRICES_FILE names, or throws saying what is wrong. */
+/** Reads and checks the file REINCARN8_PRICES_FILE names, or throws saying what is wrong. */
 export function readPricesFile(
   file: string,
   readFile: (filePath: string) => string = (filePath) => fs.readFileSync(filePath, "utf8"),
@@ -51,7 +51,7 @@ export function readPricesFile(
     text = readFile(filePath);
   } catch (error) {
     throw new Error(
-      `OBSYRA_PRICES_FILE: cannot read ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
+      `REINCARN8_PRICES_FILE: cannot read ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
   let parsed: unknown;
@@ -59,10 +59,10 @@ export function readPricesFile(
     parsed = JSON.parse(text);
   } catch (error) {
     throw new Error(
-      `OBSYRA_PRICES_FILE: ${filePath} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+      `REINCARN8_PRICES_FILE: ${filePath} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-  return parsePriceTable(parsed, `OBSYRA_PRICES_FILE (${filePath})`);
+  return parsePriceTable(parsed, `REINCARN8_PRICES_FILE (${filePath})`);
 }
 
 /**
@@ -76,8 +76,8 @@ export function loadPricing(
   env: PricingEnv,
   readFile?: (filePath: string) => string,
 ): Pricing {
-  const estimating = parseEstimateCosts(env.OBSYRA_ESTIMATE_COSTS);
-  const file = env.OBSYRA_PRICES_FILE?.trim() ?? "";
+  const estimating = parseEstimateCosts(env.REINCARN8_ESTIMATE_COSTS);
+  const file = env.REINCARN8_PRICES_FILE?.trim() ?? "";
   const overrides = file === "" ? null : readPricesFile(file, readFile);
   const entries = overrides === null ? BUILT_IN_PRICES.models : mergePriceTables(BUILT_IN_PRICES, overrides);
 
@@ -94,11 +94,11 @@ export function loadPricing(
 /** The startup log line. */
 export function describePricing({ info }: Pricing): string {
   if (!info.estimating) {
-    return "Cost estimation is off (OBSYRA_ESTIMATE_COSTS=false): spans keep the costs they report.";
+    return "Cost estimation is off (REINCARN8_ESTIMATE_COSTS=false): spans keep the costs they report.";
   }
   const overrides =
     info.overridesTableDate === null
       ? ""
-      : `, with the prices in OBSYRA_PRICES_FILE (dated ${info.overridesTableDate}) laid over them`;
+      : `, with the prices in REINCARN8_PRICES_FILE (dated ${info.overridesTableDate}) laid over them`;
   return `Estimating LLM costs from list prices dated ${info.tableDate}${overrides}. See docs/COSTS.md.`;
 }

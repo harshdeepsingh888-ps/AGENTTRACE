@@ -10,7 +10,7 @@ export interface CassetteSpan {
 }
 
 export interface Cassette {
-  format: "obsyra.cassette";
+  format: "reincarn8.cassette";
   version: number;
   trace: {
     traceId: string;
@@ -28,8 +28,8 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 /** The cassette, or a sentence saying what is wrong with it. */
 export function readCassette(value: unknown): Cassette | string {
-  if (!isObject(value) || value.format !== "obsyra.cassette") {
-    return 'not an Obsyra cassette (its "format" is not "obsyra.cassette")';
+  if (!isObject(value) || value.format !== "reincarn8.cassette") {
+    return 'not a Reincarn8 cassette (its "format" is not "reincarn8.cassette")';
   }
   if (value.version !== 1) {
     return `cassette version ${JSON.stringify(value.version)} is not supported; this CLI reads version 1`;

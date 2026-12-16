@@ -66,6 +66,6 @@ test("the script appends to GITHUB_STEP_SUMMARY", () => {
   writeFileSync(summary, "before\n");
   execFileSync(process.execPath, [SCRIPT, dir], { env: { ...process.env, GITHUB_STEP_SUMMARY: summary } });
   const text = readFileSync(summary, "utf8");
-  assert.ok(text.startsWith("before\n### Obsyra replay tests"));
+  assert.ok(text.startsWith("before\n### Reincarn8 replay tests"));
   assert.match(text, /⚠️ unreadable/);
 });
