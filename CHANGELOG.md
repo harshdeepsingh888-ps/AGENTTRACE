@@ -136,6 +136,7 @@ If you ran it before the rename:
 - The replay dialog no longer shows "$0" when a served step recorded no cost. (#6)
 - The replay dialog's code snippet fits without a horizontal scroll. (#6)
 - The diff page's span-pair panel wraps text at word boundaries: an identifier such as `WeatherTimeoutError:` moves to the next line whole, or splits only at its own boundaries, instead of mid-word. (#18)
+- On the trace list, a status clicked right after a search no longer drops the search. (#34)
 
 ### TypeScript SDK, CLI and GitHub Action
 
