@@ -42,6 +42,13 @@ jobs:
               }
             }
           '
+      # They are part of the packages, and a published version cannot be edited.
+      - name: The packages' READMEs do not say "not on npm yet"
+        run: |
+          if grep -n "not on npm yet" packages/sdk/README.md packages/cli/README.md; then
+            echo "::error::Remove this note before releasing (docs/RELEASING.md)"
+            exit 1
+          fi
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
@@ -66,10 +73,27 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      # Trusted publishing needs npm 11.5.1 or later.
+      # Trusted publishing needs npm 11.5.1 and Node.js 22.14, or later.
       - run: npm install --global npm@11
       - run: npm --version
       - run: npm ci
       - run: npm run build
-      - run: npm publish --provenance -w @reincarn8/sdk
-      - run: npm publish --provenance -w @reincarn8/cli
+      # npm never takes a version twice. When one package was published and the
+      # other failed, a re-run skips the first, if npm has exactly this build of it.
+      # --provenance only states the default: trusted publishing adds it anyway.
+      - name: Publish the SDK, then the CLI
+        run: |
+          for package in @reincarn8/sdk @reincarn8/cli; do
+            version=$(node -p "require('./packages/${package#*/}/package.json').version")
+            published=$(npm view "$package@$version" dist.integrity 2>/dev/null || true)
+            if [ -n "$published" ]; then
+              built=$(npm pack --dry-run --json -w "$package" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8"))[0].integrity')
+              if [ "$published" != "$built" ]; then
+                echo "::error::$package@$version is already on npm with other contents. Release a new version."
+                exit 1
+              fi
+              echo "$package@$version is already on npm: skipped"
+              continue
+            fi
+            npm publish --provenance -w "$package"
+          done

@@ -2,7 +2,7 @@
 
 `.github/workflows/release-python.yml` publishes the package when a tag `python-v<version>` is pushed:
 1. it builds once and checks the distributions;
-2. it smoke-tests the built wheel on Python 3.10 and 3.14;
+2. it smoke-tests the built wheel on Python 3.10 and 3.14, and runs the test suite;
 3. it publishes to **TestPyPI**, then to **PyPI**.
 
 It uses PyPI's trusted publishing, so there are no API tokens anywhere: no repository secrets and no `~/.pypirc`.
@@ -47,6 +47,11 @@ On **PyPI**, go to [Your account → Publishing](https://pypi.org/manage/account
 On **TestPyPI**, do the same at [test.pypi.org → Publishing](https://test.pypi.org/manage/account/publishing/),
 with the same values but **Environment name `testpypi`**.
 
+A pending publisher expires after 30 days if nothing was published with it, and PyPI emails you 5 days before
+([PyPI's source](https://github.com/pypi/warehouse/blob/main/warehouse/oidc/tasks.py)). If it expired, add it again. It does
+not reserve the name either: if someone else registers `<name>` first, it stops working
+([PyPI docs](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)).
+
 Once a project exists, it is listed under "Your projects". From then on, manage its publisher there
 (Manage → Publishing).
 
@@ -79,6 +84,9 @@ deletion to yourself, and block force pushes. Then only you can start a release.
    - `SDK_VERSION` in `python/src/<module>/_version.py`. It is sent in the User-Agent, and the tests check it;
      update `tests/test_exporter.py` if it asserts the string. `tests/test_packaging.py` fails while the two differ.
    
+   In `python/README.md`, replace the "not on PyPI yet" install instructions with `pip install <name>`. The README is
+   published with the package, and the workflow stops if it still says so.
+
    In `CHANGELOG.md`, move the Python SDK entries from `## [Unreleased]` into a new
    `## [python-v<version>] - <YYYY-MM-DD>` section below it.
 3. **Wait for the pull request's checks:** "Python SDK" (tests on 3.10–3.14 and Windows, plus the end-to-end test)
@@ -111,8 +119,10 @@ deletion to yourself, and block force pushes. Then only you can start a release.
 
 - **The tag does not match the version.** Delete the tag (`git push --delete origin python-v<version>` and
   `git tag -d python-v<version>`), fix the version or the tag, and tag again.
-- **TestPyPI or PyPI rejected the upload.** Fix the cause and **re-run the failed jobs** from the run page. The
-  TestPyPI step skips files that are already there.
+- **TestPyPI or PyPI rejected the upload.** Fix the cause and choose **Re-run failed jobs** on the same run, also when
+  PyPI fails after TestPyPI worked. It uploads the files that were already built: the TestPyPI step skips those that are
+  already there, and PyPI accepts an identical file again. Do not move the tag: a new build could differ, and PyPI
+  refuses a different file under the same name.
 - **A version is broken after publishing.** A version number can never be reused on PyPI, not even after deleting
   it. Yank it on PyPI (Manage → Releases → Options → Yank) and release the next patch version.
 - **The trusted publisher was not found.** The owner, repository, workflow file name (`release-python.yml`) or
