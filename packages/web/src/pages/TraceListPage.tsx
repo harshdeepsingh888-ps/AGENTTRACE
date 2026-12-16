@@ -82,15 +82,19 @@ export function TraceListPage() {
   const [live, setLive] = useState(false);
   const searchId = useId();
 
+  // The parameters as last written, which can be newer than the last render.
+  // setSearchParams hands an updater function the rendered ones, so a status
+  // clicked just after the search was written would drop the search.
+  const latestParams = useRef(searchParams);
+  useLayoutEffect(() => {
+    latestParams.current = searchParams;
+  }, [searchParams]);
+
   function updateParams(change: (params: URLSearchParams) => void) {
-    setSearchParams(
-      (previous) => {
-        const next = new URLSearchParams(previous);
-        change(next);
-        return next;
-      },
-      { replace: true },
-    );
+    const next = new URLSearchParams(latestParams.current);
+    change(next);
+    latestParams.current = next;
+    setSearchParams(next, { replace: true });
   }
 
   const [searchText, setSearchText] = useDebouncedSearch(q, (value) =>
