@@ -15,7 +15,7 @@ import { ReplayDialog } from "./ReplayDialog";
 import { StatusBadge } from "./StatusBadge";
 import { TranscriptView } from "./TranscriptView";
 
-export const TRUNCATED_FIELDS_ATTRIBUTE = "obsyra.truncated_fields";
+export const TRUNCATED_FIELDS_ATTRIBUTE = "reincarn8.truncated_fields";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -67,12 +67,12 @@ function SpanErrorBox({ span }: { span: SpanOutlineNode }) {
   );
 }
 
-/** `{ "obsyra.truncated": true, limitBytes, preview }`, the SDK's stand-in for an oversized value. */
+/** `{ "reincarn8.truncated": true, limitBytes, preview }`, the SDK's stand-in for an oversized value. */
 function truncatedMarker(value: JsonValue | undefined): { limitBytes: number | null; preview: string } | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return null;
   }
-  if (value["obsyra.truncated"] !== true) {
+  if (value["reincarn8.truncated"] !== true) {
     return null;
   }
   return {

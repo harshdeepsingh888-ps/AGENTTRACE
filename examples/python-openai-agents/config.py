@@ -11,7 +11,7 @@ ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
 
 def load_root_env(path: Path = ROOT_ENV) -> None:
     """Reads KEY=VALUE lines from the repository's root .env, where the main README has you put
-    OBSYRA_API_KEY. Variables already set in the shell win."""
+    REINCARN8_API_KEY. Variables already set in the shell win."""
     if not path.is_file():
         return
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -27,8 +27,8 @@ def load_root_env(path: Path = ROOT_ENV) -> None:
 
 
 def base_url() -> str:
-    return (os.environ.get("OBSYRA_BASE_URL", "").strip() or DEFAULT_BASE_URL).rstrip("/")
+    return (os.environ.get("REINCARN8_BASE_URL", "").strip() or DEFAULT_BASE_URL).rstrip("/")
 
 
 def api_key() -> str:
-    return os.environ.get("OBSYRA_API_KEY", "").strip()
+    return os.environ.get("REINCARN8_API_KEY", "").strip()

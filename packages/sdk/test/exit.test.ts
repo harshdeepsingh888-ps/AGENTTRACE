@@ -24,7 +24,7 @@ function runChild(baseUrl: string, spans: number): Promise<ChildResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ["--import", "tsx", CHILD], {
       cwd: SDK_DIR,
-      env: { ...process.env, CHILD_BASE_URL: baseUrl, CHILD_SPANS: String(spans), OBSYRA_API_KEY: "" },
+      env: { ...process.env, CHILD_BASE_URL: baseUrl, CHILD_SPANS: String(spans), REINCARN8_API_KEY: "" },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -78,7 +78,7 @@ test("with the server down, a process still exits promptly, warning once", async
   assert.match(result.stdout, /result 1999000/);
   // Without the exit rule this took one backoff series per 200-span batch: over 20 s.
   assert.ok(result.elapsedMs < 8000, `the process took ${result.elapsedMs} ms to exit`);
-  assert.equal(result.stderr.match(/\[obsyra\]/g)?.length, 1, result.stderr);
+  assert.equal(result.stderr.match(/\[reincarn8\]/g)?.length, 1, result.stderr);
 });
 
 test("10,000 spans with the server down: the queue stays bounded, drops are counted, one warning, the result is unchanged", async (t) => {

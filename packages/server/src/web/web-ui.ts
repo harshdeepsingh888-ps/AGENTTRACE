@@ -63,7 +63,7 @@ export function defaultUiDir(): string {
 }
 
 /** The UI directory to serve, or null when there is no build in it. */
-export function findUiDir(configured: string | undefined = process.env.OBSYRA_UI_DIR): {
+export function findUiDir(configured: string | undefined = process.env.REINCARN8_UI_DIR): {
   dir: string;
   built: boolean;
 } {

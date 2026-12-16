@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from obsyra import SDK_VERSION
+from reincarn8 import SDK_VERSION
 
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 

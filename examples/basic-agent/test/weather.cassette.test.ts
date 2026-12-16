@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createObsyra } from "@obsyra/sdk";
-import { cassetteTest } from "@obsyra/sdk/testing";
+import { createReincarn8 } from "@reincarn8/sdk";
+import { cassetteTest } from "@reincarn8/sdk/testing";
 
 import { createFixedWeatherApi, runAgent } from "../src/agent";
 import { createFakeOpenAI } from "../src/fake-openai";
@@ -13,11 +13,11 @@ import { createFakeOpenAI } from "../src/fake-openai";
 
 test("the weather agent still does what its cassette recorded", async () => {
   // No API key and no server: the cassette is all the test needs.
-  const at = createObsyra({ enabled: false });
+  const r8 = createReincarn8({ enabled: false });
   const { value, recorded, replay } = await cassetteTest({
-    obsyra: at,
+    reincarn8: r8,
     cassette: "test/cassettes/weather.cassette.json",
-    run: () => runAgent(at, createFakeOpenAI(), { weatherApi: createFixedWeatherApi() }),
+    run: () => runAgent(r8, createFakeOpenAI(), { weatherApi: createFixedWeatherApi() }),
   });
 
   assert.match(value.answer, /umbrella/i);

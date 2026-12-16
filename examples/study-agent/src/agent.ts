@@ -1,4 +1,4 @@
-import { obsyraMiddleware, traceTools, type Obsyra } from "@obsyra/sdk";
+import { reincarn8Middleware, traceTools, type Reincarn8 } from "@reincarn8/sdk";
 import { generateText, stepCountIs, wrapLanguageModel } from "ai";
 
 import { createStudyTools, type StudyFolders } from "./tools";
@@ -22,16 +22,16 @@ export interface QuizResult {
 
 /**
  * "Quiz me on <topic> from my notes": one AI SDK agent run. The model
- * calls are traced by obsyraMiddleware, the tools by traceTools, all
+ * calls are traced by reincarn8Middleware, the tools by traceTools, all
  * under one "study-agent" trace.
  */
-export function runQuiz(at: Obsyra, model: StudyModel, topic: string, folders: StudyFolders): Promise<QuizResult> {
-  return at.trace("study-agent", { input: { topic } }, async (span) => {
+export function runQuiz(r8: Reincarn8, model: StudyModel, topic: string, folders: StudyFolders): Promise<QuizResult> {
+  return r8.trace("study-agent", { input: { topic } }, async (span) => {
     const result = await generateText({
-      model: wrapLanguageModel({ model, middleware: obsyraMiddleware({ obsyra: at }) }),
+      model: wrapLanguageModel({ model, middleware: reincarn8Middleware({ reincarn8: r8 }) }),
       system: SYSTEM_PROMPT,
       prompt: `Quiz me on ${topic} from my notes.`,
-      tools: traceTools(createStudyTools(folders), { obsyra: at }),
+      tools: traceTools(createStudyTools(folders), { reincarn8: r8 }),
       stopWhen: stepCountIs(6),
     });
     // The trace's output: the quiz, not the trace id, which every run changes.

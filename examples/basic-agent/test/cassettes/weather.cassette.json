@@ -1,5 +1,5 @@
 {
-  "format": "obsyra.cassette",
+  "format": "reincarn8.cassette",
   "version": 1,
   "exportedAt": "2026-12-13T15:17:12.409Z",
   "trace": {
@@ -22,7 +22,7 @@
       "endTime": "2026-12-13T15:17:12.406Z",
       "status": "ok",
       "attributes": {
-        "obsyra.output.source": "set_output"
+        "reincarn8.output.source": "set_output"
       },
       "model": null,
       "provider": null,

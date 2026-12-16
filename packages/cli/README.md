@@ -1,13 +1,13 @@
-# @obsyra/cli
+# @reincarn8/cli
 
-The command line for [Obsyra](https://github.com/harshdeepsingh888-ps/AGENTTRACE):
+The command line for [Reincarn8](https://github.com/harshdeepsingh888-ps/AGENTTRACE):
 - download a recorded trace as a cassette file;
 - print a cassette as a tree of spans.
 
 It runs on Node 20 or later and has no dependencies.
 
 ```bash
-npm install --save-dev @obsyra/cli
+npm install --save-dev @reincarn8/cli
 ```
 
 > **Note:** This package is not on npm yet. Until it is published, use it from a clone of the repository.
@@ -15,9 +15,9 @@ npm install --save-dev @obsyra/cli
 ## Commands
 
 ```bash
-obsyra pull <traceId> [-o <file>]
-obsyra inspect <file>
-obsyra --help
+reincarn8 pull <traceId> [-o <file>]
+reincarn8 inspect <file>
+reincarn8 --help
 ```
 
 ### pull
@@ -26,23 +26,23 @@ obsyra --help
 
 | Variable | Meaning |
 | --- | --- |
-| `OBSYRA_API_KEY` | An API key of the trace's project. Required |
-| `OBSYRA_BASE_URL` | The server. Default `http://localhost:4000` |
+| `REINCARN8_API_KEY` | An API key of the trace's project. Required |
+| `REINCARN8_BASE_URL` | The server. Default `http://localhost:4000` |
 
 `pull` downloads `GET /v1/traces/<traceId>/cassette`. It writes the file to:
 
 ```text
-.obsyra/cassettes/<root span name>-<first 8 characters of the trace id>.cassette.json
+.reincarn8/cassettes/<root span name>-<first 8 characters of the trace id>.cassette.json
 ```
 
 Use `-o` to name another file. The file is pretty JSON with LF line
 endings, ready to commit and to replay with `cassetteTest` from
-`@obsyra/sdk/testing`.
+`@reincarn8/sdk/testing`.
 
 ### inspect
 
 ```text
-$ obsyra inspect test/cassettes/weather.cassette.json
+$ reincarn8 inspect test/cassettes/weather.cassette.json
 Trace 4bf92f3577b34da6a3ce929d0e0e4736  weather-agent  ok  4 spans  1500 ms
 `- agent  weather-agent  ok
    |- llm  chat (gpt-4o-mini)  ok  120 in / 30 out tokens
@@ -54,8 +54,8 @@ Trace 4bf92f3577b34da6a3ce929d0e0e4736  weather-agent  ok  4 spans  1500 ms
 
 | Variable | Meaning |
 | --- | --- |
-| `OBSYRA_BASE_URL` | The Obsyra server. Default `http://localhost:4000` |
-| `OBSYRA_API_KEY` | An API key of the trace's project. Required by `pull` |
+| `REINCARN8_BASE_URL` | The Reincarn8 server. Default `http://localhost:4000` |
+| `REINCARN8_API_KEY` | An API key of the trace's project. Required by `pull` |
 
 ## Exit codes
 
@@ -63,7 +63,7 @@ Trace 4bf92f3577b34da6a3ce929d0e0e4736  weather-agent  ok  4 spans  1500 ms
 | --- | --- |
 | `0` | Done |
 | `1` | The command failed. The message says why: 401 (wrong key), 404 (no such trace in the key's project), 409 (the trace is incomplete or cannot be replayed), an unreachable server, or a file that is not a cassette |
-| `2` | Wrong arguments, or `OBSYRA_API_KEY` is not set |
+| `2` | Wrong arguments, or `REINCARN8_API_KEY` is not set |
 
 ## License
 

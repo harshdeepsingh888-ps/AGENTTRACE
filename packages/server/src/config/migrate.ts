@@ -9,7 +9,7 @@ import { Client } from "pg";
 export const MIGRATIONS_DIR = path.resolve(__dirname, "..", "..", "migrations");
 
 // Arbitrary but stable numeric key for a PostgreSQL session-level advisory
-// lock (pg_advisory_lock / pg_advisory_unlock). It serializes Obsyra's
+// lock (pg_advisory_lock / pg_advisory_unlock). It serializes Reincarn8's
 // migration runner so two processes starting at once cannot both compute
 // the same "pending migrations" set and apply them concurrently. The value
 // has no special meaning beyond being unique to this runner within the

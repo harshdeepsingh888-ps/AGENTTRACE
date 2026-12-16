@@ -11,21 +11,21 @@ longer does what it did:
 ## The workflow
 
 ```ts
-import { createObsyra } from "@obsyra/sdk";
-import { cassetteTest } from "@obsyra/sdk/testing";
+import { createReincarn8 } from "@reincarn8/sdk";
+import { cassetteTest } from "@reincarn8/sdk/testing";
 
 test("the weather agent", async () => {
-  const at = createObsyra({ enabled: false }); // no key, nothing sent
+  const r8 = createReincarn8({ enabled: false }); // no key, nothing sent
   const { value } = await cassetteTest({
-    obsyra: at,
+    reincarn8: r8,
     cassette: "test/cassettes/weather.cassette.json",
-    run: () => runAgent(at, "Do I need an umbrella in Oslo?"),
+    run: () => runAgent(r8, "Do I need an umbrella in Oslo?"),
   });
   assert.match(value.answer, /umbrella/);
 });
 ```
 
-1. **Record once.** Run the test with `OBSYRA_RECORD=missing`. The run
+1. **Record once.** Run the test with `REINCARN8_RECORD=missing`. The run
    is live: it calls your real model and tools. Its first trace is written
    to the cassette file.
 2. **Commit the cassette.**
@@ -41,7 +41,7 @@ test("the weather agent", async () => {
    - **Another output:** the root span's output differs, compared as
      canonical JSON and shown as a line diff. Turn this off with
      `compareOutput: false`.
-4. **After an intended change, record again.** Use `OBSYRA_RECORD=all`,
+4. **After an intended change, record again.** Use `REINCARN8_RECORD=all`,
    then review the cassette's diff like code.
 
 A divergence stops the run at the call that diverged. That call never runs
@@ -53,7 +53,7 @@ under `node:test`, vitest and jest. When the cassette passes, it resolves to
 
 ## Record modes
 
-| `record` (or `OBSYRA_RECORD`) | Cassette file exists | Cassette file missing |
+| `record` (or `REINCARN8_RECORD`) | Cassette file exists | Cassette file missing |
 | --- | --- | --- |
 | `none` (default) | replay | fail: record it first |
 | `missing` | replay | record |
@@ -74,17 +74,17 @@ script, use a node launcher, as this repository's
 {
   "scripts": {
     "test": "tsx --test test/*.test.ts",
-    "record": "node scripts/with-env.mjs OBSYRA_RECORD=all -- tsx --test test/agent.cassette.test.ts"
+    "record": "node scripts/with-env.mjs REINCARN8_RECORD=all -- tsx --test test/agent.cassette.test.ts"
   }
 }
 ```
 
-In a shell, `$env:OBSYRA_RECORD = "all"` (PowerShell) or
-`export OBSYRA_RECORD=all` (bash) does the same.
+In a shell, `$env:REINCARN8_RECORD = "all"` (PowerShell) or
+`export REINCARN8_RECORD=all` (bash) does the same.
 
 ## Reports for CI
 
-With `OBSYRA_REPORT_DIR` set, each `cassetteTest` writes
+With `REINCARN8_REPORT_DIR` set, each `cassetteTest` writes
 `<dir>/<name>.json`. The file has:
 - the test's `name` and `cassette` path;
 - its `status`: `passed`, `failed` or `recorded`;
@@ -100,8 +100,8 @@ job summary.
 
 | | |
 | --- | --- |
-| `at.record(fn)` | Runs `fn` live and resolves to `{ cassette, traceId, outcome }` once every span of its first trace has ended. The cassette is the one the server's `GET /v1/traces/:traceId/cassette` returns for the same trace, apart from `exportedAt`; a contract test checks this against the server. Needs no API key. |
-| `at.replay({ cassette })` | Without `fromSpanId`, replays the whole run: every divergence has region `before`, and `fromSpanId` and `reachedReplayPoint` are `null`. |
+| `r8.record(fn)` | Runs `fn` live and resolves to `{ cassette, traceId, outcome }` once every span of its first trace has ended. The cassette is the one the server's `GET /v1/traces/:traceId/cassette` returns for the same trace, apart from `exportedAt`; a contract test checks this against the server. Needs no API key. |
+| `r8.replay({ cassette })` | Without `fromSpanId`, replays the whole run: every divergence has region `before`, and `fromSpanId` and `reachedReplayPoint` are `null`. |
 | `loadCassette(path)` | Reads and validates a cassette file. Throws `ReplaySetupError` `invalid_cassette`. |
 | `saveCassette(path, cassette)` | Writes pretty JSON with LF line endings and a final newline, and creates the directory. |
 

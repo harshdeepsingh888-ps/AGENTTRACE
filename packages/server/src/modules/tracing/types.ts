@@ -129,7 +129,7 @@ export interface SpanOutline extends Omit<StoredSpan, "input" | "output" | "attr
    */
   payloadBytes: number;
   /**
-   * The span's obsyra.replay.mode attribute (cached, live or blocked
+   * The span's reincarn8.replay.mode attribute (cached, live or blocked
    * in a replay): a string as is, any other value as its JSON text, so a
    * JSON null is "null"; null only without one. The one attribute an
    * outline keeps, so a replay's served steps can be told apart.
@@ -193,8 +193,8 @@ export interface TraceSummary {
   updatedAt: string;
   /**
    * Set when the trace is a replay recorded by the SDK's at.replay: from
-   * its root span's obsyra.replay.source_trace_id and
-   * obsyra.replay.from_span_id attributes. Null otherwise.
+   * its root span's reincarn8.replay.source_trace_id and
+   * reincarn8.replay.from_span_id attributes. Null otherwise.
    */
   replayOf: ReplayOf | null;
 }
@@ -278,7 +278,7 @@ export interface CassetteSpan {
  * replays from, spans ordered by sequence (the order they started in).
  */
 export interface Cassette {
-  format: "obsyra.cassette";
+  format: "reincarn8.cassette";
   version: 1;
   exportedAt: string;
   trace: {
@@ -319,9 +319,9 @@ export interface DiffSpan {
   inputHash: string | null;
   /** MD5 of the stored output; null when output was not recorded. */
   outputHash: string | null;
-  /** obsyra.replay.source_span_id: the recorded span a replayed span stands for. */
+  /** reincarn8.replay.source_span_id: the recorded span a replayed span stands for. */
   replaySourceSpanId: string | null;
-  /** obsyra.replay.mode: cached, live or blocked. */
+  /** reincarn8.replay.mode: cached, live or blocked. */
   replayMode: string | null;
 }
 

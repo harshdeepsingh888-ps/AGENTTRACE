@@ -1,29 +1,29 @@
-import { createObsyraWith, type TracerDeps } from "../../src/tracer";
-import type { Obsyra, ObsyraOptions, ObsyraProblem, ExportedSpan } from "../../src/types";
+import { createReincarn8With, type TracerDeps } from "../../src/tracer";
+import type { Reincarn8, Reincarn8Options, Reincarn8Problem, ExportedSpan } from "../../src/types";
 import { FakeClock } from "./fake-clock";
 import { FakeFetch } from "./fake-fetch";
 
 export interface TestTrace {
-  at: Obsyra;
+  at: Reincarn8;
   clock: FakeClock;
   transport: FakeFetch;
-  problems: ObsyraProblem[];
+  problems: Reincarn8Problem[];
   /** Flushes, then returns every span sent so far. */
   sent(): Promise<ExportedSpan[]>;
 }
 
-/** An Obsyra on a fake clock and transport, collecting problems. */
+/** A Reincarn8 on a fake clock and transport, collecting problems. */
 export function createTestTrace(
-  options: Partial<ObsyraOptions> = {},
+  options: Partial<Reincarn8Options> = {},
   deps: TracerDeps = {},
 ): TestTrace {
   const clock = new FakeClock();
   const transport = new FakeFetch();
-  const problems: ObsyraProblem[] = [];
-  const at = createObsyraWith(
+  const problems: Reincarn8Problem[] = [];
+  const at = createReincarn8With(
     {
       apiKey: "at_test_key",
-      baseUrl: "http://obsyra.test",
+      baseUrl: "http://reincarn8.test",
       fetch: transport.fetch,
       clock,
       logger: (problem) => problems.push(problem),

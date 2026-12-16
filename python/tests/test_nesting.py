@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 
 from helpers import make_trace
-from obsyra import Obsyra
-from obsyra._serialize import MAX_DEPTH
+from reincarn8 import Reincarn8
+from reincarn8._serialize import MAX_DEPTH
 
 DEEP = 100_000
 
@@ -67,17 +67,17 @@ def test_the_cut_is_at_64_levels() -> None:
 
 @pytest.mark.parametrize("make", [deep_list, deep_dict, deep_object], ids=["list", "dict", "object"])
 def test_a_100000_deep_value_is_recorded_cut_at_64_levels(make: Any) -> None:
-    obs, transport = make_trace()
+    r8, transport = make_trace()
     value = make(DEEP)
 
-    @obs.wrap(name="tool", kind="tool")
+    @r8.wrap(name="tool", kind="tool")
     def tool(argument: Any) -> Any:
         return argument
 
-    with obs.trace("agent", input=value, attributes={"deep": value}) as root:
+    with r8.trace("agent", input=value, attributes={"deep": value}) as root:
         assert tool(value) is value
         root.set_output(value)
-    assert obs.flush(5)
+    assert r8.flush(5)
 
     spans = transport.spans
     assert len(spans) == 2
@@ -89,23 +89,23 @@ def test_a_100000_deep_value_is_recorded_cut_at_64_levels(make: Any) -> None:
 
 
 def test_a_100000_deep_value_records_and_replays() -> None:
-    obs = Obsyra(enabled=False, logger=lambda _problem: None)
+    r8 = Reincarn8(enabled=False, logger=lambda _problem: None)
     calls: list[int] = []
 
-    @obs.wrap(name="lookup", kind="tool")
+    @r8.wrap(name="lookup", kind="tool")
     def lookup(question: Any) -> Any:
         calls.append(1)
         return deep_list(DEEP)
 
-    @obs.wrap(name="agent")
+    @r8.wrap(name="agent")
     def agent() -> int:
         return json_depth(lookup(deep_dict(DEEP)))
 
-    recorded = obs.record(agent)
+    recorded = r8.record(agent)
     assert recorded.outcome.unwrap() == DEEP + 1
     cassette = json.loads(json.dumps(recorded.cassette))
     assert [span["name"] for span in cassette["spans"]] == ["agent", "lookup"]
-    replayed = obs.replay(agent, cassette=cassette)
+    replayed = r8.replay(agent, cassette=cassette)
     assert replayed.divergences == [], replayed.divergences
     assert replayed.calls["cached"] == 1, replayed.calls
     assert calls == [1], "the replay ran the tool instead of serving it from the cassette"

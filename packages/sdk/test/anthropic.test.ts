@@ -60,7 +60,7 @@ const STREAM_EVENTS = [
 test("a call becomes an llm span; cached prompt tokens count as input tokens", async () => {
   const { at, sent } = createTestTrace();
   const { client, messages } = createFakeAnthropic(() => MESSAGE);
-  const anthropic = wrapAnthropic(client, { obsyra: at });
+  const anthropic = wrapAnthropic(client, { reincarn8: at });
   const params = { model: "claude-test-1", max_tokens: 100, messages: [{ role: "user", content: "Hi" }] };
 
   const result = await at.trace("agent", () => anthropic.messages.create(params));
@@ -89,7 +89,7 @@ test("a call becomes an llm span; cached prompt tokens count as input tokens", a
 test("the returned promise is the client's own APIPromise, withResponse() included", async () => {
   const { at, sent } = createTestTrace();
   const { client, messages } = createFakeAnthropic(() => MESSAGE);
-  const anthropic = wrapAnthropic(client, { obsyra: at });
+  const anthropic = wrapAnthropic(client, { reincarn8: at });
 
   const promise = anthropic.messages.create({ model: "claude-test-1", max_tokens: 10, messages: [] });
 
@@ -106,7 +106,7 @@ test("an API error is recorded and the same error reaches the caller", async () 
   const { at, sent } = createTestTrace();
   const overloaded = new FakeAPIError(529, "Overloaded");
   const { client } = createFakeAnthropic(() => overloaded);
-  const anthropic = wrapAnthropic(client, { obsyra: at });
+  const anthropic = wrapAnthropic(client, { reincarn8: at });
 
   await assert.rejects(
     anthropic.messages.create({ model: "claude-test-1", max_tokens: 10, messages: [] }),
@@ -125,7 +125,7 @@ test("a full stream: events pass through untouched, text and tool input are rebu
   const { at, sent } = createTestTrace();
   const stream = new FakeStream(STREAM_EVENTS);
   const { client } = createFakeAnthropic(() => stream);
-  const anthropic = wrapAnthropic(client, { obsyra: at });
+  const anthropic = wrapAnthropic(client, { reincarn8: at });
 
   const returned = (await anthropic.messages.create({
     model: "claude-test-1",
@@ -152,7 +152,7 @@ test("a full stream: events pass through untouched, text and tool input are rebu
         id: "toolu_1",
         name: "get_weather",
         input: { city: "Oslo" },
-        "obsyra.input_json": '{"city":"Oslo"}',
+        "reincarn8.input_json": '{"city":"Oslo"}',
       },
     ],
   });
@@ -169,7 +169,7 @@ test("an abandoned stream ends the span as incomplete, keeping a cut-off tool in
   const { at, sent } = createTestTrace();
   const stream = new FakeStream(STREAM_EVENTS);
   const { client } = createFakeAnthropic(() => stream);
-  const anthropic = wrapAnthropic(client, { obsyra: at });
+  const anthropic = wrapAnthropic(client, { reincarn8: at });
 
   const returned = (await anthropic.messages.create({
     model: "claude-test-1",
@@ -194,7 +194,7 @@ test("an abandoned stream ends the span as incomplete, keeping a cut-off tool in
     role: "assistant",
     content: [
       { type: "text", text: "Let me check." },
-      { type: "tool_use", id: "toolu_1", name: "get_weather", input: '{"city":', "obsyra.input_json": '{"city":' },
+      { type: "tool_use", id: "toolu_1", name: "get_weather", input: '{"city":', "reincarn8.input_json": '{"city":' },
     ],
   });
   assert.equal(llm?.inputTokens, 30);
@@ -205,7 +205,7 @@ test("an error event mid-stream fails the span and reaches the caller unchanged"
   const { at, sent } = createTestTrace();
   const failure = new FakeAPIError(500, "stream interrupted");
   const { client } = createFakeAnthropic(() => new FakeStream([STREAM_EVENTS[0], failure]));
-  const anthropic = wrapAnthropic(client, { obsyra: at });
+  const anthropic = wrapAnthropic(client, { reincarn8: at });
   const stream = (await anthropic.messages.create({
     model: "claude-test-1",
     max_tokens: 10,
@@ -231,7 +231,7 @@ test("wrapping twice records each call once", async () => {
   const { at, sent } = createTestTrace();
   const { client } = createFakeAnthropic(() => MESSAGE);
 
-  const anthropic = wrapAnthropic(wrapAnthropic(client, { obsyra: at }), { obsyra: at });
+  const anthropic = wrapAnthropic(wrapAnthropic(client, { reincarn8: at }), { reincarn8: at });
   await anthropic.messages.create({ model: "claude-test-1", max_tokens: 10, messages: [] });
 
   assert.equal(anthropic, client);
@@ -241,7 +241,7 @@ test("wrapping twice records each call once", async () => {
 test("beta.messages.create is traced like messages.create", async () => {
   const { at, sent } = createTestTrace();
   const { client, betaMessages } = createFakeAnthropic(() => MESSAGE);
-  const anthropic = wrapAnthropic(client, { obsyra: at });
+  const anthropic = wrapAnthropic(client, { reincarn8: at });
   const params = { model: "claude-test", max_tokens: 64, messages: [], betas: ["some-beta"] };
 
   const returned = anthropic.beta.messages.create(params);
@@ -262,7 +262,7 @@ test("a client without beta is wrapped as before", async () => {
   const messages = new FakeResource(() => MESSAGE);
   const client = { messages };
 
-  assert.equal(wrapAnthropic(client, { obsyra: at }), client);
+  assert.equal(wrapAnthropic(client, { reincarn8: at }), client);
   await client.messages.create({ model: "claude-test" });
   assert.equal((await sent()).length, 1);
 });

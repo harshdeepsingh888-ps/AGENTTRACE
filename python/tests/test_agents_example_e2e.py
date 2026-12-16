@@ -26,7 +26,7 @@ EXAMPLE = REPO / "examples" / "python-openai-agents"
 
 def run_script(server: tuple[str, str], *args: str) -> str:
     base_url, api_key = server
-    env = {**os.environ, "OBSYRA_API_KEY": api_key, "OBSYRA_BASE_URL": base_url, "PYTHONUTF8": "1"}
+    env = {**os.environ, "REINCARN8_API_KEY": api_key, "REINCARN8_BASE_URL": base_url, "PYTHONUTF8": "1"}
     done = subprocess.run(
         [sys.executable, *args], cwd=EXAMPLE, env=env, capture_output=True, timeout=120, check=False,
         # The scripts write UTF-8 (PYTHONUTF8); read it as such, not in the locale's encoding (cp1252 on Windows).

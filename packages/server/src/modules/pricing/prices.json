@@ -20,7 +20,7 @@
       },
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
       "verifiedOn": "2026-12-14",
-      "note": "Fast mode (obsyra.llm.speed \"fast\"): $16 input and $80 output from the page's fast-mode table. The page says prompt caching multipliers apply on top of fast mode pricing, so its cache prices are the fast input price x 0.025 for cache reads (this model's cache-hit multiplier), x 1.25 for 5-minute writes and x 2 for 1-hour writes, and that fast mode pricing applies across the full context window."
+      "note": "Fast mode (reincarn8.llm.speed \"fast\"): $16 input and $80 output from the page's fast-mode table. The page says prompt caching multipliers apply on top of fast mode pricing, so its cache prices are the fast input price x 0.025 for cache reads (this model's cache-hit multiplier), x 1.25 for 5-minute writes and x 2 for 1-hour writes, and that fast mode pricing applies across the full context window."
     },
     {
       "provider": "anthropic",
@@ -41,7 +41,7 @@
       },
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
       "verifiedOn": "2026-12-14",
-      "note": "Fast mode (obsyra.llm.speed \"fast\"): $8 input and $40 output from the page's fast-mode table. The page says prompt caching multipliers apply on top of fast mode pricing, so its cache prices are the fast input price x 0.05 for cache reads (this model's cache-hit multiplier), x 1.25 for 5-minute writes and x 2 for 1-hour writes, and that fast mode pricing applies across the full context window."
+      "note": "Fast mode (reincarn8.llm.speed \"fast\"): $8 input and $40 output from the page's fast-mode table. The page says prompt caching multipliers apply on top of fast mode pricing, so its cache prices are the fast input price x 0.05 for cache reads (this model's cache-hit multiplier), x 1.25 for 5-minute writes and x 2 for 1-hour writes, and that fast mode pricing applies across the full context window."
     },
     {
       "provider": "anthropic",
@@ -93,7 +93,7 @@
       },
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
       "verifiedOn": "2026-12-14",
-      "note": "Fast mode (obsyra.llm.speed \"fast\"): $16 input and $80 output from the page's fast-mode table. The page says prompt caching multipliers apply on top of fast mode pricing, so its cache prices are the fast input price x 0.025 for cache reads (this model's cache-hit multiplier), x 1.25 for 5-minute writes and x 2 for 1-hour writes, and that fast mode pricing applies across the full context window."
+      "note": "Fast mode (reincarn8.llm.speed \"fast\"): $16 input and $80 output from the page's fast-mode table. The page says prompt caching multipliers apply on top of fast mode pricing, so its cache prices are the fast input price x 0.025 for cache reads (this model's cache-hit multiplier), x 1.25 for 5-minute writes and x 2 for 1-hour writes, and that fast mode pricing applies across the full context window."
     },
     {
       "provider": "anthropic",
@@ -158,7 +158,7 @@
       },
       "source": "https://platform.claude.com/docs/en/about-claude/pricing",
       "verifiedOn": "2026-12-14",
-      "note": "Fast mode (obsyra.llm.speed \"fast\"): $10 input and $50 output from the page's fast-mode table. The page says prompt caching multipliers apply on top of fast mode pricing, so its cache prices are the fast input price x 0.1 for cache reads (this model's cache-hit multiplier), x 1.25 for 5-minute writes and x 2 for 1-hour writes, and that fast mode pricing applies across the full context window. Fast mode is a research preview for this model."
+      "note": "Fast mode (reincarn8.llm.speed \"fast\"): $10 input and $50 output from the page's fast-mode table. The page says prompt caching multipliers apply on top of fast mode pricing, so its cache prices are the fast input price x 0.1 for cache reads (this model's cache-hit multiplier), x 1.25 for 5-minute writes and x 2 for 1-hour writes, and that fast mode pricing applies across the full context window. Fast mode is a research preview for this model."
     },
     {
       "provider": "anthropic",

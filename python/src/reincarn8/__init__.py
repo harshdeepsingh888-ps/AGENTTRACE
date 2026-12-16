@@ -1,10 +1,10 @@
-"""Obsyra for Python: trace agent runs, wrap LLM clients, replay recorded traces.
+"""Reincarn8 for Python: trace agent runs, wrap LLM clients, replay recorded traces.
 
-    from obsyra import Obsyra
+    from reincarn8 import Reincarn8
 
-    obs = Obsyra()  # OBSYRA_API_KEY, OBSYRA_BASE_URL
+    r8 = Reincarn8()  # REINCARN8_API_KEY, REINCARN8_BASE_URL
 
-    with obs.trace("answer", input=question) as span:
+    with r8.trace("answer", input=question) as span:
         ...
 """
 
@@ -21,7 +21,7 @@ from ._replay_session import (
     ReplayStep,
 )
 from ._report import Problem
-from ._tracer import Obsyra, SpanHandle
+from ._tracer import Reincarn8, SpanHandle
 from ._version import SDK_VERSION
 from .llm import wrap_anthropic, wrap_openai
 
@@ -30,11 +30,11 @@ __version__ = SDK_VERSION
 __all__ = [
     "SDK_VERSION",
     "Divergence",
-    "Obsyra",
     "Outcome",
     "Problem",
     "RecordResult",
     "RecordedCallError",
+    "Reincarn8",
     "ReplayBlockedError",
     "ReplayDivergenceError",
     "ReplayResult",

@@ -21,7 +21,7 @@ export function DiffStateBadge({ state, count }: { state: DiffState; count?: num
   );
 }
 
-/** Marks a trace recorded by at.replay. */
+/** Marks a trace recorded by r8.replay. */
 export function ReplayBadge({ title }: { title?: string }) {
   return (
     <span

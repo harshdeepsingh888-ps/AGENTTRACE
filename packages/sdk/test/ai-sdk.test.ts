@@ -13,9 +13,9 @@ import { generateText, jsonSchema, stepCountIs, streamText, tool, wrapLanguageMo
 import { convertArrayToReadableStream, MockLanguageModelV4 } from "ai/test";
 
 import { REPLAY_MODE_ATTRIBUTE } from "../src/attributes";
-import { obsyraMiddleware, traceTools } from "../src/index";
+import { reincarn8Middleware, traceTools } from "../src/index";
 import type { Cassette, CassetteSpan } from "../src/replay/types";
-import type { Obsyra, ExportedSpan } from "../src/types";
+import type { Reincarn8, ExportedSpan } from "../src/types";
 import { toCassette } from "./helpers/cassette";
 import { createTestTrace, only } from "./helpers/test-trace";
 
@@ -26,7 +26,7 @@ import { createTestTrace, only } from "./helpers/test-trace";
  */
 
 // The middleware is a LanguageModelV4Middleware: the typecheck checks it.
-const middleware: LanguageModelV4Middleware = obsyraMiddleware();
+const middleware: LanguageModelV4Middleware = reincarn8Middleware();
 void middleware;
 
 const TIMESTAMP = new Date("2026-03-04T05:06:07.000Z");
@@ -84,23 +84,23 @@ function weatherTool(ran: string[]) {
   });
 }
 
-function tracedTools(ran: string[], at: Obsyra) {
+function tracedTools(ran: string[], at: Reincarn8) {
   return traceTools(
     {
       weather: weatherTool(ran),
       // No execute: left as it is.
       handOff: tool({ description: "Hand the question to a person", inputSchema: jsonSchema({ type: "object" }) }),
     },
-    { obsyra: at },
+    { reincarn8: at },
   );
 }
 
-function traced(model: MockLanguageModelV4, at: Obsyra) {
-  return wrapLanguageModel({ model, middleware: obsyraMiddleware({ obsyra: at }) });
+function traced(model: MockLanguageModelV4, at: Reincarn8) {
+  return wrapLanguageModel({ model, middleware: reincarn8Middleware({ reincarn8: at }) });
 }
 
 /** The agent: asks about Oslo, with up to three model calls. */
-function weatherAgent(at: Obsyra, model: MockLanguageModelV4, tools: ToolSet) {
+function weatherAgent(at: Reincarn8, model: MockLanguageModelV4, tools: ToolSet) {
   return at.trace("agent", async () => {
     const result = await generateText({
       model: traced(model, at),
@@ -129,7 +129,7 @@ function spanNamed(cassette: Cassette, name: string, index = 0): CassetteSpan {
   return span;
 }
 
-describe("obsyraMiddleware and traceTools", () => {
+describe("reincarn8Middleware and traceTools", () => {
   test("generateText records one llm span per model call and a tool span per execution, in the trace", async () => {
     const ran: string[] = [];
     const { spans } = await record(mockModel({ doGenerate: [askWeather("call-1", "Oslo"), answer("12C in Oslo.")] }), ran);
@@ -155,8 +155,8 @@ describe("obsyraMiddleware and traceTools", () => {
       { type: "tool-call", toolCallId: "call-1-0", toolName: "weather", input: '{"city": "Oslo"}' },
     ]);
     assert.deepEqual(second.output, [{ type: "text", text: "12C in Oslo." }]);
-    assert.deepEqual(first.attributes?.["obsyra.ai_sdk.finish_reason"], { unified: "tool-calls", raw: "tool_calls" });
-    assert.deepEqual(first.attributes?.["obsyra.ai_sdk.response"], {
+    assert.deepEqual(first.attributes?.["reincarn8.ai_sdk.finish_reason"], { unified: "tool-calls", raw: "tool_calls" });
+    assert.deepEqual(first.attributes?.["reincarn8.ai_sdk.response"], {
       id: "resp-call-1",
       modelId: "mock-model-1",
       timestamp: TIMESTAMP.toISOString(),
@@ -200,7 +200,7 @@ describe("obsyraMiddleware and traceTools", () => {
     );
     const llm = ofKind(await recorder.sent(), "llm")[0];
     const text = JSON.stringify(llm?.input);
-    assert.match(text, /"obsyra\.bytes":3,"sha256":"039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81"/);
+    assert.match(text, /"reincarn8\.bytes":3,"sha256":"039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81"/);
     assert.doesNotMatch(text, /secret|authorization/);
   });
 
@@ -250,7 +250,7 @@ describe("obsyraMiddleware and traceTools", () => {
     const ran: string[] = [];
     const tools = tracedTools(ran, at);
     const { stream } = await at.trace("agent", () =>
-      obsyraMiddleware({ obsyra: at }).wrapStream({
+      reincarn8Middleware({ reincarn8: at }).wrapStream({
         doStream: async () => ({ stream: convertArrayToReadableStream(toolCallParts("call-9", "Oslo")) }),
         params: { prompt: [] },
         model: mockModel({}),
@@ -350,7 +350,7 @@ describe("obsyraMiddleware and traceTools", () => {
   test("a streamed call replays as the stream it was", async () => {
     const recorder = createTestTrace();
     const at = recorder.at;
-    const agent = (trace: Obsyra, model: MockLanguageModelV4, ran: string[]) =>
+    const agent = (trace: Reincarn8, model: MockLanguageModelV4, ran: string[]) =>
       trace.trace("agent", async () => {
         const result = streamText({
           model: traced(model, trace),
@@ -397,7 +397,7 @@ describe("obsyraMiddleware and traceTools", () => {
         throw new Error("model overloaded");
       },
     });
-    const run = (at: Obsyra, model: MockLanguageModelV4) =>
+    const run = (at: Reincarn8, model: MockLanguageModelV4) =>
       at.trace("agent", async () => {
         try {
           await generateText({ model: traced(model, at), prompt: "Hi", maxRetries: 0 });
@@ -596,7 +596,7 @@ describe("cached prompt tokens and provider names", () => {
     await recorder.at.trace("agent", async () => {
       const model = wrapLanguageModel({
         model: provider.chatModel("gpt-5.6"),
-        middleware: obsyraMiddleware({ obsyra: recorder.at }),
+        middleware: reincarn8Middleware({ reincarn8: recorder.at }),
       });
       return (await generateText({ model, prompt: "Review the contract." })).text;
     });

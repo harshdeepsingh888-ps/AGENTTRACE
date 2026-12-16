@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { createObsyra, ReplaySetupError, type ReplayResult, type ReplayStep } from "@obsyra/sdk";
+import { createReincarn8, ReplaySetupError, type ReplayResult, type ReplayStep } from "@reincarn8/sdk";
 
 import { createFixedWeatherApi, runAgent, type AgentResult } from "./agent";
 import { createFakeOpenAI } from "./fake-openai";
@@ -134,29 +134,29 @@ async function main(): Promise<number> {
     console.error("  spanId:  16 lowercase hex characters; default: the get_weather call that failed");
     return 1;
   }
-  const apiKey = process.env.OBSYRA_API_KEY?.trim() ?? "";
+  const apiKey = process.env.REINCARN8_API_KEY?.trim() ?? "";
   if (apiKey === "") {
-    console.error("OBSYRA_API_KEY is not set: put the key you recorded with in .env.");
+    console.error("REINCARN8_API_KEY is not set: put the key you recorded with in .env.");
     return 1;
   }
-  const baseUrl = (process.env.OBSYRA_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
+  const baseUrl = (process.env.REINCARN8_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
 
-  // Reads OBSYRA_API_KEY and OBSYRA_BASE_URL.
-  const at = createObsyra();
+  // Reads REINCARN8_API_KEY and REINCARN8_BASE_URL.
+  const r8 = createReincarn8();
   try {
     const fromSpanId = spanArg ?? (await defaultSpanId(baseUrl, apiKey, traceId));
     console.log(`Replaying trace ${traceId} from span ${fromSpanId}, with the weather API fixed.\n`);
 
-    const result = await at.replay({ sourceTraceId: traceId, fromSpanId }, () =>
-      runAgent(at, createFakeOpenAI(), { weatherApi: createFixedWeatherApi() }),
+    const result = await r8.replay({ sourceTraceId: traceId, fromSpanId }, () =>
+      runAgent(r8, createFakeOpenAI(), { weatherApi: createFixedWeatherApi() }),
     );
     // Send the replay's spans before saying where to see them.
-    await at.flush();
+    await r8.flush();
 
     printSteps(result.steps);
     printOutcome(result);
 
-    const { exportedSpans, droppedSpans } = at.stats();
+    const { exportedSpans, droppedSpans } = r8.stats();
     console.log(`\nReplay trace ID: ${result.traceId} (${exportedSpans} spans sent, ${droppedSpans} dropped)`);
     console.log("Compare it with the recording in the web UI:");
     console.log(`  ${baseUrl}/diff?base=${traceId}&head=${result.traceId}`);
@@ -169,7 +169,7 @@ async function main(): Promise<number> {
     }
     return 1;
   } finally {
-    await at.shutdown();
+    await r8.shutdown();
   }
 }
 

@@ -92,7 +92,7 @@ describe("the trace detail page", () => {
   test("a failed span shows its error type, message and stack", async () => {
     const user = userEvent.setup();
     const fetchImpl = traceServer(exampleOutline(), {
-      a000000000000003: { input: ["Oslo"], attributes: { "obsyra.sdk": "ts" } },
+      a000000000000003: { input: ["Oslo"], attributes: { "reincarn8.sdk": "ts" } },
     });
     const { router } = renderApp(`/traces/${TRACE_ID}`, { fetchImpl, storage: connectedStorage() });
 
@@ -104,7 +104,7 @@ describe("the trace detail page", () => {
     expect(within(error).getByText("weather API timed out for Oslo")).toBeInTheDocument();
     expect(within(error).getByText("Stack trace")).toBeInTheDocument();
     expect(router.state.location.search).toBe("?span=a000000000000003");
-    expect(await within(panel).findByText("obsyra.sdk")).toBeInTheDocument();
+    expect(await within(panel).findByText("reincarn8.sdk")).toBeInTheDocument();
   });
 
   test("Jump to first error selects the failed span, even inside a collapsed parent", async () => {
@@ -235,8 +235,8 @@ describe("the trace detail page", () => {
     renderApp(`/traces/${TRACE_ID}?span=a000000000000004`, {
       fetchImpl: traceServer(exampleOutline(), {
         a000000000000004: {
-          output: { "obsyra.truncated": true, limitBytes: 65536, preview: '{"rows":[1,2,3' },
-          attributes: { "obsyra.truncated_fields": ["output"] },
+          output: { "reincarn8.truncated": true, limitBytes: 65536, preview: '{"rows":[1,2,3' },
+          attributes: { "reincarn8.truncated_fields": ["output"] },
         },
       }),
       storage: connectedStorage(),
@@ -335,7 +335,7 @@ describe("a span's cost", () => {
       fetchImpl: traceServer(withLlmCall({ costUsd: 0.012, costSource: "estimated", costNote: null }), {
         [LLM_CALL]: {
           attributes: {
-            "obsyra.llm.speed": "fast",
+            "reincarn8.llm.speed": "fast",
             "gen_ai.usage.cache_creation.input_tokens": 1000,
             "anthropic.usage.cache_creation.ephemeral_5m_input_tokens": 600,
             "anthropic.usage.cache_creation.ephemeral_1h_input_tokens": 400,
@@ -353,13 +353,13 @@ describe("a span's cost", () => {
   test("a reported cost names no tier: the server did not price it", async () => {
     renderApp(`/traces/${TRACE_ID}?span=${LLM_CALL}`, {
       fetchImpl: traceServer(withLlmCall({ costUsd: 0.006, costSource: "reported" }), {
-        [LLM_CALL]: { attributes: { "obsyra.llm.service_tier": "priority" } },
+        [LLM_CALL]: { attributes: { "reincarn8.llm.service_tier": "priority" } },
       }),
       storage: connectedStorage(),
     });
     const panel = await screen.findByRole("region", { name: "Selected span" });
     // The detail has loaded: its attributes are listed.
-    expect(await within(panel).findByText("obsyra.llm.service_tier")).toBeInTheDocument();
+    expect(await within(panel).findByText("reincarn8.llm.service_tier")).toBeInTheDocument();
     expect(await costFact()).toHaveTextContent(/^\$0\.006$/);
   });
 
@@ -377,7 +377,7 @@ describe("a span's cost", () => {
   test("a tier with no price is named once the span's detail arrives", async () => {
     renderApp(`/traces/${TRACE_ID}?span=${LLM_CALL}`, {
       fetchImpl: traceServer(withLlmCall({ costUsd: null, costNote: "tier_unpriced" }), {
-        [LLM_CALL]: { attributes: { "obsyra.llm.service_tier": "priority" } },
+        [LLM_CALL]: { attributes: { "reincarn8.llm.service_tier": "priority" } },
       }),
       storage: connectedStorage(),
     });

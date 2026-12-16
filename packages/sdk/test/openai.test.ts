@@ -52,7 +52,7 @@ const STREAM_CHUNKS = [
 test("a call becomes an llm span: request as input, message as output, tokens, no cost", async () => {
   const { at, sent } = createTestTrace();
   const { client, completions } = createFakeOpenAI(() => COMPLETION);
-  const openai = wrapOpenAI(client, { obsyra: at });
+  const openai = wrapOpenAI(client, { reincarn8: at });
   const controller = new AbortController();
   const params = {
     model: "gpt-test",
@@ -93,7 +93,7 @@ test("a call becomes an llm span: request as input, message as output, tokens, n
 test("the returned promise is the client's own APIPromise, withResponse() included", async () => {
   const { at, sent } = createTestTrace();
   const { client, completions } = createFakeOpenAI(() => COMPLETION);
-  const openai = wrapOpenAI(client, { obsyra: at });
+  const openai = wrapOpenAI(client, { reincarn8: at });
 
   const promise = openai.chat.completions.create({ model: "gpt-test", messages: [] });
 
@@ -112,7 +112,7 @@ test("an API error is recorded on the span and the same error reaches the caller
   const { at, sent } = createTestTrace();
   const failure = new BadRequestError("messages: required");
   const { client } = createFakeOpenAI(() => failure);
-  const openai = wrapOpenAI(client, { obsyra: at });
+  const openai = wrapOpenAI(client, { reincarn8: at });
 
   await assert.rejects(
     openai.chat.completions.create({ model: "gpt-test" }),
@@ -137,7 +137,7 @@ test("a synchronous throw from create() is recorded and rethrown unchanged", asy
       },
     },
   };
-  const openai = wrapOpenAI(client, { obsyra: at });
+  const openai = wrapOpenAI(client, { reincarn8: at });
 
   assert.throws(() => openai.chat.completions.create(), (error) => error === failure);
   const [llm] = await sent();
@@ -149,7 +149,7 @@ test("a full stream: chunks pass through untouched, the message and usage are re
   const { at, sent } = createTestTrace();
   const stream = new FakeStream(STREAM_CHUNKS);
   const { client, completions } = createFakeOpenAI(() => stream);
-  const openai = wrapOpenAI(client, { obsyra: at });
+  const openai = wrapOpenAI(client, { reincarn8: at });
   const params = {
     model: "gpt-test",
     messages: [],
@@ -193,7 +193,7 @@ test("the wrapper does not ask for usage in streams: the request is passed as is
   const { at, sent } = createTestTrace();
   const stream = new FakeStream(STREAM_CHUNKS.slice(0, 3));
   const { client, completions } = createFakeOpenAI(() => stream);
-  const openai = wrapOpenAI(client, { obsyra: at });
+  const openai = wrapOpenAI(client, { reincarn8: at });
   const params = { model: "gpt-test", messages: [], stream: true };
 
   for await (const item of (await openai.chat.completions.create(params)) as FakeStream<unknown>) {
@@ -210,7 +210,7 @@ test("an abandoned stream ends the span as incomplete and closes the stream", as
   const { at, sent } = createTestTrace();
   const stream = new FakeStream(STREAM_CHUNKS);
   const { client } = createFakeOpenAI(() => stream);
-  const openai = wrapOpenAI(client, { obsyra: at });
+  const openai = wrapOpenAI(client, { reincarn8: at });
 
   let seen = 0;
   for await (const item of (await openai.chat.completions.create({
@@ -234,7 +234,7 @@ test("an error in the middle of a stream fails the span and reaches the caller u
   const { at, sent } = createTestTrace();
   const failure = new Error("connection reset");
   const { client } = createFakeOpenAI(() => new FakeStream([STREAM_CHUNKS[1], failure]));
-  const openai = wrapOpenAI(client, { obsyra: at });
+  const openai = wrapOpenAI(client, { reincarn8: at });
   const stream = (await openai.chat.completions.create({ model: "gpt-test", stream: true })) as FakeStream<unknown>;
 
   await assert.rejects(
@@ -256,15 +256,15 @@ test("wrapping twice records each call once, and returns the same client", async
   const { at, sent } = createTestTrace();
   const { client } = createFakeOpenAI(() => COMPLETION);
 
-  const once = wrapOpenAI(client, { obsyra: at });
-  const twice = wrapOpenAI(once, { obsyra: at });
+  const once = wrapOpenAI(client, { reincarn8: at });
+  const twice = wrapOpenAI(once, { reincarn8: at });
   await twice.chat.completions.create({ model: "gpt-test" });
 
   assert.equal(twice, client);
   assert.equal((await sent()).length, 1);
 });
 
-test("the default Obsyra is the latest created, looked up at call time", async () => {
+test("the default Reincarn8 is the latest created, looked up at call time", async () => {
   const { client } = createFakeOpenAI(() => COMPLETION);
   const openai = wrapOpenAI(client);
   const { at, sent } = createTestTrace();
@@ -277,13 +277,13 @@ test("the default Obsyra is the latest created, looked up at call time", async (
 test("disabled or captureContent: false: calls pass through, content is not recorded", async () => {
   const disabled = createTestTrace({ enabled: false });
   const { client } = createFakeOpenAI(() => COMPLETION);
-  const openai = wrapOpenAI(client, { obsyra: disabled.at });
+  const openai = wrapOpenAI(client, { reincarn8: disabled.at });
   assert.equal(await openai.chat.completions.create({ model: "gpt-test" }), COMPLETION);
   assert.equal((await disabled.sent()).length, 0);
 
   const private_ = createTestTrace({ captureContent: false });
   const fake = createFakeOpenAI(() => COMPLETION);
-  const privateClient = wrapOpenAI(fake.client, { obsyra: private_.at });
+  const privateClient = wrapOpenAI(fake.client, { reincarn8: private_.at });
   await privateClient.chat.completions.create({ model: "gpt-test", messages: [{ content: "secret" }] });
   const [llm] = await private_.sent();
   assert.equal(Object.prototype.hasOwnProperty.call(llm, "input"), false);
@@ -298,7 +298,7 @@ test("provider strings kept as attributes are cleaned and cut like labels", asyn
     id: "chatcmpl\u0000\uD800",
     choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "r".repeat(1000) }],
   }));
-  const openai = wrapOpenAI(client, { obsyra: at });
+  const openai = wrapOpenAI(client, { reincarn8: at });
 
   await openai.chat.completions.create({ model: "gpt-test" });
 
@@ -330,7 +330,7 @@ test("a stream read through its own iterator property: tee() feeds the span once
   const stream = new FakeIteratorStream(STREAM_CHUNKS);
   const before = Object.getOwnPropertyDescriptor(stream, "iterator");
   const { client } = createFakeOpenAI(() => stream);
-  const openai = wrapOpenAI(client, { obsyra: at });
+  const openai = wrapOpenAI(client, { reincarn8: at });
 
   const returned = await openai.chat.completions.create({ model: "gpt-test", messages: [], stream: true });
   assert.equal(returned, stream);
@@ -355,7 +355,7 @@ test("a stream read through its own iterator property: tee() feeds the span once
 test("only the first iterator of a stream is instrumented", async () => {
   const { at, sent } = createTestTrace();
   const stream = new FakeIteratorStream(STREAM_CHUNKS);
-  const openai = wrapOpenAI(createFakeOpenAI(() => stream).client, { obsyra: at });
+  const openai = wrapOpenAI(createFakeOpenAI(() => stream).client, { reincarn8: at });
   await openai.chat.completions.create({ model: "gpt-test", messages: [], stream: true });
 
   const first = stream.iterator();
@@ -376,7 +376,7 @@ test("only the first iterator of a stream is instrumented", async () => {
 test("a stream whose iterator property cannot be replaced is traced through Symbol.asyncIterator", async () => {
   const { at, sent } = createTestTrace();
   const stream = new FakeIteratorStream(STREAM_CHUNKS, { locked: true });
-  const openai = wrapOpenAI(createFakeOpenAI(() => stream).client, { obsyra: at });
+  const openai = wrapOpenAI(createFakeOpenAI(() => stream).client, { reincarn8: at });
 
   const returned = await openai.chat.completions.create({ model: "gpt-test", messages: [], stream: true });
   const items = await readAll(returned as AsyncIterable<unknown>);
@@ -403,7 +403,7 @@ const RESPONSE = {
 test("responses.create: the response's output items, model and tokens", async () => {
   const { at, sent } = createTestTrace();
   const { client, responses } = createFakeOpenAI(() => RESPONSE);
-  const openai = wrapOpenAI(client, { obsyra: at });
+  const openai = wrapOpenAI(client, { reincarn8: at });
   const params = { model: "gpt-test", input: "Weather in Oslo?", tools: [] };
 
   const returned = openai.responses.create(params);
@@ -430,7 +430,7 @@ test("responses.create: an incomplete response keeps its reason; a failed one is
   const incomplete = { ...RESPONSE, status: "incomplete", incomplete_details: { reason: "max_output_tokens" } };
   const failed = { ...RESPONSE, status: "failed", output: [], error: { code: "server_error", message: "Boom" } };
   const replies = [incomplete, failed];
-  const openai = wrapOpenAI(createFakeOpenAI(() => replies.shift()).client, { obsyra: at });
+  const openai = wrapOpenAI(createFakeOpenAI(() => replies.shift()).client, { reincarn8: at });
 
   assert.equal(await openai.responses.create({ model: "gpt-test", input: "a" }), incomplete);
   // The caller still gets the failed response as the API returned it.
@@ -452,7 +452,7 @@ test("responses.create streaming: the final event's response; abandoned, the tex
     { type: "response.output_text.delta", sequence_number: 2, delta: "ny" },
     { type: "response.completed", sequence_number: 3, response: RESPONSE },
   ];
-  const openai = wrapOpenAI(createFakeOpenAI(() => new FakeStream(events)).client, { obsyra: at });
+  const openai = wrapOpenAI(createFakeOpenAI(() => new FakeStream(events)).client, { reincarn8: at });
 
   const full = await openai.responses.create({ model: "gpt-test", input: "a", stream: true });
   assert.deepEqual(await readAll(full as AsyncIterable<unknown>), events);
@@ -481,7 +481,7 @@ test("a client without responses, or with a frozen resource, is left untraced an
   const completions = Object.freeze(new FakeResource(() => COMPLETION));
   const client = { chat: { completions } };
 
-  assert.equal(wrapOpenAI(client, { obsyra: at }), client);
+  assert.equal(wrapOpenAI(client, { reincarn8: at }), client);
   assert.equal(await client.chat.completions.create({ model: "gpt-test" }), COMPLETION);
   assert.equal((await sent()).length, 0);
 });
@@ -489,7 +489,7 @@ test("a client without responses, or with a frozen resource, is left untraced an
 test("a promise derived with _thenUnwrap(), as the parse() helpers make, is traced once", async () => {
   const { at, sent } = createTestTrace();
   const { client } = createFakeOpenAI(() => COMPLETION);
-  const openai = wrapOpenAI(client, { obsyra: at });
+  const openai = wrapOpenAI(client, { reincarn8: at });
 
   const promise = openai.chat.completions.create({ model: "gpt-test", messages: [] }) as FakeAPIPromise<typeof COMPLETION>;
   const derived = promise._thenUnwrap((completion) => ({ ...completion, parsed: true }));
@@ -506,7 +506,7 @@ test("a promise derived with _thenUnwrap(), as the parse() helpers make, is trac
 test("asResponse() before any parse: the span ends without output, and nothing is parsed", async () => {
   const { at, sent } = createTestTrace();
   const { client } = createFakeOpenAI(() => COMPLETION);
-  const openai = wrapOpenAI(client, { obsyra: at });
+  const openai = wrapOpenAI(client, { reincarn8: at });
 
   const promise = openai.chat.completions.create({ model: "gpt-test", messages: [] }) as FakeAPIPromise<unknown>;
   const response = await promise.asResponse();
@@ -524,7 +524,7 @@ test("asResponse() before any parse: the span ends without output, and nothing i
 test("a call whose result is never read sends no span, and is not parsed", async () => {
   const { at, sent } = createTestTrace();
   const { client, completions } = createFakeOpenAI(() => COMPLETION);
-  const openai = wrapOpenAI(client, { obsyra: at });
+  const openai = wrapOpenAI(client, { reincarn8: at });
 
   void openai.chat.completions.create({ model: "gpt-test", messages: [] });
   // Long enough for the response to arrive.

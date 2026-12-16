@@ -141,8 +141,8 @@ function acceptSpans(wire: readonly WireSpan[]): Accepted {
 
 /**
  * POST /otlp/v1/traces: OTLP/HTTP trace export, in protobuf or JSON (the
- * answer is in the request's encoding), authenticated with an
- * Obsyra API key (OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <key>").
+ * answer is in the request's encoding), authenticated with a
+ * Reincarn8 API key (OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <key>").
  * Answers an ExportTraceServiceResponse: {} when every span was stored,
  * or partialSuccess with the rejected count and why.
  */
@@ -203,7 +203,7 @@ const otlpErrorHandler: ErrorRequestHandler = (error: unknown, request, response
       ? { status: otlpStatus, message: error.message }
       : describeError(error);
   if (described.status === 401) {
-    response.set("WWW-Authenticate", 'Bearer realm="obsyra"');
+    response.set("WWW-Authenticate", 'Bearer realm="reincarn8"');
   }
   const code =
     described.status === 401 ? GRPC_UNAUTHENTICATED : described.status >= 500 ? GRPC_INTERNAL : GRPC_INVALID_ARGUMENT;

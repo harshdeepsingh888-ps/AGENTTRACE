@@ -4,9 +4,9 @@ import { defineConfig } from "tsup";
 // "type" field in package.json, tsup names them index.mjs/index.d.mts
 // and index.js/index.d.ts, which is what "exports" points at.
 //
-// Two entries, the SDK and @obsyra/sdk/testing, split so that the code
-// they share is one chunk per format: testing finds the tracer behind an
-// Obsyra the main entry created.
+// Two entries, the SDK and @reincarn8/sdk/testing, split so that the code
+// they share is one chunk per format: testing finds the tracer behind a
+// Reincarn8 the main entry created.
 export default defineConfig({
   entry: ["src/index.ts", "src/testing.ts"],
   format: ["esm", "cjs"],

@@ -8,6 +8,6 @@
 .env
 .env.*
 !.env.example
-.obsyra
+.reincarn8
 examples/study-agent/out
 **/*.log

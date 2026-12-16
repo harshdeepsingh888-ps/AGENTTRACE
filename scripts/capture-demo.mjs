@@ -6,7 +6,7 @@
 //
 //   npm run demo:capture
 //       Starts a throwaway PostgreSQL in Docker (container
-//       obsyra-demo-capture), and removes it at the end.
+//       reincarn8-demo-capture), and removes it at the end.
 //   npm run demo:capture -- --database-url <url>
 //       Uses that database instead. It is refused if it already holds
 //       traces, unless --force is given; nothing in it is dropped.
@@ -17,7 +17,7 @@
 //       node scripts/capture-demo/compare.mjs <dir1> <dir2>
 //   npm run demo:capture -- --no-gif
 //       The three screenshots only.
-//   OBSYRA_CAPTURE_CHROMIUM=/path/to/chrome npm run demo:capture
+//   REINCARN8_CAPTURE_CHROMIUM=/path/to/chrome npm run demo:capture
 //       Uses that Chromium or Chrome instead of the one Playwright installed,
 //       for a machine where Playwright's own build is missing (on Linux it
 //       may look for a headless shell that is not installed). Compare only
@@ -59,10 +59,10 @@ const DEFAULT_OUT = path.join(ROOT, "docs", "screenshots");
 const pg = createRequire(path.join(SERVER_DIR, "package.json"))("pg");
 const { chromium } = createRequire(path.join(WEB_DIR, "package.json"))("@playwright/test");
 
-const CONTAINER = "obsyra-demo-capture";
+const CONTAINER = "reincarn8-demo-capture";
 const POSTGRES_IMAGE = "postgres:16-alpine";
 /** A browser to launch instead of Playwright's own Chromium. */
-const CHROMIUM_ENV = "OBSYRA_CAPTURE_CHROMIUM";
+const CHROMIUM_ENV = "REINCARN8_CAPTURE_CHROMIUM";
 
 /** The recorded runs start 2 minutes apart from here; the replay after them. */
 const CLOCK_BASE = Date.parse("2026-05-01T09:00:00.000Z");
@@ -115,7 +115,7 @@ function parseArgs(argv) {
   return options;
 }
 
-/** Playwright's launch options: OBSYRA_CAPTURE_CHROMIUM as executablePath, when it is set. */
+/** Playwright's launch options: REINCARN8_CAPTURE_CHROMIUM as executablePath, when it is set. */
 function launchOptions() {
   const executablePath = process.env[CHROMIUM_ENV]?.trim();
   if (!executablePath) {
@@ -182,7 +182,7 @@ async function startPostgres() {
   const password = randomBytes(12).toString("hex");
   docker([
     "run", "-d", "--rm", "--name", CONTAINER,
-    "-e", `POSTGRES_PASSWORD=${password}`, "-e", "POSTGRES_DB=obsyra_demo",
+    "-e", `POSTGRES_PASSWORD=${password}`, "-e", "POSTGRES_DB=reincarn8_demo",
     "-p", "127.0.0.1::5432", POSTGRES_IMAGE,
   ]);
   cleanups.push(() => {
@@ -193,7 +193,7 @@ async function startPostgres() {
   if (port === undefined) {
     throw new Error("Could not read the container's port");
   }
-  const url = `postgres://postgres:${password}@127.0.0.1:${port}/obsyra_demo`;
+  const url = `postgres://postgres:${password}@127.0.0.1:${port}/reincarn8_demo`;
   // TCP answers only once initdb is over and the final server is up.
   const deadline = Date.now() + 60_000;
   for (;;) {
@@ -263,7 +263,7 @@ async function startServer(env, port) {
   let output = "";
   const server = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
     cwd: SERVER_DIR,
-    env: { ...env, PORT: String(port), OBSYRA_UI_DIR: path.join(WEB_DIR, "dist") },
+    env: { ...env, PORT: String(port), REINCARN8_UI_DIR: path.join(WEB_DIR, "dist") },
     stdio: ["ignore", "pipe", "pipe"],
   });
   server.stdout.on("data", (chunk) => (output += chunk.toString()));
@@ -347,8 +347,8 @@ async function newContext(browser, size, serverUrl, apiKey) {
   // Connected from the start: the Connect page, and the key, never show.
   await context.addInitScript(
     ({ origin, key }) => {
-      window.localStorage.setItem("obsyra.serverUrl", origin);
-      window.localStorage.setItem("obsyra.apiKey", key);
+      window.localStorage.setItem("reincarn8.serverUrl", origin);
+      window.localStorage.setItem("reincarn8.apiKey", key);
     },
     { origin: SHOWN_ORIGIN, key: apiKey },
   );
@@ -558,7 +558,7 @@ async function main() {
   const launch = launchOptions();
   const out = options.out === undefined ? DEFAULT_OUT : path.resolve(options.out);
   // Fixed IDs, unless the database may already hold an earlier capture's.
-  const salt = options.force ? randomBytes(8).toString("hex") : "obsyra-demo";
+  const salt = options.force ? randomBytes(8).toString("hex") : "reincarn8-demo";
 
   let databaseUrl = options.databaseUrl;
   if (databaseUrl === undefined) {
@@ -570,8 +570,8 @@ async function main() {
   await checkEmpty(databaseUrl, options.force);
 
   const env = { ...process.env, DATABASE_URL: databaseUrl };
-  delete env.OBSYRA_API_KEY;
-  delete env.OBSYRA_BASE_URL;
+  delete env.REINCARN8_API_KEY;
+  delete env.REINCARN8_BASE_URL;
 
   step("building the web UI");
   check(
@@ -587,7 +587,7 @@ async function main() {
 
   const server = await startServer(env, await freePort());
   step(`server on ${server.baseUrl}`);
-  const agentEnv = { ...env, OBSYRA_API_KEY: apiKey, OBSYRA_BASE_URL: server.baseUrl };
+  const agentEnv = { ...env, REINCARN8_API_KEY: apiKey, REINCARN8_BASE_URL: server.baseUrl };
 
   const runIds = [];
   for (let run = 0; run < RUNS; run += 1) {

@@ -20,7 +20,7 @@ from typing import Any
 from agents_weather import FakeOpenAI, create_fixed_weather_api, run_agent
 from config import api_key, base_url, load_root_env
 
-from obsyra import Obsyra, ReplayResult, ReplaySetupError
+from reincarn8 import Reincarn8, ReplayResult, ReplaySetupError
 
 TRACE_ID = re.compile(r"^[0-9a-f]{32}$")
 SPAN_ID = re.compile(r"^[0-9a-f]{16}$")
@@ -51,7 +51,7 @@ def default_span_id(trace_id: str) -> str:
             raise SystemExit(f"Trace {trace_id} was not found in this key's project.") from None
         raise SystemExit(f"GET /v1/traces/{trace_id} answered {error.code}: {error.read()[:500]!r}") from None
     except urllib.error.URLError as error:
-        raise SystemExit(f"Could not reach the Obsyra server at {base_url()}: {error.reason}") from None
+        raise SystemExit(f"Could not reach the Reincarn8 server at {base_url()}: {error.reason}") from None
     failed = find_failed_weather_call(outline["spans"])
     if failed is None:
         raise SystemExit(
@@ -116,25 +116,25 @@ def main(argv: list[str]) -> int:
         return 1
     load_root_env()
     if not api_key():
-        print("OBSYRA_API_KEY is not set: use the key you recorded with.", file=sys.stderr)
+        print("REINCARN8_API_KEY is not set: use the key you recorded with.", file=sys.stderr)
         return 1
     trace_id = argv[0]
 
-    obs = Obsyra()  # reads OBSYRA_API_KEY and OBSYRA_BASE_URL
+    r8 = Reincarn8()  # reads REINCARN8_API_KEY and REINCARN8_BASE_URL
     try:
         from_span_id = argv[1] if len(argv) > 1 else default_span_id(trace_id)
         print(f"Replaying trace {trace_id} from span {from_span_id}, with the weather API fixed.\n")
-        result = asyncio.run(obs.areplay(
-            lambda: run_agent(obs, FakeOpenAI().client(), weather_api=create_fixed_weather_api()),
+        result = asyncio.run(r8.areplay(
+            lambda: run_agent(r8, FakeOpenAI().client(), weather_api=create_fixed_weather_api()),
             source_trace_id=trace_id,
             from_span_id=from_span_id,
         ))
         # Send the replay's spans before saying where to see them.
-        obs.flush(10)
+        r8.flush(10)
 
         print_steps(result)
         print_outcome(result)
-        stats = obs.stats()
+        stats = r8.stats()
         sent = f"{stats.exported_spans} spans sent, {stats.dropped_spans} dropped"
         print(f"\nReplay trace ID: {result.trace_id} ({sent})")
         print("Compare it with the recording in the web UI:")
@@ -144,7 +144,7 @@ def main(argv: list[str]) -> int:
         print(f"Cannot replay ({error.code}): {error}", file=sys.stderr)
         return 1
     finally:
-        obs.shutdown(10)
+        r8.shutdown(10)
 
 
 if __name__ == "__main__":

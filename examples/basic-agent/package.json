@@ -1,18 +1,18 @@
 {
-  "name": "@obsyra/example-basic-agent",
+  "name": "@reincarn8/example-basic-agent",
   "version": "0.1.0",
   "private": true,
-  "description": "A small agent traced with @obsyra/sdk",
+  "description": "A small agent traced with @reincarn8/sdk",
   "scripts": {
     "start": "tsx src/main.ts",
     "replay": "tsx src/replay.ts",
-    "record": "node ../../scripts/with-env.mjs OBSYRA_RECORD=all -- tsx --test test/weather.cassette.test.ts",
+    "record": "node ../../scripts/with-env.mjs REINCARN8_RECORD=all -- tsx --test test/weather.cassette.test.ts",
     "test:replay": "tsx --test test/weather.cassette.test.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/agent.test.ts test/fetch-command.test.ts test/e2e.test.ts test/replay-e2e.test.ts test/anthropic-replay-e2e.test.ts test/weather.cassette.test.ts test/record-contract.test.ts"
   },
   "dependencies": {
-    "@obsyra/sdk": "0.2.0"
+    "@reincarn8/sdk": "0.2.0"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

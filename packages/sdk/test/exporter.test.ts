@@ -14,7 +14,7 @@ import { SDK_VERSION } from "../src/version";
 import { FakeClock, settle } from "./helpers/fake-clock";
 import { FakeFetch, reply } from "./helpers/fake-fetch";
 
-const ENDPOINT = "http://obsyra.test/v1/spans";
+const ENDPOINT = "http://reincarn8.test/v1/spans";
 
 interface Harness {
   exporter: Exporter;
@@ -142,7 +142,7 @@ test("requests carry the key, the content type and the User-Agent, with a timeou
   assert.deepEqual(request?.headers, {
     Authorization: "Bearer at_secret",
     "Content-Type": "application/json",
-    "User-Agent": `obsyra-sdk-js/${SDK_VERSION}`,
+    "User-Agent": `reincarn8-sdk-js/${SDK_VERSION}`,
   });
   assert.equal(typeof request?.rawBody, "string");
   assert.ok(request?.signal instanceof AbortSignal);

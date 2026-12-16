@@ -3,8 +3,8 @@ from __future__ import annotations
 import gzip
 
 from helpers import FakeTransport, make_trace
-from obsyra import Response
-from obsyra._exporter import Exporter, ExporterConfig, parse_retry_after
+from reincarn8 import Response
+from reincarn8._exporter import Exporter, ExporterConfig, parse_retry_after
 
 
 def config(**overrides) -> ExporterConfig:
@@ -29,7 +29,7 @@ def test_headers_and_gzip_above_16_kib() -> None:
     assert exporter.flush(5)
     first, second = transport.requests
     assert first["headers"]["Authorization"] == "Bearer k"
-    assert first["headers"]["User-Agent"] == "obsyra-sdk-python/0.1.0"
+    assert first["headers"]["User-Agent"] == "reincarn8-sdk-python/0.1.0"
     assert "Content-Encoding" not in first["headers"]
     assert first["text"] == '{"spans":[{"name":"small","pad":"xxxxxxxxxx"}]}'
     assert second["headers"]["Content-Encoding"] == "gzip"
@@ -232,8 +232,8 @@ def test_parse_retry_after() -> None:
 
 
 def test_spans_after_shutdown_are_dropped() -> None:
-    obs, _transport = make_trace()
-    obs.shutdown(5)
-    exporter = obs.tracer.exporter
+    r8, _transport = make_trace()
+    r8.shutdown(5)
+    exporter = r8.tracer.exporter
     exporter.enqueue(span("late"))
     assert exporter.stats().dropped_spans == 1

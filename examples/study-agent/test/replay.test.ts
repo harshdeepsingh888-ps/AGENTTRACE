@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 
-import { createObsyra, type Cassette } from "@obsyra/sdk";
+import { createReincarn8, type Cassette } from "@reincarn8/sdk";
 
 import { runQuiz } from "../src/agent";
 import type { StudyFolders } from "../src/tools";
@@ -20,8 +20,8 @@ function folders(name: string): StudyFolders {
 const OTHER_CARDS = [{ question: "What is a wait-for graph?", answer: "Processes as nodes, an edge for each wait." }];
 
 async function recordQuiz(): Promise<Cassette> {
-  const at = createObsyra({ enabled: false });
-  const recorded = await at.record(() => runQuiz(at, scriptedStudyModel(), "deadlocks", folders("recorded")));
+  const r8 = createReincarn8({ enabled: false });
+  const recorded = await r8.record(() => runQuiz(r8, scriptedStudyModel(), "deadlocks", folders("recorded")));
   assert.equal(recorded.outcome.ok, true);
   return recorded.cassette;
 }
@@ -37,9 +37,9 @@ test("after the replay point, save_flashcards with new cards is blocked unless i
   const fromSpanId = spanId(cassette, "read_note");
 
   // From read_note on, the model writes other cards: a new side effect.
-  const at = createObsyra({ enabled: false });
-  const blocked = await at.replay({ cassette, fromSpanId }, () =>
-    runQuiz(at, scriptedStudyModel(OTHER_CARDS), "deadlocks", folders("blocked")),
+  const r8 = createReincarn8({ enabled: false });
+  const blocked = await r8.replay({ cassette, fromSpanId }, () =>
+    runQuiz(r8, scriptedStudyModel(OTHER_CARDS), "deadlocks", folders("blocked")),
   );
   assert.deepEqual(
     blocked.steps.filter((step) => step.kind === "tool").map((step) => [step.name, step.mode]),
@@ -51,8 +51,8 @@ test("after the replay point, save_flashcards with new cards is blocked unless i
   );
   assert.equal(existsSync(folders("blocked").outDir), false);
 
-  const allowed = await at.replay({ cassette, fromSpanId, liveTools: ["save_flashcards"] }, () =>
-    runQuiz(at, scriptedStudyModel(OTHER_CARDS), "deadlocks", folders("allowed")),
+  const allowed = await r8.replay({ cassette, fromSpanId, liveTools: ["save_flashcards"] }, () =>
+    runQuiz(r8, scriptedStudyModel(OTHER_CARDS), "deadlocks", folders("allowed")),
   );
   assert.equal(allowed.steps.find((step) => step.name === "save_flashcards")?.mode, "live");
   assert.equal(existsSync(path.join(folders("allowed").outDir, "flashcards-deadlocks.md")), true);

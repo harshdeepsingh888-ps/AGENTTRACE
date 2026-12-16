@@ -1,4 +1,4 @@
-"""`python -m obsyra pull <traceId>` and `python -m obsyra inspect <file>`: see _cli.py."""
+"""`python -m reincarn8 pull <traceId>` and `python -m reincarn8 inspect <file>`: see _cli.py."""
 
 import sys
 

@@ -35,7 +35,7 @@ test("the Anthropic stream contract fixture replays its tool input text byte for
         throw new Error("a replayed call must not reach the network");
       },
     }),
-    { obsyra: at },
+    { reincarn8: at },
   );
   const params = llm.input as unknown as Anthropic.MessageCreateParamsStreaming;
 

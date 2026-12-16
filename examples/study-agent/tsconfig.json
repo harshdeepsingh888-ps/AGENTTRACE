@@ -15,8 +15,8 @@
     // Inside this repository the example runs on the SDK's source; tsx
     // reads these paths too. An app of your own imports the installed package.
     "paths": {
-      "@obsyra/sdk": ["../../packages/sdk/src/index.ts"],
-      "@obsyra/sdk/testing": ["../../packages/sdk/src/testing.ts"]
+      "@reincarn8/sdk": ["../../packages/sdk/src/index.ts"],
+      "@reincarn8/sdk/testing": ["../../packages/sdk/src/testing.ts"]
     }
   },
   "include": ["src", "test"]

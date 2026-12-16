@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
 import Anthropic from "@anthropic-ai/sdk";
-import { createObsyra, wrapAnthropic, type Obsyra } from "@obsyra/sdk";
+import { createReincarn8, wrapAnthropic, type Reincarn8 } from "@reincarn8/sdk";
 
 import type { SpanDetail, TraceOutline } from "../../../packages/server/src/modules/tracing/types";
 import { SKIP_REASON, startTestServer, TEST_DATABASE_URL, type TestServer } from "./harness";
@@ -84,12 +84,12 @@ function finalAnswer(): Response {
  * An agent that keeps the tool input as the model streamed it: it hands
  * the raw text to the tool and quotes it in the next prompt.
  */
-async function weatherAgent(at: Obsyra, client: Anthropic): Promise<{ inputJson: string; answer: string }> {
-  const lookup = at.wrap(async (inputJson: string) => `14°C for ${inputJson.length} bytes of input`, {
+async function weatherAgent(r8: Reincarn8, client: Anthropic): Promise<{ inputJson: string; answer: string }> {
+  const lookup = r8.wrap(async (inputJson: string) => `14°C for ${inputJson.length} bytes of input`, {
     name: "get_weather",
     kind: "tool",
   });
-  return at.trace("weather-agent", async () => {
+  return r8.trace("weather-agent", async () => {
     const question = { role: "user" as const, content: "Do I need an umbrella in Oslo?" };
     const stream = await client.messages.create({ model: MODEL, max_tokens: 256, messages: [question], stream: true });
     let inputJson = "";
@@ -127,9 +127,9 @@ describe("Anthropic tool input through PostgreSQL and replay", { skip: TEST_DATA
   test("a streamed tool input comes back byte for byte, so text built from it still matches", async () => {
     assert.equal(PIECES.join(""), TOOL_INPUT_JSON);
 
-    const recorder = createObsyra({ apiKey: server.apiKey, baseUrl: server.baseUrl });
+    const recorder = createReincarn8({ apiKey: server.apiKey, baseUrl: server.baseUrl });
     const recordingApi = fakeApi(toolCallStream, finalAnswer);
-    const recorded = await weatherAgent(recorder, wrapAnthropic(anthropic(recordingApi.fetch), { obsyra: recorder }));
+    const recorded = await weatherAgent(recorder, wrapAnthropic(anthropic(recordingApi.fetch), { reincarn8: recorder }));
     await recorder.flush();
     const { droppedSpans } = recorder.stats();
     await recorder.shutdown();
@@ -157,17 +157,17 @@ describe("Anthropic tool input through PostgreSQL and replay", { skip: TEST_DATA
           id: "toolu_1",
           name: "get_weather",
           input: { city: "Oslo", temp: 1, z: 1, a: [2.5, { y: 0, b: 100 }] },
-          "obsyra.input_json": TOOL_INPUT_JSON,
+          "reincarn8.input_json": TOOL_INPUT_JSON,
         },
       ],
     });
 
     // Replay from the second call: the stream and the tool are served from
     // the recording, the second call runs live.
-    const replayer = createObsyra({ apiKey: server.apiKey, baseUrl: server.baseUrl });
+    const replayer = createReincarn8({ apiKey: server.apiKey, baseUrl: server.baseUrl });
     const replayApi = fakeApi(finalAnswer);
     const result = await replayer.replay({ sourceTraceId: traceId, fromSpanId: answer?.spanId ?? "" }, () =>
-      weatherAgent(replayer, wrapAnthropic(anthropic(replayApi.fetch), { obsyra: replayer })),
+      weatherAgent(replayer, wrapAnthropic(anthropic(replayApi.fetch), { reincarn8: replayer })),
     );
     await replayer.shutdown();
 

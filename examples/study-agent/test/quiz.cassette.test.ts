@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 
-import { createObsyra } from "@obsyra/sdk";
-import { cassetteTest } from "@obsyra/sdk/testing";
+import { createReincarn8 } from "@reincarn8/sdk";
+import { cassetteTest } from "@reincarn8/sdk/testing";
 
 import { runQuiz } from "../src/agent";
 import { scriptedStudyModel } from "./scripted-model";
@@ -17,12 +17,12 @@ const scratch = mkdtempSync(path.join(tmpdir(), "study-agent-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 test("the study agent still quizzes from its notes as it recorded", async () => {
-  const at = createObsyra({ enabled: false });
+  const r8 = createReincarn8({ enabled: false });
   const { value, recorded, replay } = await cassetteTest({
-    obsyra: at,
+    reincarn8: r8,
     cassette: "test/cassettes/quiz.cassette.json",
     run: () =>
-      runQuiz(at, scriptedStudyModel(), "deadlocks", {
+      runQuiz(r8, scriptedStudyModel(), "deadlocks", {
         notesDir: path.resolve("notes"),
         outDir: path.join(scratch, "out"),
       }),

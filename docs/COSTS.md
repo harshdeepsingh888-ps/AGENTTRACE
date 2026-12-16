@@ -26,7 +26,7 @@ A span gets an estimate when all of these hold:
 - the price table has that model, for the span's `provider` (see
   [matching](#matching));
 - it is not a step a replay served from its recording or blocked:
-  `obsyra.replay.mode` is absent or `"live"`. A served step made no
+  `reincarn8.replay.mode` is absent or `"live"`. A served step made no
   call, so it costs nothing, and it stays without a cost.
 
 **A reported cost always wins.** A `costUsd` the client sends, `0`
@@ -99,7 +99,7 @@ provider's pair, each a whole number of tokens, adding up exactly to
 Otherwise (no split, one half of it, parts that do not add up, or both
 providers' pairs at once) every write is priced at the longest-lived
 write, so the estimate may be above the real cost, never below. The
-Obsyra SDKs record the split whenever the provider reports it
+Reincarn8 SDKs record the split whenever the provider reports it
 ([INGESTION_API.md](INGESTION_API.md#reserved-attributes)).
 
 OpenAI models before GPT-5.6 have no cache-write charge (the
@@ -123,8 +123,8 @@ token, cache reads and writes included:
 
 ### Service tiers and speed
 
-The span's `obsyra.llm.service_tier` (the tier the provider says
-served the call) and `obsyra.llm.speed` (Anthropic's speed mode) pick
+The span's `reincarn8.llm.service_tier` (the tier the provider says
+served the call) and `reincarn8.llm.speed` (Anthropic's speed mode) pick
 the prices:
 
 - **Standard**: the tier is absent, `"default"` or `"standard"`, and the
@@ -241,7 +241,7 @@ head)."
 
 ## Your own prices
 
-Set `OBSYRA_PRICES_FILE` to a JSON file with the same schema as the
+Set `REINCARN8_PRICES_FILE` to a JSON file with the same schema as the
 built-in table, for negotiated prices or models the table does not have:
 
 ```json
@@ -297,7 +297,7 @@ built-in table, for negotiated prices or models the table does not have:
   Without `input` and `output` in it, such prompts get no estimate.
 - `tiers` prices calls on other [service tiers](#service-tiers-and-speed),
   keyed by the tier as the provider reports it in
-  `obsyra.llm.service_tier`, or `"fast"` for Anthropic's fast speed.
+  `reincarn8.llm.service_tier`, or `"fast"` for Anthropic's fast speed.
   A tier name is lowercase letters, digits, `_` and `-`, 64 characters at
   most; `"default"` and `"standard"` are not allowed, as they are the
   entry's own prices. Each tier takes `input` and `output` (required),
@@ -319,7 +319,7 @@ JSON or does not follow the schema, the server does not start, and the
 error names the file and every field at fault:
 
 ```
-OBSYRA_PRICES_FILE (/etc/obsyra/prices.json) is not a valid prices file:
+REINCARN8_PRICES_FILE (/etc/reincarn8/prices.json) is not a valid prices file:
   - models[1].output is required
   - models[2].provider must be a lowercase provider name without dots, as spans name it up to the first "." (e.g. "openai")
 ```
@@ -331,7 +331,7 @@ the server after changing it.
 
 ## Turning it off
 
-`OBSYRA_ESTIMATE_COSTS=false` (or `0`) turns estimation off: spans
+`REINCARN8_ESTIMATE_COSTS=false` (or `0`) turns estimation off: spans
 keep the costs they report, and the rest have neither a cost nor a
 `costNote`. `true`, `1` or unset
 turns it on. Any other value stops the server at startup. A prices file
@@ -354,7 +354,7 @@ It does not know about:
   estimate, and a batch call that reports no tier is priced at standard
   rates;
 - the tier or speed of a call whose span does not say: it is priced as
-  standard. The Obsyra SDKs record what the response reports;
+  standard. The Reincarn8 SDKs record what the response reports;
 - data-residency and regional pricing (for example OpenAI's regional
   processing uplift, or Anthropic's US-only inference at 1.1×);
 - discounts, credits, committed-use or negotiated prices (use
@@ -368,7 +368,7 @@ It does not know about:
   prompt token is priced as uncached input;
 - usage counted another way: an exporter whose input tokens leave out the
   cached ones (Anthropic's API reports them apart) gets an estimate that
-  is too low, or none when the cache parts are the larger. The Obsyra
+  is too low, or none when the cache parts are the larger. The Reincarn8
   SDKs count the whole prompt, and the server corrects the one such
   exporter it knows (see
   [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp)).
@@ -394,5 +394,5 @@ It does not know about:
      leaves out OpenAI's Scale Tier and Anthropic's Priority Tier.
 2. Edit `prices.json`: set each changed entry's `verifiedOn` and the
    table's `tableDate` to the day you checked.
-3. Run the server tests: `npm test -w @obsyra/server`. They check the
+3. Run the server tests: `npm test -w @reincarn8/server`. They check the
    schema, the sources and the dates.

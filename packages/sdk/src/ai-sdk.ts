@@ -20,14 +20,14 @@ import type { JsonObject } from "./types";
  * a middleware that records every model call as an "llm" span, and
  * traceTools(), which records every tool execution as a "tool" span.
  *
- * The types below are the parts of the AI SDK's own types that Obsyra
+ * The types below are the parts of the AI SDK's own types that Reincarn8
  * reads, declared here so that this package's types import nothing from
- * the AI SDK. obsyraMiddleware() is assignable to the AI SDK's
+ * the AI SDK. reincarn8Middleware() is assignable to the AI SDK's
  * LanguageModelV4Middleware, and traceTools() returns the tool set it is
  * given, with the same type.
  */
 
-/** Options of obsyraMiddleware() and traceTools(). */
+/** Options of reincarn8Middleware() and traceTools(). */
 export type AiSdkOptions = LlmWrapperOptions;
 
 /** The parts of a language model (LanguageModelV4) the middleware reads. */
@@ -78,11 +78,11 @@ export interface AiSdkWrapOptions {
 }
 
 /**
- * The middleware obsyraMiddleware() returns: a LanguageModelV4Middleware.
+ * The middleware reincarn8Middleware() returns: a LanguageModelV4Middleware.
  * Each method returns what the model call returns (in a replay, a result
  * rebuilt from the recording).
  */
-export interface ObsyraMiddleware {
+export interface Reincarn8Middleware {
   readonly specificationVersion: "v4";
   wrapGenerate<R extends AiSdkGenerateResultLike>(
     options: AiSdkWrapOptions & { doGenerate: () => PromiseLike<R> },
@@ -98,10 +98,10 @@ export interface AiSdkToolLike {
 }
 
 /** SDK attributes of an AI SDK model call, read back in a replay. */
-export const AI_SDK_FINISH_REASON_ATTRIBUTE = "obsyra.ai_sdk.finish_reason";
-export const AI_SDK_USAGE_ATTRIBUTE = "obsyra.ai_sdk.usage";
-export const AI_SDK_RESPONSE_ATTRIBUTE = "obsyra.ai_sdk.response";
-export const AI_SDK_PROVIDER_METADATA_ATTRIBUTE = "obsyra.ai_sdk.provider_metadata";
+export const AI_SDK_FINISH_REASON_ATTRIBUTE = "reincarn8.ai_sdk.finish_reason";
+export const AI_SDK_USAGE_ATTRIBUTE = "reincarn8.ai_sdk.usage";
+export const AI_SDK_RESPONSE_ATTRIBUTE = "reincarn8.ai_sdk.response";
+export const AI_SDK_PROVIDER_METADATA_ATTRIBUTE = "reincarn8.ai_sdk.provider_metadata";
 
 /** The call options recorded as an llm span's input, in this order. */
 const INPUT_KEYS = [
@@ -150,13 +150,13 @@ function modelIdOf(model: AiSdkModelLike): string | undefined {
 
 /**
  * A copy of a prompt or a model output that can be recorded: bytes become
- * `{ "obsyra.bytes": length, "sha256": hex }` (the same bytes give the
+ * `{ "reincarn8.bytes": length, "sha256": hex }` (the same bytes give the
  * same input, without storing them), URLs their text, dates ISO strings.
  */
 export function recordableValue(value: unknown, depth = 0): unknown {
   if (value instanceof Uint8Array || value instanceof ArrayBuffer) {
     const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
-    return { "obsyra.bytes": bytes.byteLength, sha256: createHash("sha256").update(bytes).digest("hex") };
+    return { "reincarn8.bytes": bytes.byteLength, sha256: createHash("sha256").update(bytes).digest("hex") };
   }
   if (value instanceof URL) {
     return value.href;
@@ -648,10 +648,10 @@ function traced(tracer: Tracer | undefined): tracer is Tracer {
  * reaching the model.
  *
  * ```ts
- * const model = wrapLanguageModel({ model: openai("gpt-4.1"), middleware: obsyraMiddleware() });
+ * const model = wrapLanguageModel({ model: openai("gpt-4.1"), middleware: reincarn8Middleware() });
  * ```
  */
-export function obsyraMiddleware(options?: AiSdkOptions): ObsyraMiddleware {
+export function reincarn8Middleware(options?: AiSdkOptions): Reincarn8Middleware {
   return {
     specificationVersion: "v4",
 

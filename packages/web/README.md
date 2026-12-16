@@ -1,6 +1,6 @@
-# @obsyra/web
+# @reincarn8/web
 
-The Obsyra trace viewer: React, TypeScript and Vite, with React Router,
+The Reincarn8 trace viewer: React, TypeScript and Vite, with React Router,
 TanStack Query and Tailwind CSS.
 
 ## Develop
@@ -12,13 +12,13 @@ npm run dev:web        # from the root: Vite on http://localhost:5173
 ```
 
 Vite proxies `/v1` and `/health` to `http://localhost:4000` (set
-`OBSYRA_DEV_API_URL` to point it elsewhere), so the page and the API
+`REINCARN8_DEV_API_URL` to point it elsewhere), so the page and the API
 share an origin and no CORS setup is needed. Connect with the default
 server URL, which is the page's own origin.
 
 ```bash
-npm test -w @obsyra/web        # Vitest + Testing Library
-npm run build -w @obsyra/web   # production build in packages/web/dist
+npm test -w @reincarn8/web        # Vitest + Testing Library
+npm run build -w @reincarn8/web   # production build in packages/web/dist
 ```
 
 `npm start` from the root serves that build at http://localhost:4000. The

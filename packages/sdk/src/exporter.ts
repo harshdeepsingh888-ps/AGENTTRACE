@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 
 import type { Report } from "./report";
 import type {
-  ObsyraStats,
+  Reincarn8Stats,
   Clock,
   ExportedSpan,
   FetchLike,
@@ -53,7 +53,7 @@ export interface Exporter {
   enqueue(span: ExportedSpan): void;
   flush(): Promise<void>;
   shutdown(): Promise<void>;
-  stats(): ObsyraStats;
+  stats(): Reincarn8Stats;
 }
 
 interface QueuedSpan {
@@ -332,8 +332,8 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
         queue.length = 0;
         report(
           "unauthorized",
-          "The server rejected the API key (401). Obsyra stops sending spans; " +
-            "check OBSYRA_API_KEY",
+          "The server rejected the API key (401). Reincarn8 stops sending spans; " +
+            "check REINCARN8_API_KEY",
         );
         return;
       case "rejected":

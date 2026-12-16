@@ -1,8 +1,8 @@
 """The end-to-end tests' server: the TypeScript server from this repository, on its own database.
 
 Started once per session, and only when TEST_DATABASE_URL is set (use a database of its own, such as
-obsyra_test_py: it is migrated and given a project). Node runs it (npm ci first), on
-OBSYRA_E2E_PORT (default 4200).
+reincarn8_test_py: it is migrated and given a project). Node runs it (npm ci first), on
+REINCARN8_E2E_PORT (default 4200).
 """
 
 from __future__ import annotations

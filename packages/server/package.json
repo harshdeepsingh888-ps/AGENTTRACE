@@ -1,8 +1,8 @@
 {
-  "name": "@obsyra/server",
+  "name": "@reincarn8/server",
   "version": "0.1.0",
   "private": true,
-  "description": "Obsyra API server: span ingestion and trace queries",
+  "description": "Reincarn8 API server: span ingestion and trace queries",
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",

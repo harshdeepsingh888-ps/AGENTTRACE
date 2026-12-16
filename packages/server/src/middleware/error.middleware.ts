@@ -135,7 +135,7 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _request, resp
 
   if (status === 401) {
     // RFC 6750: tells clients which authentication scheme to retry with.
-    response.set("WWW-Authenticate", 'Bearer realm="obsyra"');
+    response.set("WWW-Authenticate", 'Bearer realm="reincarn8"');
   }
 
   response

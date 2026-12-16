@@ -106,7 +106,7 @@ describe("replayPlan", () => {
 test("replaySnippet fills in the ids as string literals", () => {
   expect(replaySnippet("0af7651916cd43dd8448eb211c80319c", "a000000000000003")).toBe(
     [
-      "const result = await at.replay(",
+      "const result = await r8.replay(",
       "  {",
       '    sourceTraceId: "0af7651916cd43dd8448eb211c80319c",',
       '    fromSpanId: "a000000000000003",',

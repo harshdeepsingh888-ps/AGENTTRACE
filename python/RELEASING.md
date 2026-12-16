@@ -12,7 +12,7 @@ same workflow runs the build, `twine check --strict` and the wheel smoke test, a
 
 **Names used below.** The package name and version come from `python/pyproject.toml` (`[project] name` and
 `version`). Nothing in the workflow names the package, so a rename only changes `pyproject.toml`. Below:
-- `<name>` is that name (today `obsyra`);
+- `<name>` is that name (today `reincarn8`);
 - `<owner>/<repo>` is this GitHub repository (today `harshdeepsingh888-ps/AGENTTRACE`).
 
 ## One-time setup (by hand)

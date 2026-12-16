@@ -1,6 +1,6 @@
 import { gunzipSync } from "node:zlib";
 
-import type { ExportedSpan, FetchLike } from "@obsyra/sdk";
+import type { ExportedSpan, FetchLike } from "@reincarn8/sdk";
 
 /** A transport that keeps every span the SDK sends and answers 200. */
 export function captureTransport(): { spans: ExportedSpan[]; fetch: FetchLike } {

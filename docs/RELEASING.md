@@ -1,8 +1,8 @@
 # Releasing
 
 Two packages are published to npm:
-- `@obsyra/sdk`;
-- `@obsyra/cli`.
+- `@reincarn8/sdk`;
+- `@reincarn8/cli`.
 
 The server, the web UI and the examples are private and ship from this repository only.
 
@@ -17,17 +17,17 @@ Every pull request also runs `npm publish --dry-run` for both packages (the `pub
 
 These steps are yours to do once, on npmjs.com and on your machine. Nothing in the repository can do them.
 
-1. **Create the `obsyra` npm organization.**
-   - At https://www.npmjs.com/org/create, create the organization `obsyra` (the free plan publishes public packages). Its scope is `@obsyra`.
+1. **Create the `reincarn8` npm organization.**
+   - At https://www.npmjs.com/org/create, create the organization `reincarn8` (the free plan publishes public packages). Its scope is `@reincarn8`.
    - Turn on two-factor authentication on your npm account.
 2. **Create each package once, with a placeholder.** npm configures a trusted publisher per package, and a package must exist first. A placeholder version keeps `0.2.0` free for the workflow, so the first real release has provenance too. You need npm 11.5.1 or later (`npm install --global npm@11`). In an empty folder outside the repository:
 
    ```bash
    npm login
    npm init -y
-   npm pkg set name=@obsyra/sdk version=0.0.1-bootstrap.0 description="Placeholder before the first release"
+   npm pkg set name=@reincarn8/sdk version=0.0.1-bootstrap.0 description="Placeholder before the first release"
    npm publish --access public --tag bootstrap
-   npm pkg set name=@obsyra/cli
+   npm pkg set name=@reincarn8/cli
    npm publish --access public --tag bootstrap
    ```
 
@@ -50,8 +50,8 @@ These steps are yours to do once, on npmjs.com and on your machine. Nothing in t
 5. **Mark the placeholders deprecated**, once the first real release is out:
 
    ```bash
-   npm deprecate @obsyra/sdk@0.0.1-bootstrap.0 "Placeholder; use 0.2.0 or later"
-   npm deprecate @obsyra/cli@0.0.1-bootstrap.0 "Placeholder; use 0.2.0 or later"
+   npm deprecate @reincarn8/sdk@0.0.1-bootstrap.0 "Placeholder; use 0.2.0 or later"
+   npm deprecate @reincarn8/cli@0.0.1-bootstrap.0 "Placeholder; use 0.2.0 or later"
    ```
 
 ## Each release
@@ -60,7 +60,7 @@ These steps are yours to do once, on npmjs.com and on your machine. Nothing in t
    - Both packages move together.
    - Set `version` in `packages/sdk/package.json` and `packages/cli/package.json`.
    - Set `SDK_VERSION` in `packages/sdk/src/version.ts`; a test checks that it matches.
-   - Set the examples' `@obsyra/sdk` dependency.
+   - Set the examples' `@reincarn8/sdk` dependency.
    - Then run `npm install` at the root, so that `package-lock.json` follows.
 2. **Update the changelog.** In `CHANGELOG.md`, move the TypeScript SDK entries (and anything else this release ships) from `## [Unreleased]` into a new `## [<version>] - <YYYY-MM-DD>` section below it, as [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) does.
 3. **Check everything** on a clean checkout of `master`, with a disposable PostgreSQL database in `TEST_DATABASE_URL`:
@@ -75,15 +75,15 @@ These steps are yours to do once, on npmjs.com and on your machine. Nothing in t
    ```
 
    `test:pack` packs both packages, installs the tarballs in an empty project, and checks:
-   - ESM and CommonJS imports of `@obsyra/sdk` and `@obsyra/sdk/testing`;
+   - ESM and CommonJS imports of `@reincarn8/sdk` and `@reincarn8/sdk/testing`;
    - the types under `nodenext` and `bundler` resolution;
-   - that the `obsyra` bin runs.
+   - that the `reincarn8` bin runs.
 
 4. **Look at what will be published:**
 
    ```bash
-   npm pack --dry-run -w @obsyra/sdk
-   npm pack --dry-run -w @obsyra/cli
+   npm pack --dry-run -w @reincarn8/sdk
+   npm pack --dry-run -w @reincarn8/cli
    ```
 
    Each tarball holds only `dist/`, `README.md`, `LICENSE` and `package.json`.
@@ -95,7 +95,7 @@ These steps are yours to do once, on npmjs.com and on your machine. Nothing in t
    git push origin v0.2.0
    ```
 
-   The Release workflow checks that the tag matches both packages' versions, and runs the typecheck, build, tests and pack test. Then its publish job waits in the `npm` environment: open the run under the repository's **Actions** tab, choose **Review deployments**, and approve it. It then publishes `@obsyra/sdk` and `@obsyra/cli` with provenance. To stop a release, reject it there instead. If it fails before publishing, fix the problem, delete the tag (`git push origin :refs/tags/v0.2.0` and `git tag -d v0.2.0`), and tag again.
+   The Release workflow checks that the tag matches both packages' versions, and runs the typecheck, build, tests and pack test. Then its publish job waits in the `npm` environment: open the run under the repository's **Actions** tab, choose **Review deployments**, and approve it. It then publishes `@reincarn8/sdk` and `@reincarn8/cli` with provenance. To stop a release, reject it there instead. If it fails before publishing, fix the problem, delete the tag (`git push origin :refs/tags/v0.2.0` and `git tag -d v0.2.0`), and tag again.
 7. **Create a GitHub release** from the tag, with the changelog section as its notes.
 
 ## Not automatic

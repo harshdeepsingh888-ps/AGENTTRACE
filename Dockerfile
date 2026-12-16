@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 #
-# The Obsyra server, with the web UI, on Node 22:
-#   docker build -t obsyra .
+# The Reincarn8 server, with the web UI, on Node 22:
+#   docker build -t reincarn8 .
 # Run it with docker-compose.full.yml, or see docs/SELF_HOSTING.md.
 
 # Build: every workspace's dependencies, then the server and the UI.
@@ -17,7 +17,7 @@ COPY examples/study-agent/package.json examples/study-agent/
 RUN npm ci --no-audit --no-fund
 COPY packages/server packages/server
 COPY packages/web packages/web
-RUN npm run build -w @obsyra/server -w @obsyra/web
+RUN npm run build -w @reincarn8/server -w @reincarn8/web
 
 # Run: the server's production dependencies, its compiled code, the
 # migrations and the built UI. No dev tools, no sources, no .env.
@@ -32,7 +32,7 @@ COPY packages/server/package.json packages/server/
 COPY packages/web/package.json packages/web/
 COPY examples/basic-agent/package.json examples/basic-agent/
 COPY examples/study-agent/package.json examples/study-agent/
-RUN npm ci --omit=dev --workspace @obsyra/server --no-audit --no-fund \
+RUN npm ci --omit=dev --workspace @reincarn8/server --no-audit --no-fund \
  && npm cache clean --force
 COPY packages/server/migrations packages/server/migrations
 COPY --from=build /app/packages/server/dist packages/server/dist

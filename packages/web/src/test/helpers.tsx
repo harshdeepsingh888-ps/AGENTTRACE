@@ -11,7 +11,7 @@ import {
 } from "../connection/storage";
 import { routes } from "../routes";
 
-export const TEST_BASE_URL = "http://obsyra.test";
+export const TEST_BASE_URL = "http://reincarn8.test";
 export const TEST_KEY = "at_test_0123456789abcdef";
 
 export function memoryStorage(initial: Record<string, string> = {}): KeyValueStorage & {

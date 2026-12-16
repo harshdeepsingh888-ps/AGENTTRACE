@@ -159,7 +159,7 @@ describe("Replay from here", () => {
     expect(within(dialog).getByTestId("replay-served")).toHaveTextContent(
       "1 step (200 tokens, $0.000039) will be served from the recording.",
     );
-    const code = within(dialog).getByText(/at\.replay\(/);
+    const code = within(dialog).getByText(/r8\.replay\(/);
     expect(code.textContent).toContain(`  {\n    sourceTraceId: "${TRACE_ID}",\n    fromSpanId: "a000000000000003",\n  },`);
     expect(code.textContent).toContain("console.log(result.traceId, result.divergences);");
 

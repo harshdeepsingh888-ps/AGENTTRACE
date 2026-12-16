@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// The packages as npm would publish them: packs @obsyra/sdk and
-// @obsyra/cli (built first: npm run build), installs both tarballs in
+// The packages as npm would publish them: packs @reincarn8/sdk and
+// @reincarn8/cli (built first: npm run build), installs both tarballs in
 // an empty temp project, and checks
-// - the SDK and @obsyra/sdk/testing import from ESM and require from CJS,
-//   and share one tracer (cassetteTest accepts an Obsyra the main entry made);
+// - the SDK and @reincarn8/sdk/testing import from ESM and require from CJS,
+//   and share one tracer (cassetteTest accepts a Reincarn8 the main entry made);
 // - the types resolve under TypeScript's nodenext and bundler resolution;
-// - the obsyra bin runs.
+// - the reincarn8 bin runs.
 //
 //   node scripts/pack-test.mjs
 import { execFileSync } from "node:child_process";
@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WINDOWS = process.platform === "win32";
-const dir = mkdtempSync(path.join(tmpdir(), "obsyra-pack-"));
+const dir = mkdtempSync(path.join(tmpdir(), "reincarn8-pack-"));
 
 function run(command, args, cwd = dir) {
   // A shell on Windows for npm and npx only, to find npm.cmd and the .cmd
@@ -53,25 +53,25 @@ try {
   });
 
   const check = `
-    const at = sdk.createObsyra({ enabled: false });
-    if (typeof sdk.obsyraMiddleware !== "function" || typeof sdk.wrapOpenAI !== "function") throw new Error("SDK exports missing");
+    const at = sdk.createReincarn8({ enabled: false });
+    if (typeof sdk.reincarn8Middleware !== "function" || typeof sdk.wrapOpenAI !== "function") throw new Error("SDK exports missing");
     const recorded = await at.record(() => at.trace("pack", async () => 42));
     if (recorded.outcome.value !== 42 || recorded.cassette.spans.length !== 1) throw new Error("at.record");
     let error;
     try {
-      await testing.cassetteTest({ obsyra: at, cassette: "missing.cassette.json", record: "none", run: () => 1 });
+      await testing.cassetteTest({ reincarn8: at, cassette: "missing.cassette.json", record: "none", run: () => 1 });
     } catch (caught) { error = caught; }
     if (!(error instanceof testing.CassetteTestError)) throw new Error("cassetteTest did not throw CassetteTestError: " + error);
     console.log("SDK " + sdk.SDK_VERSION);
   `;
   step("ESM import", () => {
-    writeFileSync(path.join(dir, "esm.mjs"), `import * as sdk from "@obsyra/sdk";\nimport * as testing from "@obsyra/sdk/testing";\n${check}`);
+    writeFileSync(path.join(dir, "esm.mjs"), `import * as sdk from "@reincarn8/sdk";\nimport * as testing from "@reincarn8/sdk/testing";\n${check}`);
     return run(process.execPath, ["esm.mjs"]).trim();
   });
   step("CJS require", () => {
     writeFileSync(
       path.join(dir, "cjs.cjs"),
-      `const sdk = require("@obsyra/sdk");\nconst testing = require("@obsyra/sdk/testing");\n(async () => {${check}})().catch((e) => { console.error(e); process.exit(1); });`,
+      `const sdk = require("@reincarn8/sdk");\nconst testing = require("@reincarn8/sdk/testing");\n(async () => {${check}})().catch((e) => { console.error(e); process.exit(1); });`,
     );
     return run(process.execPath, ["cjs.cjs"]).trim();
   });
@@ -80,11 +80,11 @@ try {
     writeFileSync(
       path.join(dir, "types.mts"),
       [
-        'import { createObsyra, obsyraMiddleware, type Cassette } from "@obsyra/sdk";',
-        'import { cassetteTest, CassetteTestError, type CassetteTestOptions } from "@obsyra/sdk/testing";',
-        "const at = createObsyra({ enabled: false });",
-        "const options: CassetteTestOptions<number> = { obsyra: at, cassette: 'x.cassette.json', run: () => 1 };",
-        "export const used: unknown[] = [obsyraMiddleware, cassetteTest, CassetteTestError, options, null as Cassette | null];",
+        'import { createReincarn8, reincarn8Middleware, type Cassette } from "@reincarn8/sdk";',
+        'import { cassetteTest, CassetteTestError, type CassetteTestOptions } from "@reincarn8/sdk/testing";',
+        "const at = createReincarn8({ enabled: false });",
+        "const options: CassetteTestOptions<number> = { reincarn8: at, cassette: 'x.cassette.json', run: () => 1 };",
+        "export const used: unknown[] = [reincarn8Middleware, cassetteTest, CassetteTestError, options, null as Cassette | null];",
         "",
       ].join("\n"),
     );
@@ -94,10 +94,10 @@ try {
     run(process.execPath, [tsc, "--module", "esnext", "--moduleResolution", "bundler", ...common]);
   });
 
-  step("obsyra --help", () => {
-    const help = run("npx", ["--no-install", "obsyra", "--help"]);
-    if (!help.includes("obsyra pull <traceId>")) throw new Error(`unexpected help:\n${help}`);
-    return run("npx", ["--no-install", "obsyra", "--version"]).trim();
+  step("reincarn8 --help", () => {
+    const help = run("npx", ["--no-install", "reincarn8", "--help"]);
+    if (!help.includes("reincarn8 pull <traceId>")) throw new Error(`unexpected help:\n${help}`);
+    return run("npx", ["--no-install", "reincarn8", "--version"]).trim();
   });
   console.log("pack test OK");
 } finally {
