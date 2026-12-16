@@ -182,6 +182,7 @@ If you ran it before the rename:
 
 #### Changed
 
+- The SDK and the CLI use the server at `http://127.0.0.1:4000` by default, not `http://localhost:4000`, like the Python SDK. `localhost` can resolve to `::1` first, and the server listens on IPv4 only by default. (#47)
 - `ReplayOptions.fromSpanId` is optional. Leaving it out replays the whole run. (#6)
   - **Type change:** `ReplayResult.fromSpanId` is now `string | null`, and `ReplayResult.reachedReplayPoint` is `boolean | null`. Both are `null` for a full replay.
   - Code that reads either field as a non-null value needs a check.

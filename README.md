@@ -347,7 +347,7 @@ npx reincarn8 inspect <file>        # the span tree, in the terminal
 `pull` reads the key from your shell, not from `.env`: run
 `export REINCARN8_API_KEY=at_...` first, or
 `$env:REINCARN8_API_KEY = "at_..."` in PowerShell. Set `REINCARN8_BASE_URL`
-too if the server isn't at `http://localhost:4000`.
+too if the server isn't at `http://127.0.0.1:4000`.
 
 > **Note:** `@reincarn8/sdk` and `@reincarn8/cli` are not published to npm yet, so use them from a clone for now.
 
@@ -498,9 +498,9 @@ Every field, limit and status code is in
 | `TEST_DATABASE_URL` | unset | Database for the integration and end-to-end tests. They are skipped when this is unset |
 | `REINCARN8_PERF` | unset | With `1`, the server's 2,000-span diff timing test holds its strict bound, a 300 ms median, instead of the default 2,000 ms. Use it on a quiet machine |
 | `REINCARN8_API_KEY` | unset | The SDK's API key. Read by the SDK and `npm run example` |
-| `REINCARN8_BASE_URL` | `http://localhost:4000`; in Python, `http://127.0.0.1:4000` | The server the SDK sends spans to |
+| `REINCARN8_BASE_URL` | `http://127.0.0.1:4000` | The server the SDK sends spans to |
 | `REINCARN8_UI_DIR` | `packages/web/dist` | The built viewer the server serves |
-| `REINCARN8_DEV_API_URL` | `http://localhost:4000` | Where `npm run dev:web` proxies `/v1` |
+| `REINCARN8_DEV_API_URL` | `http://127.0.0.1:4000` | Where `npm run dev:web` proxies `/v1` |
 
 ## How Reincarn8 compares
 

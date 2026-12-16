@@ -9,5 +9,9 @@ export function serverUrl(env: NodeJS.ProcessEnv = process.env): string {
  * separately, and the README opens it at localhost.
  */
 export function viewerUrl(env: NodeJS.ProcessEnv = process.env): string {
-  return serverUrl(env).replace("://127.0.0.1", "://localhost");
+  const url = new URL(serverUrl(env));
+  if (url.hostname === "127.0.0.1") {
+    url.hostname = "localhost";
+  }
+  return url.href.replace(/\/+$/, "");
 }

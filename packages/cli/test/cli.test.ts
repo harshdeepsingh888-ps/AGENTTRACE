@@ -99,6 +99,7 @@ test("--help and --version exit 0; no command prints the help and exits 2", asyn
   const help = await run(["--help"]);
   assert.equal(help.code, 0);
   assert.match(help.stdout, /reincarn8 pull <traceId> \[-o <file>\]/);
+  assert.match(help.stdout, /REINCARN8_BASE_URL   the server \(default http:\/\/127\.0\.0\.1:4000\)/);
   assert.match(help.stdout, /REINCARN8_API_KEY/);
 
   const version = await run(["--version"]);

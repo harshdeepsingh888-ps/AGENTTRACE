@@ -7,7 +7,7 @@ import { readCassette, renderTree, slug } from "./cassette";
 declare const CLI_VERSION: string | undefined;
 const VERSION = typeof CLI_VERSION === "string" ? CLI_VERSION : "0.0.0";
 
-const DEFAULT_BASE_URL = "http://localhost:4000";
+const DEFAULT_BASE_URL = "http://127.0.0.1:4000"; // not localhost: see the SDK's options.ts
 const TRACE_ID = /^[0-9a-f]{32}$/;
 
 /** Exit codes: 0 done, 1 the command failed, 2 it was called wrongly. */

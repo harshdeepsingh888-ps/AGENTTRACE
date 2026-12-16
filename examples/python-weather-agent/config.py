@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 # Not localhost: the server listens on IPv4 only by default, and Windows tries localhost as ::1 first, which
 # adds about 2 seconds to every request.
@@ -35,7 +36,11 @@ def base_url() -> str:
 def viewer_url() -> str:
     """The web UI's address: the server's, but always localhost rather than 127.0.0.1. A browser keeps
     the viewer's API key for each of those separately, and the READMEs open it at localhost."""
-    return base_url().replace("://127.0.0.1", "://localhost", 1)
+    url = urlsplit(base_url())
+    if url.hostname != "127.0.0.1":
+        return base_url()
+    port = "" if url.port is None else f":{url.port}"
+    return url._replace(netloc=f"localhost{port}").geturl()
 
 
 def api_key() -> str:

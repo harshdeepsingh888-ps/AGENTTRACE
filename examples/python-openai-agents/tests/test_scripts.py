@@ -55,5 +55,13 @@ def test_the_api_is_called_at_127_0_0_1_and_the_viewer_opened_at_localhost(monke
     assert config.base_url() == "http://127.0.0.1:4000"
     assert config.viewer_url() == "http://localhost:4000"
 
-    monkeypatch.setenv("REINCARN8_BASE_URL", "https://traces.example.com/")
-    assert config.base_url() == config.viewer_url() == "https://traces.example.com"
+    monkeypatch.setenv("REINCARN8_BASE_URL", "http://127.0.0.1:4100/")
+    assert config.viewer_url() == "http://localhost:4100"
+
+
+@pytest.mark.parametrize(
+    "url", ["https://traces.example.com", "http://127.0.0.10:4000", "http://127.0.0.1.nip.io", "https://traces.example.com/at"]
+)
+def test_another_servers_address_is_used_as_it_is(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REINCARN8_BASE_URL", f"{url}/")
+    assert config.base_url() == config.viewer_url() == url
