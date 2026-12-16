@@ -12,7 +12,7 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 ### Renamed from AgentTrace
 
 The project was called AgentTrace and is now **Obsyra**. Nothing had been published, so the old names are gone,
-with no aliases. Every entry below uses the new names.
+with no aliases. Every entry below uses the new names. (#33)
 
 | What | Before | Now |
 | --- | --- | --- |
