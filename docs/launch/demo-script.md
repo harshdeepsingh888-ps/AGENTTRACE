@@ -6,6 +6,7 @@ A screen recording that shows record, replay and diff, then traces as tests. The
 
 **Before recording:**
 - The stack is up (`docker compose -f docker-compose.full.yml up -d --build --wait`).
+- `npm install` has run.
 - A key is in `REINCARN8_API_KEY`.
 - The viewer is open at http://localhost:4000 with the key pasted in.
 - The terminal font is large, and the browser window is 1440×900.
@@ -17,7 +18,7 @@ A screen recording that shows record, replay and diff, then traces as tests. The
 | 0:25–0:40 | Viewer: the trace list, open the new trace, click the red `get_weather` span | "Here's the run. The span tree shows the timeout, its error and its input." |
 | 0:40–0:55 | Terminal: `npm run replay -w examples/basic-agent -- <traceId>` | "Now replay from that failed call, with the API fixed. The model call before it is served from the recording: zero tokens, zero network. Everything from the failure on runs live." |
 | 0:55–1:10 | Viewer: open the diff link the script printed, then click "Jump to first divergence" | "The diff lines the two runs up: one step served, the tool flipped from error to ok, and the retry is gone." |
-| 1:10–1:25 | Editor: `examples/basic-agent/test/weather.cassette.test.ts`. Then the terminal: `npm run test:replay -w examples/basic-agent`, passing | "The same recording is a test. It replays offline in CI and fails when the agent makes a different call or answers differently." |
+| 1:10–1:25 | Editor: `examples/basic-agent/test/weather.cassette.test.ts`. Then the terminal: `npm run test:replay -w examples/basic-agent`, passing | "A recording is also a test. This one replays offline in CI and fails when the agent makes a different call or answers differently." |
 | 1:25–1:30 | The README's 60-second quickstart | "Self-hosted, MIT, one Docker Compose file. Link below." |
 
 **Retakes:**
@@ -27,7 +28,7 @@ A screen recording that shows record, replay and diff, then traces as tests. The
   docker compose -f docker-compose.full.yml down -v
   ```
 
-  Then bring it up again and create a new key.
+  Then bring it up again and create a new key. Set it in `REINCARN8_API_KEY` and paste it into the viewer: the old one no longer works.
 - Trace IDs differ on every run: copy the one the example prints.
 
 ## Regenerating the visuals
@@ -41,7 +42,7 @@ npm run demo:capture
 
 It needs Docker and Playwright's Chromium (`npx playwright install chromium`,
 once), or another Chromium or Chrome named by `REINCARN8_CAPTURE_CHROMIUM`
-(see below), and takes about a minute and a half. No ffmpeg: the GIF is encoded in
+(see below), and takes about a minute. No ffmpeg: the GIF is encoded in
 JavaScript with gifenc. The script:
 - starts a throwaway PostgreSQL container, `reincarn8-demo-capture`, and the
   server from source on a free port;
