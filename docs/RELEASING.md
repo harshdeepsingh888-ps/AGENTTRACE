@@ -32,12 +32,55 @@ These steps are yours to do once, on npmjs.com and on your machine. Nothing in t
    ```
 
    The `bootstrap` dist-tag keeps the placeholder off `latest`.
-3. **Create the `npm` environment on GitHub.** In the repository, open **Settings → Environments → New environment**, name it `npm`, and set:
+3. **Reserve the name `reincarn8`**, from your own npm account, not from the workflow. Without it, `npx reincarn8` in a project that does not have `@reincarn8/cli` would run whatever package someone else published under that name. In another empty folder outside the repository, create three files.
+
+   `package.json`:
+
+   ```json
+   {
+     "name": "reincarn8",
+     "version": "0.0.1",
+     "description": "Placeholder: the Reincarn8 command line is @reincarn8/cli",
+     "license": "MIT",
+     "repository": {
+       "type": "git",
+       "url": "git+https://github.com/harshdeepsingh888-ps/reincarn8.git"
+     },
+     "bin": { "reincarn8": "index.js" }
+   }
+   ```
+
+   `index.js`:
+
+   ```js
+   #!/usr/bin/env node
+   console.error("The Reincarn8 command line is @reincarn8/cli. Install it in your project, then run this again:");
+   console.error("  npm install --save-dev @reincarn8/cli");
+   process.exit(1);
+   ```
+
+   `README.md`:
+
+   ```markdown
+   # reincarn8
+
+   This package is a placeholder. The Reincarn8 command line is
+   [@reincarn8/cli](https://www.npmjs.com/package/@reincarn8/cli):
+
+       npm install --save-dev @reincarn8/cli
+   ```
+
+   Then publish it:
+
+   ```bash
+   npm publish --access public
+   ```
+4. **Create the `npm` environment on GitHub.** In the repository, open **Settings → Environments → New environment**, name it `npm`, and set:
    - **Required reviewers:** yourself, and anyone else who may approve a release. Leave **Prevent self-review** off if you are the only reviewer, or nobody can approve your own tag.
    - **Deployment branches and tags:** **Selected branches and tags**, with a tag rule `v*`, so only a release tag can use it.
 
    Required reviewers need a public repository, or a GitHub plan that offers them for private ones. Without them, the environment still works, but the publish job starts without waiting.
-4. **Configure the trusted publisher** on both packages, last, and **only when you are ready to push the release tag within 2 days**. npm expires a new trusted publisher that has not published successfully within 2 days. If that happens, delete it and add it again with the same values, then release within 2 days ([npm docs](https://docs.npmjs.com/trusted-publishers)). Once the first publish has worked, it stays.
+5. **Configure the trusted publisher** on both packages, last, and **only when you are ready to push the release tag within 2 days**. npm expires a new trusted publisher that has not published successfully within 2 days. If that happens, delete it and add it again with the same values, then release within 2 days ([npm docs](https://docs.npmjs.com/trusted-publishers)). Once the first publish has worked, it stays.
 
    On npmjs.com, open the package, then **Settings → Trusted publishing → GitHub Actions**, and enter:
 
