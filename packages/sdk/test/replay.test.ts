@@ -704,7 +704,7 @@ test("a served span's subtree is skipped, and its children are not missing calls
 // Setup
 // ---------------------------------------------------------------------
 
-test("at.replay rejects with ReplaySetupError, before fn runs, for bad options", async () => {
+test("r8.replay rejects with ReplaySetupError, before fn runs, for bad options", async () => {
   const source = await recordWeather();
   const { at } = createTestTrace();
   let ran = 0;
@@ -822,7 +822,7 @@ test("a recording made without captureContent cannot serve, but can replay from 
   assert.deepEqual(agent.calls, { chat: 2, weather: 1, email: 1, notify: 0 });
 });
 
-test("at.replay inside a trace replays as a trace of its own", async () => {
+test("r8.replay inside a trace replays as a trace of its own", async () => {
   const source = await recordWeather();
   const { at, sent } = createTestTrace();
   const result = await at.trace("harness", () =>
@@ -840,7 +840,7 @@ test("at.replay inside a trace replays as a trace of its own", async () => {
   assert.equal(attribute(root, REPLAY_SOURCE_TRACE_ATTRIBUTE), source.cassette.trace.traceId);
 });
 
-test("at.replay inside a replay rejects with nested_replay", async () => {
+test("r8.replay inside a replay rejects with nested_replay", async () => {
   const source = await recordWeather();
   const { at } = createTestTrace();
   const agent = weatherAgent(at, { weather: () => "sunny" });
@@ -996,7 +996,7 @@ test("in a full replay, every divergence is before", async () => {
   );
 });
 
-test("at.record returns the first trace fn started as a cassette, without an API key", async () => {
+test("r8.record returns the first trace fn started as a cassette, without an API key", async () => {
   const at = keyless();
   const recorded = await at.record(() => weatherAgent(at, { weather: timeoutOnFirstCall }).run(QUESTION));
 
@@ -1027,7 +1027,7 @@ test("at.record returns the first trace fn started as a cassette, without an API
   assert.equal(agent.calls.weather, 0);
 });
 
-test("at.record waits for spans that end after fn returned", async () => {
+test("r8.record waits for spans that end after fn returned", async () => {
   const at = keyless();
   let release = () => {};
   const recording = at.record(() =>
@@ -1045,7 +1045,7 @@ test("at.record waits for spans that end after fn returned", async () => {
   );
 });
 
-test("at.record rejects when fn starts no trace, and inside a replay", async () => {
+test("r8.record rejects when fn starts no trace, and inside a replay", async () => {
   const at = keyless();
   await rejectsWithSetup(at.record(() => "no trace"), "invalid_cassette");
   const source = await recordWeather();

@@ -121,13 +121,13 @@ export interface ReplayStep {
   durationMs: number | null;
 }
 
-/** What at.record returns. */
+/** What r8.record returns. */
 export interface RecordResult<T> {
   /** The recorded trace, as GET /v1/traces/:traceId/cassette would return it. */
   cassette: Cassette;
   /** The recorded trace: the first root span fn started. */
   traceId: string;
-  /** What fn returned or threw. at.record itself only rejects for setup errors. */
+  /** What fn returned or threw. r8.record itself only rejects for setup errors. */
   outcome: { ok: true; value: T } | { ok: false; error: unknown };
 }
 
@@ -137,7 +137,7 @@ export interface ReplayResult<T> {
   sourceTraceId: string;
   /** The replay point; null for a full replay (no fromSpanId). */
   fromSpanId: string | null;
-  /** What fn returned or threw. at.replay itself only rejects for setup errors. */
+  /** What fn returned or threw. r8.replay itself only rejects for setup errors. */
   outcome: { ok: true; value: T } | { ok: false; error: unknown };
   /** Whether the replay point started (ran live); null for a full replay. */
   reachedReplayPoint: boolean | null;

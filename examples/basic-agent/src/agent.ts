@@ -78,8 +78,8 @@ export interface RunAgentOptions {
 /**
  * agent → llm (asks for the weather tool) → tool (times out) → tool
  * (retried, succeeds) → llm (answers). Every step is a span: the agent
- * through at.trace, the LLM calls through wrapOpenAI, the tool through
- * at.wrap. The tool is kind "tool", so a replay serves it from the
+ * through r8.trace, the LLM calls through wrapOpenAI, the tool through
+ * r8.wrap. The tool is kind "tool", so a replay serves it from the
  * recording before the replay point and never repeats it by accident.
  */
 export async function runAgent(

@@ -158,7 +158,7 @@ export interface SessionSettings {
 }
 
 /**
- * One at.replay: the recorded trace, indexed for matching, and everything
+ * One r8.replay: the recorded trace, indexed for matching, and everything
  * decided while the replayed function runs. Pure: no I/O, no timers; the
  * tracer asks it about each span as the span starts.
  */

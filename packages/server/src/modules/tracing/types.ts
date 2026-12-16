@@ -192,7 +192,7 @@ export interface TraceSummary {
   /** When a new span last arrived. Retries of stored spans do not change it. */
   updatedAt: string;
   /**
-   * Set when the trace is a replay recorded by the SDK's at.replay: from
+   * Set when the trace is a replay recorded by the SDK's r8.replay: from
    * its root span's reincarn8.replay.source_trace_id and
    * reincarn8.replay.from_span_id attributes. Null otherwise.
    */

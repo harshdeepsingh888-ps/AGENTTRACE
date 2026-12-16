@@ -18,7 +18,7 @@ export interface SpanOptions {
   /** Extra key/value data, ideally with OpenTelemetry attribute names. */
   attributes?: Record<string, unknown>;
   /**
-   * What at.replay does with this span before the replay point: "cache"
+   * What r8.replay does with this span before the replay point: "cache"
    * serves the recorded result without calling fn, "rerun" calls fn again.
    * By default llm, tool and retrieval spans are served and agent and
    * function spans run again. Outside a replay it does nothing.
@@ -183,8 +183,8 @@ export interface Reincarn8 {
    * Runs fn live and returns the first trace it started as a cassette,
    * the one the server would return for it, once every span of that trace
    * has ended. Needs no API key or server: the trace is also sent when the
-   * Reincarn8 has one. Rejects only with ReplaySetupError: inside at.replay
-   * or another at.record, or when fn started no trace. See docs/TESTING.md.
+   * Reincarn8 has one. Rejects only with ReplaySetupError: inside r8.replay
+   * or another r8.record, or when fn started no trace. See docs/TESTING.md.
    */
   record<T>(fn: () => T | Promise<T>): Promise<RecordResult<Awaited<T>>>;
 }

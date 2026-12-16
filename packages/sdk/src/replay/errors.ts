@@ -1,7 +1,7 @@
 import type { ReplayDivergence, ReplaySetupErrorCode } from "./types";
 
 /**
- * at.replay could not start: the only error at.replay rejects with, before
+ * r8.replay could not start: the only error r8.replay rejects with, before
  * the replayed function runs. `code` says why.
  */
 export class ReplaySetupError extends Error {

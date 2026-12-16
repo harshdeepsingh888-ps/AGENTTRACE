@@ -14,12 +14,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Checks at.replay's arguments. Throws ReplaySetupError invalid_options:
+ * Checks r8.replay's arguments. Throws ReplaySetupError invalid_options:
  * replay is opt-in, so a mistake in calling it is reported rather than
  * silently ignored, unlike the SDK's other options.
  */
 export function readReplayOptions(options: unknown, fn: unknown): ReadReplayOptions {
-  const invalid = (message: string) => new ReplaySetupError("invalid_options", `at.replay: ${message}`);
+  const invalid = (message: string) => new ReplaySetupError("invalid_options", `r8.replay: ${message}`);
   if (!isRecord(options)) {
     throw invalid("the first argument must be an options object");
   }
