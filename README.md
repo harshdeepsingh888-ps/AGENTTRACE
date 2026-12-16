@@ -81,7 +81,15 @@ a scripted model, so no model API key is needed.
    a link to the diff page, which shows the two runs side by side.
 
 To run from source instead, with the server in watch mode, follow the
-next section.
+next section. First stop this server, which uses the same port, and clear
+its key, which would be used instead of the one in `.env`:
+
+```bash
+docker compose -f docker-compose.full.yml stop
+unset REINCARN8_API_KEY
+```
+
+In PowerShell, clear the key with `Remove-Item Env:REINCARN8_API_KEY`.
 
 ## Quickstart
 
