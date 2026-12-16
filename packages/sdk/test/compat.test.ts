@@ -102,7 +102,7 @@ interface ExpectedLlmSpan {
   inputTokens: number | undefined;
   outputTokens: number | undefined;
   output: unknown;
-  /** The stream was abandoned: agenttrace.stream.incomplete is set. */
+  /** The stream was abandoned: obsyra.stream.incomplete is set. */
   incomplete?: boolean;
 }
 
@@ -330,7 +330,7 @@ describe("openai chat.completions.create", () => {
   test("non-streaming", async () => {
     const { at, sent } = createTestTrace();
     const api = fakeApi(json(COMPLETION));
-    const client = wrapOpenAI(openAI(api.fetch), { agentTrace: at });
+    const client = wrapOpenAI(openAI(api.fetch), { obsyra: at });
 
     const completion = await client.chat.completions.create({ model: GPT, messages: [{ role: "user", content: "Hi" }] });
 
@@ -343,7 +343,7 @@ describe("openai chat.completions.create", () => {
 
   test(".withResponse()", async () => {
     const { at, sent } = createTestTrace();
-    const client = wrapOpenAI(openAI(fakeApi(json(COMPLETION)).fetch), { agentTrace: at });
+    const client = wrapOpenAI(openAI(fakeApi(json(COMPLETION)).fetch), { obsyra: at });
 
     const { data, response, request_id } = await client.chat.completions
       .create({ model: GPT, messages: [{ role: "user", content: "Hi" }] })
@@ -358,7 +358,7 @@ describe("openai chat.completions.create", () => {
   test("a stream read with for await", async () => {
     const { at, sent } = createTestTrace();
     const api = fakeApi(chatStream());
-    const client = wrapOpenAI(openAI(api.fetch), { agentTrace: at });
+    const client = wrapOpenAI(openAI(api.fetch), { obsyra: at });
 
     const stream = await client.chat.completions.create(STREAM_REQUEST);
     const chunks = await readAll(stream);
@@ -374,7 +374,7 @@ describe("openai chat.completions.create", () => {
 
   test("a stream read through toReadableStream()", async () => {
     const { at, sent } = createTestTrace();
-    const client = wrapOpenAI(openAI(fakeApi(chatStream()).fetch), { agentTrace: at });
+    const client = wrapOpenAI(openAI(fakeApi(chatStream()).fetch), { obsyra: at });
 
     const stream = await client.chat.completions.create(STREAM_REQUEST);
     const decoder = new TextDecoder();
@@ -390,7 +390,7 @@ describe("openai chat.completions.create", () => {
 
   test("a stream split with tee(), both branches read", async () => {
     const { at, sent } = createTestTrace();
-    const client = wrapOpenAI(openAI(fakeApi(chatStream()).fetch), { agentTrace: at });
+    const client = wrapOpenAI(openAI(fakeApi(chatStream()).fetch), { obsyra: at });
 
     const stream = await client.chat.completions.create(STREAM_REQUEST);
     const [left, right] = stream.tee();
@@ -403,7 +403,7 @@ describe("openai chat.completions.create", () => {
 
   test("a stream abandoned with break is marked incomplete", async () => {
     const { at, sent } = createTestTrace();
-    const client = wrapOpenAI(openAI(fakeApi(chatStream()).fetch), { agentTrace: at });
+    const client = wrapOpenAI(openAI(fakeApi(chatStream()).fetch), { obsyra: at });
 
     const stream = await client.chat.completions.create(STREAM_REQUEST);
     const received: unknown[] = [];
@@ -429,7 +429,7 @@ describe("openai chat.completions.create", () => {
 
   test("the chat.completions.stream() helper", async () => {
     const { at, sent } = createTestTrace();
-    const client = wrapOpenAI(openAI(fakeApi(chatStream()).fetch), { agentTrace: at });
+    const client = wrapOpenAI(openAI(fakeApi(chatStream()).fetch), { obsyra: at });
 
     const runner = client.chat.completions.stream({
       model: GPT,
@@ -451,7 +451,7 @@ describe("openai chat.completions.create", () => {
       ...COMPLETION,
       choices: [{ ...COMPLETION.choices[0], message: { role: "assistant", content: '{"city":"Oslo"}', refusal: null } }],
     };
-    const client = wrapOpenAI(openAI(fakeApi(json(structured)).fetch), { agentTrace: at });
+    const client = wrapOpenAI(openAI(fakeApi(json(structured)).fetch), { obsyra: at });
 
     const completion = await client.chat.completions.parse({
       model: GPT,
@@ -482,7 +482,7 @@ describe("openai chat.completions.create", () => {
 
   test(".asResponse(): the body is left for the caller; the span ends without output", async () => {
     const { at, sent } = createTestTrace();
-    const client = wrapOpenAI(openAI(fakeApi(json(COMPLETION)).fetch), { agentTrace: at });
+    const client = wrapOpenAI(openAI(fakeApi(json(COMPLETION)).fetch), { obsyra: at });
 
     const response = await client.chat.completions
       .create({ model: GPT, messages: [{ role: "user", content: "Hi" }] })
@@ -504,7 +504,7 @@ describe("openai chat.completions.create", () => {
     const body = {
       error: { message: "The model `nope` does not exist", type: "invalid_request_error", param: "model", code: "model_not_found" },
     };
-    const client = wrapOpenAI(openAI(fakeApi(json(body, 400)).fetch), { agentTrace: at });
+    const client = wrapOpenAI(openAI(fakeApi(json(body, 400)).fetch), { obsyra: at });
 
     let caught: unknown;
     await client.chat.completions.create({ model: "nope", messages: [] }).catch((error: unknown) => {
@@ -535,7 +535,7 @@ describe("openai chat.completions.create", () => {
 describe("openai responses.create", () => {
   test("non-streaming", async () => {
     const { at, sent } = createTestTrace();
-    const client = wrapOpenAI(openAI(fakeApi(json(RESPONSE)).fetch), { agentTrace: at });
+    const client = wrapOpenAI(openAI(fakeApi(json(RESPONSE)).fetch), { obsyra: at });
 
     const response = await client.responses.create({ model: RESPONSES_MODEL, input: "Say hi" });
 
@@ -549,7 +549,7 @@ describe("openai responses.create", () => {
 
   test("streaming: output, model and usage come from response.completed", async () => {
     const { at, sent } = createTestTrace();
-    const client = wrapOpenAI(openAI(fakeApi(sse(RESPONSE_EVENTS)).fetch), { agentTrace: at });
+    const client = wrapOpenAI(openAI(fakeApi(sse(RESPONSE_EVENTS)).fetch), { obsyra: at });
 
     const stream = await client.responses.create({ model: RESPONSES_MODEL, input: "Say hi", stream: true });
     const events = await readAll(stream);
@@ -563,7 +563,7 @@ describe("openai responses.create", () => {
 
   test("streaming, abandoned before response.completed: the text so far, marked incomplete", async () => {
     const { at, sent } = createTestTrace();
-    const client = wrapOpenAI(openAI(fakeApi(sse(RESPONSE_EVENTS)).fetch), { agentTrace: at });
+    const client = wrapOpenAI(openAI(fakeApi(sse(RESPONSE_EVENTS)).fetch), { obsyra: at });
 
     const stream = await client.responses.create({ model: RESPONSES_MODEL, input: "Say hi", stream: true });
     let seen = 0;
@@ -588,7 +588,7 @@ describe("openai responses.create", () => {
 
   test("the responses.stream() helper", async () => {
     const { at, sent } = createTestTrace();
-    const client = wrapOpenAI(openAI(fakeApi(sse(RESPONSE_EVENTS)).fetch), { agentTrace: at });
+    const client = wrapOpenAI(openAI(fakeApi(sse(RESPONSE_EVENTS)).fetch), { obsyra: at });
 
     const stream = client.responses.stream({ model: RESPONSES_MODEL, input: "Say hi" });
     const deltas: string[] = [];
@@ -602,7 +602,7 @@ describe("openai responses.create", () => {
 
   test("the responses.parse() helper", async () => {
     const { at, sent } = createTestTrace();
-    const client = wrapOpenAI(openAI(fakeApi(json(RESPONSE)).fetch), { agentTrace: at });
+    const client = wrapOpenAI(openAI(fakeApi(json(RESPONSE)).fetch), { obsyra: at });
 
     const parsed = await client.responses.parse({ model: RESPONSES_MODEL, input: "Say hi" });
 
@@ -622,7 +622,7 @@ describe("openai responses.create", () => {
       error: { code: "server_error", message: "The model failed to respond" },
     };
     const events = [RESPONSE_EVENTS[0] as SseEvent, responseEvent("response.failed", { response: failed }, 1)];
-    const client = wrapOpenAI(openAI(fakeApi(sse(events)).fetch), { agentTrace: at });
+    const client = wrapOpenAI(openAI(fakeApi(sse(events)).fetch), { obsyra: at });
 
     const received = await readAll(
       await client.responses.create({ model: RESPONSES_MODEL, input: "Say hi", stream: true }),
@@ -644,7 +644,7 @@ describe("anthropic messages.create", () => {
   test("non-streaming", async () => {
     const { at, sent } = createTestTrace();
     const api = fakeApi(json(MESSAGE));
-    const client = wrapAnthropic(anthropic(api.fetch), { agentTrace: at });
+    const client = wrapAnthropic(anthropic(api.fetch), { obsyra: at });
 
     const reply = await client.messages.create(CLAUDE_REQUEST);
 
@@ -657,7 +657,7 @@ describe("anthropic messages.create", () => {
 
   test(".withResponse()", async () => {
     const { at, sent } = createTestTrace();
-    const client = wrapAnthropic(anthropic(fakeApi(json(MESSAGE)).fetch), { agentTrace: at });
+    const client = wrapAnthropic(anthropic(fakeApi(json(MESSAGE)).fetch), { obsyra: at });
 
     const { data, response } = await client.messages.create(CLAUDE_REQUEST).withResponse();
 
@@ -668,7 +668,7 @@ describe("anthropic messages.create", () => {
 
   test(".asResponse(): the body is left for the caller; the span ends without output", async () => {
     const { at, sent } = createTestTrace();
-    const client = wrapAnthropic(anthropic(fakeApi(json(MESSAGE)).fetch), { agentTrace: at });
+    const client = wrapAnthropic(anthropic(fakeApi(json(MESSAGE)).fetch), { obsyra: at });
 
     const response = await client.messages.create(CLAUDE_REQUEST).asResponse();
 
@@ -684,7 +684,7 @@ describe("anthropic messages.create", () => {
 
   test("a stream read with for await", async () => {
     const { at, sent } = createTestTrace();
-    const client = wrapAnthropic(anthropic(fakeApi(sse(MESSAGE_EVENTS)).fetch), { agentTrace: at });
+    const client = wrapAnthropic(anthropic(fakeApi(sse(MESSAGE_EVENTS)).fetch), { obsyra: at });
 
     const stream = await client.messages.create({ ...CLAUDE_REQUEST, stream: true });
     const events = await readAll(stream);
@@ -698,7 +698,7 @@ describe("anthropic messages.create", () => {
 
   test("a stream split with tee(), both branches read", async () => {
     const { at, sent } = createTestTrace();
-    const client = wrapAnthropic(anthropic(fakeApi(sse(MESSAGE_EVENTS)).fetch), { agentTrace: at });
+    const client = wrapAnthropic(anthropic(fakeApi(sse(MESSAGE_EVENTS)).fetch), { obsyra: at });
 
     const stream = await client.messages.create({ ...CLAUDE_REQUEST, stream: true });
     const [left, right] = stream.tee();
@@ -711,7 +711,7 @@ describe("anthropic messages.create", () => {
 
   test("the messages.stream() helper", async () => {
     const { at, sent } = createTestTrace();
-    const client = wrapAnthropic(anthropic(fakeApi(sse(MESSAGE_EVENTS)).fetch), { agentTrace: at });
+    const client = wrapAnthropic(anthropic(fakeApi(sse(MESSAGE_EVENTS)).fetch), { obsyra: at });
 
     const stream = client.messages.stream(CLAUDE_REQUEST);
     const texts: string[] = [];
@@ -731,7 +731,7 @@ describe("anthropic beta.messages.create", () => {
   test("non-streaming", async () => {
     const { at, sent } = createTestTrace();
     const api = fakeApi(json(MESSAGE));
-    const client = wrapAnthropic(anthropic(api.fetch), { agentTrace: at });
+    const client = wrapAnthropic(anthropic(api.fetch), { obsyra: at });
 
     const reply = await client.beta.messages.create({ ...CLAUDE_REQUEST, betas: ["context-management-2025-06-27"] });
 
@@ -744,7 +744,7 @@ describe("anthropic beta.messages.create", () => {
 
   test("the beta.messages.stream() helper", async () => {
     const { at, sent } = createTestTrace();
-    const client = wrapAnthropic(anthropic(fakeApi(sse(MESSAGE_EVENTS)).fetch), { agentTrace: at });
+    const client = wrapAnthropic(anthropic(fakeApi(sse(MESSAGE_EVENTS)).fetch), { obsyra: at });
 
     const final = await client.beta.messages.stream(CLAUDE_REQUEST).finalMessage();
 
@@ -764,7 +764,7 @@ describe("anthropic beta.messages.create", () => {
     );
     const answer = message([{ type: "text", text: "It is 14°C in Oslo." }], "end_turn", "msg_turn_2");
     const api = fakeApi(json(toolUse), json(answer));
-    const client = wrapAnthropic(anthropic(api.fetch), { agentTrace: at });
+    const client = wrapAnthropic(anthropic(api.fetch), { obsyra: at });
     const getWeather = betaTool({
       name: "get_weather",
       description: "Current weather for a city",
@@ -829,7 +829,7 @@ describe("anthropic beta tool runner, streaming", () => {
           streamedTurn("msg_turn_1", { type: "tool_use", id: "toolu_1", name: "get_weather", input: { city: "Oslo" } }, "tool_use"),
           streamedTurn("msg_turn_2", { type: "text", text: "It is 14°C in Oslo." }, "end_turn"),
         );
-        const client = wrapAnthropic(anthropic(api.fetch), { agentTrace: at });
+        const client = wrapAnthropic(anthropic(api.fetch), { obsyra: at });
         const getWeather = betaTool({
           name: "get_weather",
           description: "Current weather for a city",

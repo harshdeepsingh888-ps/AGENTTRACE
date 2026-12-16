@@ -83,7 +83,7 @@ describe("Connect", () => {
     expect(alert).not.toHaveTextContent(TEST_KEY);
   });
 
-  test("a URL that is not an AgentTrace server is called a wrong URL", async () => {
+  test("a URL that is not an Obsyra server is called a wrong URL", async () => {
     for (const handler of [
       () => new Response("<!doctype html><title>Some app</title>", { status: 200 }),
       () => jsonResponse({ error: { code: "NOT_FOUND", message: "Route not found" } }, 404),
@@ -95,7 +95,7 @@ describe("Connect", () => {
       await submit(TEST_BASE_URL, TEST_KEY);
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        /does not look like an AgentTrace server/,
+        /does not look like an Obsyra server/,
       );
       expect(storage.data.size).toBe(0);
       view.unmount();
@@ -117,7 +117,7 @@ describe("Connect", () => {
 });
 
 describe("describeConnectError for a server on another origin", () => {
-  const unreachable = new ApiError("network", "Could not reach the AgentTrace server.", null);
+  const unreachable = new ApiError("network", "Could not reach the Obsyra server.", null);
 
   test("the viewer a server serves can reach only that server", () => {
     const message = describeConnectError(unreachable, "http://other.test:4000", "http://localhost:4000", true);

@@ -1,5 +1,5 @@
 {
-  "format": "agenttrace.cassette",
+  "format": "obsyra.cassette",
   "version": 1,
   "exportedAt": "2026-12-13T15:24:41.058Z",
   "trace": {
@@ -22,7 +22,7 @@
       "endTime": "2026-12-13T15:24:41.055Z",
       "status": "ok",
       "attributes": {
-        "agenttrace.output.source": "set_output"
+        "obsyra.output.source": "set_output"
       },
       "model": null,
       "provider": null,
@@ -48,7 +48,7 @@
       "endTime": "2026-12-13T15:24:40.980Z",
       "status": "ok",
       "attributes": {
-        "agenttrace.ai_sdk.usage": {
+        "obsyra.ai_sdk.usage": {
           "inputTokens": {
             "total": 120,
             "noCache": 120,
@@ -61,7 +61,7 @@
             "reasoning": 0
           }
         },
-        "agenttrace.ai_sdk.finish_reason": {
+        "obsyra.ai_sdk.finish_reason": {
           "unified": "tool-calls",
           "raw": "tool_calls"
         },
@@ -69,7 +69,7 @@
           "tool-calls"
         ],
         "gen_ai.response.id": "resp-call-1",
-        "agenttrace.ai_sdk.response": {
+        "obsyra.ai_sdk.response": {
           "id": "resp-call-1",
           "modelId": "llama3.1",
           "timestamp": "2026-05-01T09:00:00.000Z"
@@ -222,7 +222,7 @@
       "endTime": "2026-12-13T15:24:41.034Z",
       "status": "ok",
       "attributes": {
-        "agenttrace.ai_sdk.usage": {
+        "obsyra.ai_sdk.usage": {
           "inputTokens": {
             "total": 120,
             "noCache": 120,
@@ -235,7 +235,7 @@
             "reasoning": 0
           }
         },
-        "agenttrace.ai_sdk.finish_reason": {
+        "obsyra.ai_sdk.finish_reason": {
           "unified": "tool-calls",
           "raw": "tool_calls"
         },
@@ -243,7 +243,7 @@
           "tool-calls"
         ],
         "gen_ai.response.id": "resp-call-2",
-        "agenttrace.ai_sdk.response": {
+        "obsyra.ai_sdk.response": {
           "id": "resp-call-2",
           "modelId": "llama3.1",
           "timestamp": "2026-05-01T09:00:00.000Z"
@@ -423,7 +423,7 @@
       "endTime": "2026-12-13T15:24:41.041Z",
       "status": "ok",
       "attributes": {
-        "agenttrace.ai_sdk.usage": {
+        "obsyra.ai_sdk.usage": {
           "inputTokens": {
             "total": 120,
             "noCache": 120,
@@ -436,7 +436,7 @@
             "reasoning": 0
           }
         },
-        "agenttrace.ai_sdk.finish_reason": {
+        "obsyra.ai_sdk.finish_reason": {
           "unified": "tool-calls",
           "raw": "tool_calls"
         },
@@ -444,7 +444,7 @@
           "tool-calls"
         ],
         "gen_ai.response.id": "resp-call-3",
-        "agenttrace.ai_sdk.response": {
+        "obsyra.ai_sdk.response": {
           "id": "resp-call-3",
           "modelId": "llama3.1",
           "timestamp": "2026-05-01T09:00:00.000Z"
@@ -668,7 +668,7 @@
       "endTime": "2026-12-13T15:24:41.051Z",
       "status": "ok",
       "attributes": {
-        "agenttrace.ai_sdk.usage": {
+        "obsyra.ai_sdk.usage": {
           "inputTokens": {
             "total": 120,
             "noCache": 120,
@@ -681,7 +681,7 @@
             "reasoning": 0
           }
         },
-        "agenttrace.ai_sdk.finish_reason": {
+        "obsyra.ai_sdk.finish_reason": {
           "unified": "stop",
           "raw": "stop"
         },
@@ -689,7 +689,7 @@
           "stop"
         ],
         "gen_ai.response.id": "resp-quiz",
-        "agenttrace.ai_sdk.response": {
+        "obsyra.ai_sdk.response": {
           "id": "resp-quiz",
           "modelId": "llama3.1",
           "timestamp": "2026-05-01T09:00:01.000Z"

@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { createAgentTrace } from "@agenttrace/sdk";
+import { createObsyra } from "@obsyra/sdk";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 
 import { runQuiz } from "./agent";
@@ -11,7 +11,7 @@ import { runQuiz } from "./agent";
 //   STUDY_AGENT_BASE_URL  default http://localhost:11434/v1
 //   STUDY_AGENT_MODEL     default llama3.1
 //   STUDY_AGENT_API_KEY   optional (Ollama needs none)
-// AGENTTRACE_API_KEY (from .env too) sends the trace to AgentTrace.
+// OBSYRA_API_KEY (from .env too) sends the trace to Obsyra.
 
 try {
   process.loadEnvFile(path.resolve("../../.env"));
@@ -25,7 +25,7 @@ const modelId = process.env.STUDY_AGENT_MODEL || "llama3.1";
 const provider = createOpenAICompatible({ name: "ollama", baseURL, apiKey: process.env.STUDY_AGENT_API_KEY || undefined });
 
 async function main(): Promise<void> {
-  const at = createAgentTrace();
+  const at = createObsyra();
   try {
     const { quiz, traceId } = await runQuiz(at, provider(modelId), topic, {
       notesDir: path.resolve("notes"),

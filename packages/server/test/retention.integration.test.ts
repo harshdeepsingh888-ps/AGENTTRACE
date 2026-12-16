@@ -42,7 +42,7 @@ async function run(file: string, args: string[], env: NodeJS.ProcessEnv): Promis
 }
 
 describe("retention settings", () => {
-  test("AGENTTRACE_RETENTION_DAYS: unset, empty or 0 keeps traces forever; otherwise whole days", () => {
+  test("OBSYRA_RETENTION_DAYS: unset, empty or 0 keeps traces forever; otherwise whole days", () => {
     assert.equal(parseRetentionDays(undefined), null);
     assert.equal(parseRetentionDays(""), null);
     assert.equal(parseRetentionDays(" 0 "), null);
@@ -51,7 +51,7 @@ describe("retention settings", () => {
     for (const bad of ["-1", "1.5", "30d", "abc", "36501", "1e3"]) {
       assert.throws(
         () => parseRetentionDays(bad),
-        { message: `Invalid AGENTTRACE_RETENTION_DAYS value: ${bad} (expected a whole number of days from 0 to 36500)` },
+        { message: `Invalid OBSYRA_RETENTION_DAYS value: ${bad} (expected a whole number of days from 0 to 36500)` },
         bad,
       );
     }
@@ -72,16 +72,16 @@ describe("retention settings", () => {
     );
   });
 
-  test("a bad AGENTTRACE_RETENTION_DAYS stops the server at startup with one line", async () => {
+  test("a bad OBSYRA_RETENTION_DAYS stops the server at startup with one line", async () => {
     const { code, output } = await run("server.ts", [], {
-      AGENTTRACE_RETENTION_DAYS: "thirty",
-      DATABASE_URL: "postgres://postgres:postgres@127.0.0.1:9/agenttrace",
+      OBSYRA_RETENTION_DAYS: "thirty",
+      DATABASE_URL: "postgres://postgres:postgres@127.0.0.1:9/obsyra",
       PORT: "4998",
     });
     assert.equal(code, 1, output);
     assert.equal(
       output.trim(),
-      "AgentTrace did not start: Invalid AGENTTRACE_RETENTION_DAYS value: thirty (expected a whole number of days from 0 to 36500)",
+      "Obsyra did not start: Invalid OBSYRA_RETENTION_DAYS value: thirty (expected a whole number of days from 0 to 36500)",
     );
   });
 });
@@ -422,8 +422,8 @@ describe(
               wire(source, "a000000000000001", OLD),
               wire(source, "a000000000000002", OLD),
               wire(replay, "b000000000000001", NEW, {
-                "agenttrace.replay.source_trace_id": replayOf.traceId,
-                "agenttrace.replay.from_span_id": replayOf.spanId,
+                "obsyra.replay.source_trace_id": replayOf.traceId,
+                "obsyra.replay.from_span_id": replayOf.spanId,
               }),
             ],
           }),

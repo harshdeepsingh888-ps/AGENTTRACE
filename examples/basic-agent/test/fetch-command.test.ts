@@ -9,26 +9,26 @@ import { fetchCommand } from "../src/fetch-command";
 
 const URL = "http://localhost:4000/v1/traces/e1d55672316a44ac0881f7b9636d65bb";
 
-test("Linux and macOS get curl with the shell's $AGENTTRACE_API_KEY", () => {
+test("Linux and macOS get curl with the shell's $OBSYRA_API_KEY", () => {
   for (const platform of ["linux", "darwin"] as const) {
     assert.equal(
       fetchCommand(URL, platform, {}),
-      `curl -H "Authorization: Bearer $AGENTTRACE_API_KEY" ${URL}`,
+      `curl -H "Authorization: Bearer $OBSYRA_API_KEY" ${URL}`,
     );
   }
 });
 
-test("Windows gets curl.exe with $env:AGENTTRACE_API_KEY, which PowerShell reads", () => {
+test("Windows gets curl.exe with $env:OBSYRA_API_KEY, which PowerShell reads", () => {
   assert.equal(
     fetchCommand(URL, "win32", {}),
-    `curl.exe -H "Authorization: Bearer $env:AGENTTRACE_API_KEY" ${URL}`,
+    `curl.exe -H "Authorization: Bearer $env:OBSYRA_API_KEY" ${URL}`,
   );
 });
 
 test("Git Bash on Windows (MSYSTEM is set) gets the POSIX form", () => {
   assert.equal(
     fetchCommand(URL, "win32", { MSYSTEM: "MINGW64" }),
-    `curl -H "Authorization: Bearer $AGENTTRACE_API_KEY" ${URL}`,
+    `curl -H "Authorization: Bearer $OBSYRA_API_KEY" ${URL}`,
   );
 });
 
@@ -52,7 +52,7 @@ test(
       );
       // Not spawnSync: it would block this process, and the server with it.
       const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
-        env: { ...process.env, AGENTTRACE_API_KEY: "at_shell_key" },
+        env: { ...process.env, OBSYRA_API_KEY: "at_shell_key" },
       });
       let stdout = "";
       child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));

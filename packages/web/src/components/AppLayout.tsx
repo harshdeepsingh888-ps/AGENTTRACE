@@ -11,7 +11,7 @@ export function AppLayout() {
         <div className="mx-auto flex h-12 max-w-[1600px] items-center gap-4 px-4">
           <Link to="/" className="flex items-center gap-2 font-semibold">
             <img src="/favicon.svg" alt="" className="h-5 w-5" />
-            AgentTrace
+            Obsyra
           </Link>
           <span className="truncate text-xs text-gray-500 dark:text-gray-400" title="Connected server">
             {connection?.baseUrl}

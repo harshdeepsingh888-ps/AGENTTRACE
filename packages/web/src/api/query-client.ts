@@ -4,7 +4,7 @@ import { isApiError } from "./client";
 
 /**
  * Retries only failures that might pass on a second try (no response, or a
- * 5xx), once. A 401, 404 or a non-AgentTrace answer will not change.
+ * 5xx), once. A 401, 404 or a non-Obsyra answer will not change.
  */
 function shouldRetry(failureCount: number, error: unknown): boolean {
   if (failureCount >= 1 || !isApiError(error)) {

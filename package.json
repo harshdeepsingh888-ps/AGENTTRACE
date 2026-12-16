@@ -1,5 +1,5 @@
 {
-  "name": "agenttrace",
+  "name": "obsyra",
   "version": "0.1.0",
   "private": true,
   "description": "Visual debugger for AI and LLM pipelines",
@@ -12,21 +12,21 @@
     "packages/web"
   ],
   "scripts": {
-    "dev": "npm run dev -w @agenttrace/server",
-    "dev:web": "npm run dev -w @agenttrace/web",
-    "start": "npm run start -w @agenttrace/server",
-    "db:migrate": "npm run db:migrate -w @agenttrace/server",
-    "keys:create": "npm run keys:create -w @agenttrace/server --",
-    "traces:prune": "npm run traces:prune -w @agenttrace/server --",
+    "dev": "npm run dev -w @obsyra/server",
+    "dev:web": "npm run dev -w @obsyra/web",
+    "start": "npm run start -w @obsyra/server",
+    "db:migrate": "npm run db:migrate -w @obsyra/server",
+    "keys:create": "npm run keys:create -w @obsyra/server --",
+    "traces:prune": "npm run traces:prune -w @obsyra/server --",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present && npm run test:actions",
     "test:actions": "node --test actions/replay-tests/summary.test.mjs",
     "test:pack": "node scripts/pack-test.mjs",
     "self-host:smoke": "node scripts/self-host-smoke.mjs",
-    "test:e2e": "npm run test:e2e -w @agenttrace/web",
+    "test:e2e": "npm run test:e2e -w @obsyra/web",
     "demo:capture": "node scripts/capture-demo.mjs",
-    "example": "npm run start -w @agenttrace/example-basic-agent"
+    "example": "npm run start -w @obsyra/example-basic-agent"
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"

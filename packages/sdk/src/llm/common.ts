@@ -1,11 +1,11 @@
 import type { SpanReplay } from "../replay/session";
 import { safeGet } from "../serialize";
 import { getDefaultTracer, tracerOf, type RecordingSpan, type Tracer } from "../tracer";
-import type { AgentTrace } from "../types";
+import type { Obsyra } from "../types";
 import { recordedNumber, recordedString, replayStream, servedApiPromise, type RecordedLlmCall } from "./replay";
 
 /** Set on an abandoned stream's span: the consumer stopped before the end. */
-export const STREAM_INCOMPLETE_ATTRIBUTE = "agenttrace.stream.incomplete";
+export const STREAM_INCOMPLETE_ATTRIBUTE = "obsyra.stream.incomplete";
 export const RESPONSE_ID_ATTRIBUTE = "gen_ai.response.id";
 export const FINISH_REASONS_ATTRIBUTE = "gen_ai.response.finish_reasons";
 /** Prompt tokens read from the provider's prompt cache: a part of the span's inputTokens. */
@@ -21,23 +21,23 @@ export const OPENAI_CACHE_CREATION_30M_TOKENS_ATTRIBUTE = "openai.usage.cache_cr
 /** OpenAI: the part of the cache write kept for 12 hours. */
 export const OPENAI_CACHE_CREATION_12H_TOKENS_ATTRIBUTE = "openai.usage.cache_creation.ttl_12h_input_tokens";
 /** The service tier the provider says served the call ("default", "flex", "priority", "standard", ...). */
-export const SERVICE_TIER_ATTRIBUTE = "agenttrace.llm.service_tier";
+export const SERVICE_TIER_ATTRIBUTE = "obsyra.llm.service_tier";
 /** Anthropic: the speed mode the provider says served the call ("standard" or "fast"). */
-export const SPEED_ATTRIBUTE = "agenttrace.llm.speed";
+export const SPEED_ATTRIBUTE = "obsyra.llm.speed";
 
 /**
  * Marks a method this SDK wrapped. Symbol.for, so an ESM and a CJS copy
  * of the SDK loaded side by side still see each other's mark.
  */
-const WRAPPED_MARK = Symbol.for("agenttrace.llm.wrapped");
+const WRAPPED_MARK = Symbol.for("obsyra.llm.wrapped");
 
 export interface LlmWrapperOptions {
   /**
-   * The AgentTrace that records the calls. Defaults to the most recently
+   * The Obsyra that records the calls. Defaults to the most recently
    * created one, looked up at call time, so wrapping before
-   * createAgentTrace() is fine.
+   * createObsyra() is fine.
    */
-  agentTrace?: AgentTrace;
+  obsyra?: Obsyra;
 }
 
 /**
@@ -179,9 +179,9 @@ export function replayServiceTier(call: RecordedLlmCall): { service_tier?: strin
 }
 
 export function resolveTracer(options: LlmWrapperOptions | undefined): Tracer | undefined {
-  const agentTrace = options?.agentTrace;
-  // tracerOf() of something that is not an AgentTrace is undefined: untraced.
-  return agentTrace === undefined ? getDefaultTracer() : tracerOf(agentTrace);
+  const obsyra = options?.obsyra;
+  // tracerOf() of something that is not an Obsyra is undefined: untraced.
+  return obsyra === undefined ? getDefaultTracer() : tracerOf(obsyra);
 }
 
 /**
@@ -486,7 +486,7 @@ export function serveLlmCall(
       },
     };
   }
-  const error = replay.error ?? new Error("agenttrace: replay refused this call");
+  const error = replay.error ?? new Error("obsyra: replay refused this call");
   span.end({ ok: false, error });
   return { ok: false, error };
 }

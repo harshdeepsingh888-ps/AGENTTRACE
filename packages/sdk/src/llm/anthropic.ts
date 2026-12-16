@@ -43,7 +43,7 @@ export interface AnthropicClientLike {
  * and key order. A replayed stream sends this text again, so code that
  * keeps the streamed text gets the same bytes. Never handed to user code.
  */
-export const TOOL_INPUT_JSON_KEY = "agenttrace.input_json";
+export const TOOL_INPUT_JSON_KEY = "obsyra.input_json";
 
 const CACHE_READ_TOKENS = CACHE_READ_TOKENS_ATTRIBUTE;
 const CACHE_CREATION_TOKENS = CACHE_CREATION_TOKENS_ATTRIBUTE;

@@ -1,8 +1,8 @@
 {
-  "name": "@agenttrace/web",
+  "name": "@obsyra/web",
   "version": "0.1.0",
   "private": true,
-  "description": "The AgentTrace trace viewer",
+  "description": "The Obsyra trace viewer",
   "type": "module",
   "scripts": {
     "dev": "vite",

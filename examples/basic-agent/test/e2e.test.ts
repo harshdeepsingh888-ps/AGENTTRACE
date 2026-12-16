@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
-import { createAgentTrace } from "@agenttrace/sdk";
+import { createObsyra } from "@obsyra/sdk";
 
 import type { SpanNode, TraceDetail } from "../../../packages/server/src/modules/tracing/types";
 import { MODEL, runAgent } from "../src/agent";
@@ -28,7 +28,7 @@ describe("the example agent, end to end", { skip: TEST_DATABASE_URL === undefine
   });
 
   test("the trace reads back with its tree, statuses, token totals and order", async () => {
-    const at = createAgentTrace({ apiKey, baseUrl });
+    const at = createObsyra({ apiKey, baseUrl });
     const { traceId, answer } = await runAgent(at, createFakeOpenAI());
     await at.shutdown();
     assert.deepEqual(at.stats(), { queuedSpans: 0, exportedSpans: 5, droppedSpans: 0 });

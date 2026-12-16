@@ -14,5 +14,5 @@ test("SDK_VERSION is the version in package.json", () => {
 });
 
 test("the User-Agent names the SDK and its version", () => {
-  assert.equal(USER_AGENT, `agenttrace-sdk-js/${SDK_VERSION}`);
+  assert.equal(USER_AGENT, `obsyra-sdk-js/${SDK_VERSION}`);
 });

@@ -1,6 +1,6 @@
 name: Release
 
-# Publishes @agenttrace/sdk and @agenttrace/cli to npm when a v* tag is
+# Publishes @obsyra/sdk and @obsyra/cli to npm when a v* tag is
 # pushed, with npm trusted publishing: GitHub's OIDC token proves which
 # workflow is publishing, so no npm token is stored anywhere, and npm adds
 # a provenance attestation. The trusted publisher configured on npmjs.com
@@ -56,7 +56,7 @@ jobs:
     # starts, and so before it can get an OIDC token for npm.
     environment:
       name: npm
-      url: https://www.npmjs.com/package/@agenttrace/sdk
+      url: https://www.npmjs.com/package/@obsyra/sdk
     permissions:
       contents: read
       id-token: write
@@ -71,5 +71,5 @@ jobs:
       - run: npm --version
       - run: npm ci
       - run: npm run build
-      - run: npm publish --provenance -w @agenttrace/sdk
-      - run: npm publish --provenance -w @agenttrace/cli
+      - run: npm publish --provenance -w @obsyra/sdk
+      - run: npm publish --provenance -w @obsyra/cli

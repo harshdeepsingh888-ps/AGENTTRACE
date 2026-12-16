@@ -183,7 +183,7 @@ test("POST /v1/spans without an API key is a 401 and stores nothing", async (t) 
 
   assert.equal(response.status, 401);
   assert.equal(errorCode(response), "UNAUTHORIZED");
-  assert.equal(response.headers.get("www-authenticate"), 'Bearer realm="agenttrace"');
+  assert.equal(response.headers.get("www-authenticate"), 'Bearer realm="obsyra"');
   assert.equal(api.repository.ingestCalls.length, 0);
 });
 
@@ -992,7 +992,7 @@ test("payloads=false returns the same tree without input, output and attributes"
         startTime: "2026-01-01T00:00:02.500Z",
         endTime: "2026-01-01T00:00:02.600Z",
         input: null,
-        attributes: { "gen_ai.request.temperature": 0.2, "agenttrace.replay.mode": "cached" },
+        attributes: { "gen_ai.request.temperature": 0.2, "obsyra.replay.mode": "cached" },
       }),
     ],
   });
@@ -1020,7 +1020,7 @@ test("payloads=false returns the same tree without input, output and attributes"
     const { hasInput, hasOutput, payloadBytes, replayMode, children: outlineChildren, ...outlineRest } = node;
     assert.deepEqual(outlineRest, rest);
     // The one attribute an outline keeps.
-    assert.equal(replayMode, (attributes as Record<string, unknown>)["agenttrace.replay.mode"] ?? null);
+    assert.equal(replayMode, (attributes as Record<string, unknown>)["obsyra.replay.mode"] ?? null);
     assert.equal(hasInput, "input" in original);
     assert.equal(hasOutput, "output" in original);
     assert.equal(
@@ -1082,7 +1082,7 @@ test("GET /v1/traces/:traceId/spans/:spanId returns one span with every field", 
       span({
         input: { question: "weather in Oslo?" },
         output: "Sunny",
-        attributes: { "agenttrace.truncated_fields": ["input"] },
+        attributes: { "obsyra.truncated_fields": ["input"] },
       }),
       THREE_SPANS[2],
     ],
@@ -1111,7 +1111,7 @@ test("GET /v1/traces/:traceId/spans/:spanId returns one span with every field", 
       costUsd: null,
       costSource: null,
       costNote: null,
-      attributes: { "agenttrace.truncated_fields": ["input"] },
+      attributes: { "obsyra.truncated_fields": ["input"] },
       input: { question: "weather in Oslo?" },
       output: "Sunny",
       durationMs: 3000,
@@ -1389,7 +1389,7 @@ test("a cassette lists the spans by sequence, keeping null apart from not record
     trace: Record<string, unknown>;
     spans: Array<Record<string, unknown>>;
   };
-  assert.equal(cassette.format, "agenttrace.cassette");
+  assert.equal(cassette.format, "obsyra.cassette");
   assert.equal(cassette.version, 1);
   assert.equal(cassette.exportedAt, "2026-06-01T12:00:00.000Z");
   assert.deepEqual(cassette.trace, {
@@ -1509,9 +1509,9 @@ function replayRoot(traceId: string, second: number, attributes: Record<string, 
 
 function lineage(source: string, fromSpan = FROM_SPAN): Record<string, unknown> {
   return {
-    "agenttrace.replay.source_trace_id": source,
-    "agenttrace.replay.from_span_id": fromSpan,
-    "agenttrace.replay.mode": "live",
+    "obsyra.replay.source_trace_id": source,
+    "obsyra.replay.from_span_id": fromSpan,
+    "obsyra.replay.mode": "live",
   };
 }
 
@@ -1522,7 +1522,7 @@ test("a replay's root attributes become replayOf; malformed ones are kept but ig
       replayRoot(T1, 1, lineage(SOURCE)),
       replayRoot(T2, 2, lineage("NOT-A-TRACE-ID")),
       replayRoot(T3, 3, lineage(SOURCE, "short")),
-      replayRoot(T4, 4, { "agenttrace.replay.source_trace_id": SOURCE }),
+      replayRoot(T4, 4, { "obsyra.replay.source_trace_id": SOURCE }),
       replayRoot(T5, 5, lineage("AB".repeat(16))),
     ],
   });
@@ -1547,7 +1547,7 @@ test("a replay's root attributes become replayOf; malformed ones are kept but ig
   const kept = (await api.send(`/v1/traces/${T2}/spans/00f067aa0ba90200`)).body as {
     span: { attributes: Record<string, unknown> };
   };
-  assert.equal(kept.span.attributes["agenttrace.replay.source_trace_id"], "NOT-A-TRACE-ID");
+  assert.equal(kept.span.attributes["obsyra.replay.source_trace_id"], "NOT-A-TRACE-ID");
 });
 
 test("replayOf= lists only replays of that trace, and its cursor is bound to it", async (t) => {
@@ -1643,7 +1643,7 @@ test("GET /v1/diff compares a replay with its source, payloads left out", async 
         startTime: at(0),
         endTime: at(4),
         output: { answer: 2 },
-        attributes: { ...lineage(SOURCE, "a000000000000003"), "agenttrace.replay.source_span_id": "a000000000000001" },
+        attributes: { ...lineage(SOURCE, "a000000000000003"), "obsyra.replay.source_span_id": "a000000000000001" },
       }),
       span({
         traceId: T1,
@@ -1655,7 +1655,7 @@ test("GET /v1/diff compares a replay with its source, payloads left out", async 
         endTime: at(1),
         input: { secret: "do not leak" },
         output: "hi",
-        attributes: { "agenttrace.replay.mode": "cached", "agenttrace.replay.source_span_id": "a000000000000002" },
+        attributes: { "obsyra.replay.mode": "cached", "obsyra.replay.source_span_id": "a000000000000002" },
       }),
       span({
         traceId: T1,
@@ -1667,7 +1667,7 @@ test("GET /v1/diff compares a replay with its source, payloads left out", async 
         endTime: at(3),
         input: { city: "Oslo" },
         output: { tempC: 4 },
-        attributes: { "agenttrace.replay.mode": "live", "agenttrace.replay.source_span_id": "a000000000000003" },
+        attributes: { "obsyra.replay.mode": "live", "obsyra.replay.source_span_id": "a000000000000003" },
       }),
     ],
   });

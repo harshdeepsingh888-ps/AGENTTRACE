@@ -5,11 +5,11 @@ import { priceKey, type PriceEntry, type TierPrices, type TokenPrices } from "./
 export const CACHE_READ_ATTRIBUTE = "gen_ai.usage.cache_read.input_tokens";
 export const CACHE_CREATION_ATTRIBUTE = "gen_ai.usage.cache_creation.input_tokens";
 /** Set by the SDK's replay: "cached" and "blocked" spans made no call. */
-export const REPLAY_MODE_ATTRIBUTE = "agenttrace.replay.mode";
+export const REPLAY_MODE_ATTRIBUTE = "obsyra.replay.mode";
 /** The tier the provider served the call on, as it reports it ("default", "flex", "priority", ...). */
-export const SERVICE_TIER_ATTRIBUTE = "agenttrace.llm.service_tier";
+export const SERVICE_TIER_ATTRIBUTE = "obsyra.llm.service_tier";
 /** Anthropic's speed: "standard" or "fast". */
-export const SPEED_ATTRIBUTE = "agenttrace.llm.speed";
+export const SPEED_ATTRIBUTE = "obsyra.llm.speed";
 
 /**
  * The cache writes split by lifetime, as each provider reports them: the
@@ -28,7 +28,7 @@ export const CACHE_WRITE_SPLITS: readonly { short: string; long: string }[] = [
 
 /** Service-tier values that mean the provider's standard prices. */
 const STANDARD_TIERS = new Set(["default", "standard"]);
-/** The tiers key for agenttrace.llm.speed "fast". */
+/** The tiers key for obsyra.llm.speed "fast". */
 const FAST_TIER = "fast";
 
 /** One trailing snapshot date: -2024-08-06 or -20250929. */

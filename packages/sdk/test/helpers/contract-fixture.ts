@@ -5,7 +5,7 @@ import type { JsonValue } from "../../src/types";
 /**
  * The cross-language contract: values, and what this SDK makes of them.
  * The Python SDK (python/tests/test_contract.py) must reproduce every
- * vector byte for byte. Run `npm run contract:fixture -w @agenttrace/sdk`
+ * vector byte for byte. Run `npm run contract:fixture -w @obsyra/sdk`
  * to rewrite fixtures/contract/canonical.json; a test fails while the
  * committed file differs from what this module builds.
  *

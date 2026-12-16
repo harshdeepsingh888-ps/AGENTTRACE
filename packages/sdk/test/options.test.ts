@@ -11,11 +11,11 @@ import {
   resolveConfig,
 } from "../src/options";
 import type { Report } from "../src/report";
-import type { AgentTraceOptions, FetchLike, ProblemType } from "../src/types";
+import type { ObsyraOptions, FetchLike, ProblemType } from "../src/types";
 
 const noFetch: FetchLike = () => Promise.reject(new Error("not used"));
 
-function resolve(options: AgentTraceOptions, env: Record<string, string> = {}) {
+function resolve(options: ObsyraOptions, env: Record<string, string> = {}) {
   const problems: Array<{ type: ProblemType; message: string }> = [];
   const report: Report = (type, message) => problems.push({ type, message });
   const config = resolveConfig({ fetch: noFetch, ...options }, env, report);
@@ -42,7 +42,7 @@ test("defaults: every option has the documented default", () => {
 });
 
 test("the API key and base URL come from options, then the environment", () => {
-  const env = { AGENTTRACE_API_KEY: "env-key", AGENTTRACE_BASE_URL: "https://env.example/" };
+  const env = { OBSYRA_API_KEY: "env-key", OBSYRA_BASE_URL: "https://env.example/" };
 
   const fromEnv = resolve({}, env).config;
   assert.equal(fromEnv.apiKey, "env-key");
@@ -58,7 +58,7 @@ test("without an API key, or with enabled: false, the SDK is disabled after one 
     [{}, {}],
     [{ apiKey: "   " }, {}],
     [{ apiKey: "k", enabled: false }, {}],
-    [{ enabled: false }, { AGENTTRACE_API_KEY: "k" }],
+    [{ enabled: false }, { OBSYRA_API_KEY: "k" }],
   ] as const) {
     const { config, problems } = resolve(options, env);
     assert.equal(config.enabled, false);

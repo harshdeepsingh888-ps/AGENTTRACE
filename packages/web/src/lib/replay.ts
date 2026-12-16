@@ -59,7 +59,7 @@ export function replayPlan(
       available: false,
       reason:
         "This span has no sequence number, so its place in the run is unknown. Spans recorded by an " +
-        "AgentTrace SDK with replay support have one.",
+        "Obsyra SDK with replay support have one.",
     };
   }
 

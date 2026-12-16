@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createAgentTrace } from "@agenttrace/sdk";
+import { createObsyra } from "@obsyra/sdk";
 
 import { MODEL, runAgent } from "../src/agent";
 import { createFakeOpenAI, FAKE_MODEL_VERSION, FAKE_USAGE } from "../src/fake-openai";
@@ -9,9 +9,9 @@ import { captureTransport } from "./capture";
 
 test("the agent records agent → llm → tool (fails) → tool (retried) → llm", async () => {
   const transport = captureTransport();
-  const at = createAgentTrace({
+  const at = createObsyra({
     apiKey: "at_example_test",
-    baseUrl: "http://agenttrace.test",
+    baseUrl: "http://obsyra.test",
     fetch: transport.fetch,
   });
 
@@ -52,7 +52,7 @@ test("the agent records agent → llm → tool (fails) → tool (retried) → ll
 
 test("without an API key the agent still runs, and nothing is sent", async () => {
   const transport = captureTransport();
-  const at = createAgentTrace({ apiKey: "", fetch: transport.fetch, logger: () => {} });
+  const at = createObsyra({ apiKey: "", fetch: transport.fetch, logger: () => {} });
 
   const { traceId, answer } = await runAgent(at, createFakeOpenAI());
   await at.shutdown();

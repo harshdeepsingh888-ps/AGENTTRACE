@@ -55,7 +55,7 @@ export function recordedString(call: RecordedLlmCall, key: string): string | und
 }
 
 const NO_HTTP =
-  "agenttrace: this call was served from a replay recording and has no HTTP response, so asResponse() is not available";
+  "obsyra: this call was served from a replay recording and has no HTTP response, so asResponse() is not available";
 
 /**
  * What a served call returns in place of the client's APIPromise: a
@@ -82,7 +82,7 @@ export function servedApiPromise(settled: Promise<unknown>): Promise<unknown> {
 }
 
 function unavailable(method: string): Error {
-  return new Error(`agenttrace: a stream served from a replay recording has no ${method}; read it with for await`);
+  return new Error(`obsyra: a stream served from a replay recording has no ${method}; read it with for await`);
 }
 
 /**

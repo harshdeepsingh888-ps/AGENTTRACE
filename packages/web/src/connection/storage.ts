@@ -9,8 +9,8 @@ import type { Connection } from "../api/client";
  * Storage access can throw (privacy modes, disabled storage); the UI then
  * still works for the session, it just does not remember the key.
  */
-export const SERVER_URL_STORAGE_KEY = "agenttrace.serverUrl";
-export const API_KEY_STORAGE_KEY = "agenttrace.apiKey";
+export const SERVER_URL_STORAGE_KEY = "obsyra.serverUrl";
+export const API_KEY_STORAGE_KEY = "obsyra.apiKey";
 
 export type KeyValueStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 

@@ -323,11 +323,11 @@ test("a prices file with mistakes is refused with every problem named", () => {
     ],
   };
   assert.throws(
-    () => parsePriceTable(broken, "AGENTTRACE_PRICES_FILE (prices.json)"),
+    () => parsePriceTable(broken, "OBSYRA_PRICES_FILE (prices.json)"),
     (error: unknown) => {
       assert.ok(error instanceof PriceTableError);
       const lines = error.message.split("\n");
-      assert.equal(lines[0], "AGENTTRACE_PRICES_FILE (prices.json) is not a valid prices file:");
+      assert.equal(lines[0], "OBSYRA_PRICES_FILE (prices.json) is not a valid prices file:");
       for (const expected of [
         "tableDate must be a date, YYYY-MM-DD",
         "extra is not a known field",
@@ -363,7 +363,7 @@ test("overrides replace the built-in entry for the same provider and model, and 
 
 // Configuration
 
-test("AGENTTRACE_ESTIMATE_COSTS: on by default, off with false or 0, anything else stops the server", () => {
+test("OBSYRA_ESTIMATE_COSTS: on by default, off with false or 0, anything else stops the server", () => {
   for (const on of [undefined, "", " true ", "TRUE", "1"]) {
     assert.equal(parseEstimateCosts(on), true, String(on));
   }
@@ -371,7 +371,7 @@ test("AGENTTRACE_ESTIMATE_COSTS: on by default, off with false or 0, anything el
     assert.equal(parseEstimateCosts(off), false, off);
   }
   for (const bad of ["no", "off", "yes", "2"]) {
-    assert.throws(() => parseEstimateCosts(bad), /Invalid AGENTTRACE_ESTIMATE_COSTS value/, bad);
+    assert.throws(() => parseEstimateCosts(bad), /Invalid OBSYRA_ESTIMATE_COSTS value/, bad);
   }
 });
 
@@ -393,14 +393,14 @@ test("loadPricing: built-in prices by default, a prices file laid over them, or 
   const resolved = path.resolve(filePath);
   files[resolved] = JSON.stringify(validFile);
 
-  const withFile = loadPricing({ AGENTTRACE_PRICES_FILE: filePath }, readFile);
+  const withFile = loadPricing({ OBSYRA_PRICES_FILE: filePath }, readFile);
   assert.equal(withFile.info.overridesTableDate, "2027-01-05");
   // 166 × $2 + 39 × $8, per million, instead of the list price.
   assert.equal(withFile.estimateCosts?.([llmSpan({ model: "gpt-4o" })])[0]?.costUsd, 0.000644);
   assert.equal(withFile.estimateCosts?.([llmSpan({ model: "gpt-4o", provider: "azure" })])[0]?.costUsd, 0.0008855);
-  assert.match(describePricing(withFile), /with the prices in AGENTTRACE_PRICES_FILE \(dated 2027-01-05\)/);
+  assert.match(describePricing(withFile), /with the prices in OBSYRA_PRICES_FILE \(dated 2027-01-05\)/);
 
-  const off = loadPricing({ AGENTTRACE_ESTIMATE_COSTS: "false", AGENTTRACE_PRICES_FILE: filePath }, readFile);
+  const off = loadPricing({ OBSYRA_ESTIMATE_COSTS: "false", OBSYRA_PRICES_FILE: filePath }, readFile);
   assert.equal(off.estimateCosts, null);
   assert.equal(off.info.estimating, false);
   assert.match(describePricing(off), /^Cost estimation is off/);
@@ -408,14 +408,14 @@ test("loadPricing: built-in prices by default, a prices file laid over them, or 
   // The file is checked even with estimation off, so turning it on cannot fail.
   files[resolved] = "{ not json";
   assert.throws(
-    () => loadPricing({ AGENTTRACE_ESTIMATE_COSTS: "false", AGENTTRACE_PRICES_FILE: filePath }, readFile),
-    new RegExp(`^Error: AGENTTRACE_PRICES_FILE: ${escape(resolved)} is not valid JSON`),
+    () => loadPricing({ OBSYRA_ESTIMATE_COSTS: "false", OBSYRA_PRICES_FILE: filePath }, readFile),
+    new RegExp(`^Error: OBSYRA_PRICES_FILE: ${escape(resolved)} is not valid JSON`),
   );
   files[resolved] = JSON.stringify({ tableDate: "2027-01-05", models: [{ provider: "acme", model: "x", input: "1", output: 1 }] });
-  assert.throws(() => loadPricing({ AGENTTRACE_PRICES_FILE: filePath }, readFile), /models\[0\]\.input must be a number/);
+  assert.throws(() => loadPricing({ OBSYRA_PRICES_FILE: filePath }, readFile), /models\[0\]\.input must be a number/);
   assert.throws(
-    () => loadPricing({ AGENTTRACE_PRICES_FILE: `${filePath}.missing` }, readFile),
-    /^Error: AGENTTRACE_PRICES_FILE: cannot read .*prices\.json\.missing: ENOENT/,
+    () => loadPricing({ OBSYRA_PRICES_FILE: `${filePath}.missing` }, readFile),
+    /^Error: OBSYRA_PRICES_FILE: cannot read .*prices\.json\.missing: ENOENT/,
   );
 });
 
@@ -750,7 +750,7 @@ test("a prices file can set short-lived write prices and tiers, checked like the
     ],
   };
   assert.throws(
-    () => parsePriceTable(broken, "AGENTTRACE_PRICES_FILE (prices.json)"),
+    () => parsePriceTable(broken, "OBSYRA_PRICES_FILE (prices.json)"),
     (error: unknown) => {
       assert.ok(error instanceof PriceTableError);
       const lines = error.message.split("\n");

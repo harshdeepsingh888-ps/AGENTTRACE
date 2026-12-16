@@ -6,12 +6,12 @@ import { after, beforeEach, describe, test } from "node:test";
 
 import { ReplaySetupError } from "../src/index";
 import { CassetteTestError, cassetteTest, lineDiff, loadCassette, saveCassette } from "../src/testing";
-import { createAgentTraceWith } from "../src/tracer";
-import type { AgentTrace } from "../src/types";
+import { createObsyraWith } from "../src/tracer";
+import type { Obsyra } from "../src/types";
 
 /** cassetteTest and its cassette files, in a temporary directory. */
 
-const dir = mkdtempSync(path.join(tmpdir(), "agenttrace-testing-"));
+const dir = mkdtempSync(path.join(tmpdir(), "obsyra-testing-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 let counter = 0;
@@ -21,8 +21,8 @@ function cassettePath(name = "weather"): string {
 }
 
 /** No API key: nothing is sent anywhere. */
-function keyless(): AgentTrace {
-  return createAgentTraceWith({ logger: () => {} }, { env: {}, onBeforeExit: () => () => {} });
+function keyless(): Obsyra {
+  return createObsyraWith({ logger: () => {} }, { env: {}, onBeforeExit: () => () => {} });
 }
 
 interface Change {
@@ -32,7 +32,7 @@ interface Change {
 }
 
 /** The agent: plans, looks up the weather, answers. `ran` counts real calls. */
-function weatherAgent(at: AgentTrace, change: Change = {}) {
+function weatherAgent(at: Obsyra, change: Change = {}) {
   const ran = { chat: 0, weather: 0 };
   const chat = at.wrap(
     async (prompt: string) => {
@@ -60,7 +60,7 @@ function weatherAgent(at: AgentTrace, change: Change = {}) {
 
 async function recordOnce(file: string): Promise<void> {
   const at = keyless();
-  const result = await cassetteTest({ agentTrace: at, cassette: file, run: weatherAgent(at).run, record: "all" });
+  const result = await cassetteTest({ obsyra: at, cassette: file, run: weatherAgent(at).run, record: "all" });
   assert.equal(result.recorded, true);
 }
 
@@ -74,15 +74,15 @@ async function failure(promise: Promise<unknown>): Promise<CassetteTestError> {
   assert.fail("expected the cassette test to fail");
 }
 
-const savedEnv = { record: process.env.AGENTTRACE_RECORD, reports: process.env.AGENTTRACE_REPORT_DIR };
+const savedEnv = { record: process.env.OBSYRA_RECORD, reports: process.env.OBSYRA_REPORT_DIR };
 beforeEach(() => {
-  delete process.env.AGENTTRACE_RECORD;
-  delete process.env.AGENTTRACE_REPORT_DIR;
+  delete process.env.OBSYRA_RECORD;
+  delete process.env.OBSYRA_REPORT_DIR;
 });
 after(() => {
   for (const [key, value] of [
-    ["AGENTTRACE_RECORD", savedEnv.record],
-    ["AGENTTRACE_REPORT_DIR", savedEnv.reports],
+    ["OBSYRA_RECORD", savedEnv.record],
+    ["OBSYRA_REPORT_DIR", savedEnv.reports],
   ] as const) {
     if (value === undefined) {
       delete process.env[key];
@@ -97,7 +97,7 @@ describe("cassetteTest", () => {
     const file = cassettePath();
     const at = keyless();
     const recording = weatherAgent(at);
-    const recorded = await cassetteTest({ agentTrace: at, cassette: file, run: recording.run, record: "missing" });
+    const recorded = await cassetteTest({ obsyra: at, cassette: file, run: recording.run, record: "missing" });
     assert.deepEqual([recorded.recorded, recorded.value], [true, "It is sunny"]);
     assert.deepEqual(recording.ran, { chat: 2, weather: 1 });
 
@@ -108,7 +108,7 @@ describe("cassetteTest", () => {
     assert.equal(loadCassette(file).spans.length, 4);
 
     const replaying = weatherAgent(at);
-    const replayed = await cassetteTest({ agentTrace: at, cassette: file, run: replaying.run });
+    const replayed = await cassetteTest({ obsyra: at, cassette: file, run: replaying.run });
     assert.equal(replayed.recorded, false);
     assert.equal(replayed.value, "It is sunny");
     assert.deepEqual(replaying.ran, { chat: 0, weather: 0 });
@@ -120,9 +120,9 @@ describe("cassetteTest", () => {
     await recordOnce(file);
     const at = keyless();
     const agent = weatherAgent(at, { prompt: "plan: the weather in Rome?" });
-    const error = await failure(cassetteTest({ agentTrace: at, cassette: file, run: agent.run }));
+    const error = await failure(cassetteTest({ obsyra: at, cassette: file, run: agent.run }));
     assert.match(error.message, /input_mismatch \(before\): llm "chat" has another input than the recorded llm "chat"/);
-    assert.match(error.message, /AGENTTRACE_RECORD=all/);
+    assert.match(error.message, /OBSYRA_RECORD=all/);
     // The changed call was not made: the test stays offline.
     assert.equal(agent.ran.chat, 0);
   });
@@ -131,7 +131,7 @@ describe("cassetteTest", () => {
     const file = cassettePath();
     await recordOnce(file);
     const at = keyless();
-    const error = await failure(cassetteTest({ agentTrace: at, cassette: file, run: weatherAgent(at, { skipTool: true }).run }));
+    const error = await failure(cassetteTest({ obsyra: at, cassette: file, run: weatherAgent(at, { skipTool: true }).run }));
     assert.deepEqual(error.failures.length, 1);
     assert.match(error.failures[0] ?? "", /^missing_call \(before\): The recorded tool "get_weather" \([0-9a-f]{16}\) was not called/);
   });
@@ -140,11 +140,11 @@ describe("cassetteTest", () => {
     const file = cassettePath();
     await recordOnce(file);
     const at = keyless();
-    const error = await failure(cassetteTest({ agentTrace: at, cassette: file, run: weatherAgent(at, { suffix: "!" }).run }));
+    const error = await failure(cassetteTest({ obsyra: at, cassette: file, run: weatherAgent(at, { suffix: "!" }).run }));
     assert.match(error.message, /output: the run returned another value than it recorded\n\s+- "It is sunny"\n\s+\+ "It is sunny!"/);
 
     const relaxed = await cassetteTest({
-      agentTrace: at,
+      obsyra: at,
       cassette: file,
       run: weatherAgent(at, { suffix: "!" }).run,
       compareOutput: false,
@@ -155,43 +155,43 @@ describe("cassetteTest", () => {
   test("record modes: none needs the file, missing records only once, all always records", async () => {
     const file = cassettePath();
     const at = keyless();
-    const none = await failure(cassetteTest({ agentTrace: at, cassette: file, run: weatherAgent(at).run, record: "none" }));
-    assert.match(none.message, /no cassette at .*AGENTTRACE_RECORD=missing/);
+    const none = await failure(cassetteTest({ obsyra: at, cassette: file, run: weatherAgent(at).run, record: "none" }));
+    assert.match(none.message, /no cassette at .*OBSYRA_RECORD=missing/);
 
-    const first = await cassetteTest({ agentTrace: at, cassette: file, run: weatherAgent(at).run, record: "missing" });
+    const first = await cassetteTest({ obsyra: at, cassette: file, run: weatherAgent(at).run, record: "missing" });
     const traceId = loadCassette(file).trace.traceId;
-    const second = await cassetteTest({ agentTrace: at, cassette: file, run: weatherAgent(at).run, record: "missing" });
+    const second = await cassetteTest({ obsyra: at, cassette: file, run: weatherAgent(at).run, record: "missing" });
     assert.deepEqual([first.recorded, second.recorded], [true, false]);
     assert.equal(loadCassette(file).trace.traceId, traceId);
 
-    const third = await cassetteTest({ agentTrace: at, cassette: file, run: weatherAgent(at).run, record: "all" });
+    const third = await cassetteTest({ obsyra: at, cassette: file, run: weatherAgent(at).run, record: "all" });
     assert.equal(third.recorded, true);
     assert.notEqual(loadCassette(file).trace.traceId, traceId);
   });
 
-  test("AGENTTRACE_RECORD is the default record mode", async () => {
+  test("OBSYRA_RECORD is the default record mode", async () => {
     const file = cassettePath();
     await recordOnce(file);
     const traceId = loadCassette(file).trace.traceId;
     const at = keyless();
-    process.env.AGENTTRACE_RECORD = "all";
-    const result = await cassetteTest({ agentTrace: at, cassette: file, run: weatherAgent(at).run });
+    process.env.OBSYRA_RECORD = "all";
+    const result = await cassetteTest({ obsyra: at, cassette: file, run: weatherAgent(at).run });
     assert.equal(result.recorded, true);
     assert.notEqual(loadCassette(file).trace.traceId, traceId);
 
-    process.env.AGENTTRACE_RECORD = "sometimes";
-    await failure(cassetteTest({ agentTrace: at, cassette: file, run: weatherAgent(at).run }));
+    process.env.OBSYRA_RECORD = "sometimes";
+    await failure(cassetteTest({ obsyra: at, cassette: file, run: weatherAgent(at).run }));
   });
 
-  test("with AGENTTRACE_REPORT_DIR set, writes a report per test", async () => {
+  test("with OBSYRA_REPORT_DIR set, writes a report per test", async () => {
     const file = cassettePath();
     await recordOnce(file);
     const reports = path.join(dir, "reports");
-    process.env.AGENTTRACE_REPORT_DIR = reports;
+    process.env.OBSYRA_REPORT_DIR = reports;
     const at = keyless();
-    await cassetteTest({ agentTrace: at, cassette: file, run: weatherAgent(at).run, name: "Weather: passes" });
+    await cassetteTest({ obsyra: at, cassette: file, run: weatherAgent(at).run, name: "Weather: passes" });
     await failure(
-      cassetteTest({ agentTrace: at, cassette: file, run: weatherAgent(at, { skipTool: true }).run, name: "Weather: fails" }),
+      cassetteTest({ obsyra: at, cassette: file, run: weatherAgent(at, { skipTool: true }).run, name: "Weather: fails" }),
     );
 
     const passed = JSON.parse(readFileSync(path.join(reports, "weather-passes.json"), "utf8"));
@@ -213,16 +213,16 @@ describe("cassetteTest", () => {
     const separator = process.platform === "win32" ? "\\" : "/";
     const file = [dir, "win style", "nested", "weather.cassette.json"].join(separator);
     const at = keyless();
-    await cassetteTest({ agentTrace: at, cassette: file, run: weatherAgent(at).run, record: "missing" });
+    await cassetteTest({ obsyra: at, cassette: file, run: weatherAgent(at).run, record: "missing" });
     assert.ok(existsSync(file));
-    const replayed = await cassetteTest({ agentTrace: at, cassette: file, run: weatherAgent(at).run });
+    const replayed = await cassetteTest({ obsyra: at, cassette: file, run: weatherAgent(at).run });
     assert.equal(replayed.recorded, false);
   });
 
   test("loadCassette rejects a file that is not a cassette, and saveCassette round-trips", () => {
     const file = cassettePath("broken");
     saveCassette(file, {
-      format: "agenttrace.cassette",
+      format: "obsyra.cassette",
       version: 1,
       exportedAt: "2026-01-01T00:00:00.000Z",
       trace: {

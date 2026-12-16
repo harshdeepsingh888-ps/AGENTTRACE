@@ -1,11 +1,11 @@
-export { createAgentTrace } from "./tracer";
+export { createObsyra } from "./tracer";
 export { SDK_VERSION } from "./version";
 export type {
-  AgentTrace,
-  AgentTraceLogger,
-  AgentTraceOptions,
-  AgentTraceProblem,
-  AgentTraceStats,
+  Obsyra,
+  ObsyraLogger,
+  ObsyraOptions,
+  ObsyraProblem,
+  ObsyraStats,
   Clock,
   ExportedSpan,
   FetchLike,
@@ -23,9 +23,9 @@ export type {
   WrapOptions,
 } from "./types";
 export {
-  agentTraceMiddleware,
+  obsyraMiddleware,
   traceTools,
-  type AgentTraceMiddleware,
+  type ObsyraMiddleware,
   type AiSdkCallOptionsLike,
   type AiSdkGenerateResultLike,
   type AiSdkModelLike,

@@ -1,29 +1,29 @@
-import { createAgentTraceWith, type TracerDeps } from "../../src/tracer";
-import type { AgentTrace, AgentTraceOptions, AgentTraceProblem, ExportedSpan } from "../../src/types";
+import { createObsyraWith, type TracerDeps } from "../../src/tracer";
+import type { Obsyra, ObsyraOptions, ObsyraProblem, ExportedSpan } from "../../src/types";
 import { FakeClock } from "./fake-clock";
 import { FakeFetch } from "./fake-fetch";
 
 export interface TestTrace {
-  at: AgentTrace;
+  at: Obsyra;
   clock: FakeClock;
   transport: FakeFetch;
-  problems: AgentTraceProblem[];
+  problems: ObsyraProblem[];
   /** Flushes, then returns every span sent so far. */
   sent(): Promise<ExportedSpan[]>;
 }
 
-/** An AgentTrace on a fake clock and transport, collecting problems. */
+/** An Obsyra on a fake clock and transport, collecting problems. */
 export function createTestTrace(
-  options: Partial<AgentTraceOptions> = {},
+  options: Partial<ObsyraOptions> = {},
   deps: TracerDeps = {},
 ): TestTrace {
   const clock = new FakeClock();
   const transport = new FakeFetch();
-  const problems: AgentTraceProblem[] = [];
-  const at = createAgentTraceWith(
+  const problems: ObsyraProblem[] = [];
+  const at = createObsyraWith(
     {
       apiKey: "at_test_key",
-      baseUrl: "http://agenttrace.test",
+      baseUrl: "http://obsyra.test",
       fetch: transport.fetch,
       clock,
       logger: (problem) => problems.push(problem),

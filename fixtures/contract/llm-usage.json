@@ -453,8 +453,8 @@
           "gen_ai.usage.cache_creation.input_tokens": 1000,
           "anthropic.usage.cache_creation.ephemeral_5m_input_tokens": 300,
           "anthropic.usage.cache_creation.ephemeral_1h_input_tokens": 700,
-          "agenttrace.llm.service_tier": "standard",
-          "agenttrace.llm.speed": "standard"
+          "obsyra.llm.service_tier": "standard",
+          "obsyra.llm.speed": "standard"
         }
       },
       "servedUsage": {
@@ -505,7 +505,7 @@
           "gen_ai.usage.cache_creation.input_tokens": 2048,
           "anthropic.usage.cache_creation.ephemeral_5m_input_tokens": 0,
           "anthropic.usage.cache_creation.ephemeral_1h_input_tokens": 2048,
-          "agenttrace.llm.service_tier": "standard"
+          "obsyra.llm.service_tier": "standard"
         }
       },
       "servedUsage": {
@@ -554,8 +554,8 @@
           "gen_ai.response.finish_reasons": ["end_turn"],
           "gen_ai.usage.cache_read.input_tokens": 0,
           "gen_ai.usage.cache_creation.input_tokens": 0,
-          "agenttrace.llm.service_tier": "standard",
-          "agenttrace.llm.speed": "fast"
+          "obsyra.llm.service_tier": "standard",
+          "obsyra.llm.speed": "fast"
         }
       },
       "servedUsage": { "input_tokens": 15, "service_tier": "standard", "speed": "fast" },
@@ -623,8 +623,8 @@
           "gen_ai.usage.cache_creation.input_tokens": 500,
           "anthropic.usage.cache_creation.ephemeral_5m_input_tokens": 500,
           "anthropic.usage.cache_creation.ephemeral_1h_input_tokens": 0,
-          "agenttrace.llm.service_tier": "priority",
-          "agenttrace.llm.speed": "fast"
+          "obsyra.llm.service_tier": "priority",
+          "obsyra.llm.speed": "fast"
         }
       },
       "servedUsage": {
@@ -701,8 +701,8 @@
           "gen_ai.usage.cache_creation.input_tokens": 64,
           "anthropic.usage.cache_creation.ephemeral_5m_input_tokens": 0,
           "anthropic.usage.cache_creation.ephemeral_1h_input_tokens": 64,
-          "agenttrace.llm.service_tier": "priority",
-          "agenttrace.llm.speed": "fast"
+          "obsyra.llm.service_tier": "priority",
+          "obsyra.llm.speed": "fast"
         }
       },
       "servedUsage": {
@@ -1096,7 +1096,7 @@
           "gen_ai.response.id": "chatcmpl-usage-5",
           "gen_ai.response.finish_reasons": ["stop"],
           "gen_ai.usage.cache_read.input_tokens": 0,
-          "agenttrace.llm.service_tier": "priority"
+          "obsyra.llm.service_tier": "priority"
         }
       },
       "servedUsage": { "prompt_tokens": 40, "completion_tokens": 2, "prompt_tokens_details": { "cached_tokens": 0 } },
@@ -1147,7 +1147,7 @@
           "gen_ai.response.id": "resp_usage_3",
           "gen_ai.response.finish_reasons": ["completed"],
           "gen_ai.usage.cache_read.input_tokens": 0,
-          "agenttrace.llm.service_tier": "flex"
+          "obsyra.llm.service_tier": "flex"
         }
       },
       "servedUsage": { "input_tokens": 30, "output_tokens": 1, "input_tokens_details": { "cached_tokens": 0 } },
@@ -1188,7 +1188,7 @@
         "attributes": {
           "gen_ai.response.id": "chatcmpl-usage-6",
           "gen_ai.response.finish_reasons": ["stop"],
-          "agenttrace.llm.service_tier": "default"
+          "obsyra.llm.service_tier": "default"
         }
       },
       "servedUsage": { "prompt_tokens": 10, "completion_tokens": 2 },

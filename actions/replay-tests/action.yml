@@ -1,6 +1,6 @@
-name: AgentTrace replay tests
+name: Obsyra replay tests
 description: >-
-  Run your cassette tests offline (AGENTTRACE_RECORD=none), write a summary
+  Run your cassette tests offline (OBSYRA_RECORD=none), write a summary
   of every replay to the job summary, and upload the JSON reports.
 inputs:
   command:
@@ -11,13 +11,13 @@ inputs:
     required: false
     default: "."
   report-dir:
-    description: Where cassetteTest writes its reports (AGENTTRACE_REPORT_DIR), relative to working-directory.
+    description: Where cassetteTest writes its reports (OBSYRA_REPORT_DIR), relative to working-directory.
     required: false
-    default: ".agenttrace/reports"
+    default: ".obsyra/reports"
   artifact-name:
     description: The name of the uploaded reports artifact. Give each use of the action in a job its own.
     required: false
-    default: "agenttrace-replay-reports"
+    default: "obsyra-replay-reports"
 runs:
   using: composite
   steps:
@@ -33,10 +33,10 @@ runs:
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
-        AGENTTRACE_RECORD: none
-        AGENTTRACE_REPORT_DIR: ${{ steps.paths.outputs.report-dir }}
-        AGENTTRACE_COMMAND: ${{ inputs.command }}
-      run: eval "$AGENTTRACE_COMMAND"
+        OBSYRA_RECORD: none
+        OBSYRA_REPORT_DIR: ${{ steps.paths.outputs.report-dir }}
+        OBSYRA_COMMAND: ${{ inputs.command }}
+      run: eval "$OBSYRA_COMMAND"
 
     - name: Summarize the replays
       if: always()

@@ -50,8 +50,8 @@ export interface PriceEntry extends TokenPrices {
   model: string;
   longContext?: LongContextPrices;
   /**
-   * Keyed by the tier the span reports (agenttrace.llm.service_tier), or
-   * "fast" for agenttrace.llm.speed "fast". A call on a tier not listed
+   * Keyed by the tier the span reports (obsyra.llm.service_tier), or
+   * "fast" for obsyra.llm.speed "fast". A call on a tier not listed
    * here gets no estimate: it is never priced at the standard rates.
    */
   tiers?: Record<string, TierPrices>;

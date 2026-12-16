@@ -1,5 +1,5 @@
 # Local development database. Matches DATABASE_URL in .env.example:
-#   postgresql://postgres:postgres@127.0.0.1:5432/agenttrace
+#   postgresql://postgres:postgres@127.0.0.1:5432/obsyra
 #
 # If something else already uses port 5432, pick another host port and
 # change DATABASE_URL to match:
@@ -10,16 +10,16 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: agenttrace
+      POSTGRES_DB: obsyra
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - agenttrace-pgdata:/var/lib/postgresql/data
+      - obsyra-pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d agenttrace"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d obsyra"]
       interval: 2s
       timeout: 5s
       retries: 15
 
 volumes:
-  agenttrace-pgdata:
+  obsyra-pgdata:

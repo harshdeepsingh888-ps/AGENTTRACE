@@ -1,4 +1,4 @@
-import type { AgentTraceLogger, AgentTraceProblem, ProblemType } from "./types";
+import type { ObsyraLogger, ObsyraProblem, ProblemType } from "./types";
 
 /** How the SDK reports a problem. Never throws. */
 export type Report = (type: ProblemType, message: string, error?: unknown) => void;
@@ -19,19 +19,19 @@ function errorText(error: unknown): string {
  * that happens on every span (a down server, an over-full queue) would
  * otherwise flood the application's logs.
  */
-export function createDefaultLogger(warn: (message: string) => void = console.warn): AgentTraceLogger {
+export function createDefaultLogger(warn: (message: string) => void = console.warn): ObsyraLogger {
   const seen = new Set<ProblemType>();
-  return (problem: AgentTraceProblem) => {
+  return (problem: ObsyraProblem) => {
     if (seen.has(problem.type)) {
       return;
     }
     seen.add(problem.type);
     const detail = problem.error === undefined ? "" : ` (${errorText(problem.error)})`;
-    warn(`[agenttrace] ${problem.message}${detail}`);
+    warn(`[obsyra] ${problem.message}${detail}`);
   };
 }
 
-export function createReport(logger: AgentTraceLogger | undefined): Report {
+export function createReport(logger: ObsyraLogger | undefined): Report {
   const sink = logger ?? createDefaultLogger();
   return (type, message, error) => {
     try {

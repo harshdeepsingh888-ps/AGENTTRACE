@@ -19,7 +19,7 @@ const GRPC_UNAUTHENTICATED = 16;
 const GRPC_INTERNAL = 13;
 
 const PROTOBUF_MESSAGE =
-  "AgentTrace accepts OTLP/HTTP in JSON only, not protobuf. Set OTEL_EXPORTER_OTLP_PROTOCOL=http/json " +
+  "Obsyra accepts OTLP/HTTP in JSON only, not protobuf. Set OTEL_EXPORTER_OTLP_PROTOCOL=http/json " +
   "(or OTEL_EXPORTER_OTLP_TRACES_PROTOCOL) on the exporter.";
 
 /** 415 before the body is read: only JSON is parsed. */
@@ -77,7 +77,7 @@ function acceptSpans(wire: readonly WireSpan[]): Accepted {
 
 /**
  * POST /otlp/v1/traces: OTLP/HTTP JSON trace export, authenticated with an
- * AgentTrace API key (OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <key>").
+ * Obsyra API key (OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <key>").
  * Answers an ExportTraceServiceResponse: {} when every span was stored,
  * or partialSuccess with the rejected count and why.
  */
@@ -137,7 +137,7 @@ const otlpErrorHandler: ErrorRequestHandler = (error: unknown, _request, respons
       ? { status: otlpStatus, message: error.message }
       : describeError(error);
   if (described.status === 401) {
-    response.set("WWW-Authenticate", 'Bearer realm="agenttrace"');
+    response.set("WWW-Authenticate", 'Bearer realm="obsyra"');
   }
   const code =
     described.status === 401 ? GRPC_UNAUTHENTICATED : described.status >= 500 ? GRPC_INTERNAL : GRPC_INVALID_ARGUMENT;

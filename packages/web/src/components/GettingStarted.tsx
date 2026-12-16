@@ -1,7 +1,7 @@
-const SDK_SNIPPET = `import { createAgentTrace } from "@agenttrace/sdk";
+const SDK_SNIPPET = `import { createObsyra } from "@obsyra/sdk";
 
-// Reads AGENTTRACE_API_KEY and AGENTTRACE_BASE_URL.
-const at = createAgentTrace();
+// Reads OBSYRA_API_KEY and OBSYRA_BASE_URL.
+const at = createObsyra();
 
 const answer = await at.trace("my-agent", { input: { question } }, async () => {
   // Your agent's steps, LLM calls and tool calls.
@@ -36,7 +36,7 @@ export function GettingStarted({ baseUrl }: { baseUrl: string }) {
       <ol className="mt-4 list-decimal space-y-4 pl-5 text-sm">
         <li>
           Put the API key you connected with in the repository&apos;s <code>.env</code>:
-          <CodeBlock>{`AGENTTRACE_API_KEY=<your key>\nAGENTTRACE_BASE_URL=${baseUrl}`}</CodeBlock>
+          <CodeBlock>{`OBSYRA_API_KEY=<your key>\nOBSYRA_BASE_URL=${baseUrl}`}</CodeBlock>
         </li>
         <li>
           Run the example agent. It makes two LLM calls and a tool call that times out, then
