@@ -5,6 +5,7 @@ from __future__ import annotations
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 CHILD = """
@@ -34,10 +35,27 @@ print("accounted", stats.queued_spans + stats.exported_spans + stats.dropped_spa
 print("work_done", time.time(), flush=True)
 """
 
-# Connecting to a refused port takes about 2 s on Windows, which retries the
-# connection; elsewhere it fails at once. One attempt at exit, then the queue
-# is dropped: without that, each queued batch got its retries, for up to 5 s.
-EXIT_BOUND_SECONDS = 4.0 if sys.platform == "win32" else 1.5
+# Only catches a process that hangs: connecting to a refused port alone takes about 2 s on
+# Windows. test_at_exit_one_batch_is_tried_once_and_the_rest_dropped checks the behaviour.
+EXIT_BOUND_SECONDS = 15.0 if sys.platform == "win32" else 5.0
+
+# Ten batches are queued when it exits. Its exit hook, registered after the SDK's, runs just
+# before it: it says so on stdout, and waits while the test counts connections.
+EXIT_CHILD = """
+import atexit, sys
+from reincarn8 import Reincarn8
+
+r8 = Reincarn8(api_key="at_test", base_url=sys.argv[1], max_queue_size=1000, max_batch_size=100)
+
+@atexit.register
+def about_to_exit():
+    print("queued", r8.stats().queued_spans, flush=True)
+    sys.stdin.readline()
+
+for index in range(1100):
+    with r8.span(f"step {index}", kind="tool"):
+        pass
+"""
 
 
 def dead_port() -> int:
@@ -45,6 +63,70 @@ def dead_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
+
+
+class ClosingServer:
+    """Accepts each connection and closes it at once: a connection-level failure, like a server
+    that is down, but without the 2 s a refused connection takes on Windows."""
+
+    def __init__(self) -> None:
+        self._listener = socket.create_server(("127.0.0.1", 0), backlog=128)
+        self.port: int = self._listener.getsockname()[1]
+        self._accepted = 0
+        self._own = 0
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self) -> None:
+        while True:
+            try:
+                connection, _ = self._listener.accept()
+            except OSError:
+                return
+            self._accepted += 1
+            connection.close()
+
+    def connections(self) -> int:
+        """How many connections were made so far. Connections are accepted in order, so once one
+        of our own has been closed, every earlier one has been counted."""
+        self._own += 1
+        with socket.create_connection(("127.0.0.1", self.port), timeout=30) as own:
+            try:
+                own.recv(1)
+            except ConnectionError:
+                pass
+        return self._accepted - self._own
+
+    def close(self) -> None:
+        self._listener.close()
+
+
+def test_at_exit_one_batch_is_tried_once_and_the_rest_dropped() -> None:
+    server = ClosingServer()
+    child = subprocess.Popen(
+        [sys.executable, "-c", EXIT_CHILD, f"http://127.0.0.1:{server.port}"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert child.stdout is not None
+        name, _, queued = child.stdout.readline().partition(" ")
+        before = server.connections()
+        _, stderr = child.communicate("\n", timeout=120)
+        after = server.connections() - before
+    finally:
+        child.kill()
+        server.close()
+    assert child.returncode == 0, stderr
+    assert name == "queued", stderr
+    # Several batches were waiting, so trying each of them would show.
+    assert int(queued) >= 900
+    # _exporter.py: once _exiting is set, the batch in hand gets one last try, and when that
+    # fails the rest of the queue is dropped untried: 1 connection. One more is possible when a
+    # try starts after the count above but fails before _exiting is set. Trying each queued
+    # batch once would make 9 or more; retrying them, as many as fit in the 5 s flush.
+    assert after <= 2, f"{after} connections were made at exit"
 
 
 def test_30000_spans_with_the_server_down_keep_memory_bounded_and_exit_promptly() -> None:
