@@ -6,6 +6,9 @@ import { builtinModules, createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+// No key from the shell: the checks below would send their traces to a real server.
+delete process.env.REINCARN8_API_KEY;
+
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(import.meta.url);
 
