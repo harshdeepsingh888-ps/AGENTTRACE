@@ -28,5 +28,6 @@ These are how Reincarn8 is meant to work:
 
 - An API key can read and write every trace in its project. Keys have no smaller permissions.
 - Traces hold whatever the agent sent and received, secrets included, and are stored unencrypted in PostgreSQL. See [Secrets](docs/TESTING.md#secrets) for what to keep out of recordings.
+- Any website can call the API from a visitor's browser, because CORS allows every origin. It still needs an API key, and the server uses no cookies.
 - A server exposed without TLS, or a database opened to the network. See [Self-hosting](docs/SELF_HOSTING.md#behind-a-reverse-proxy).
 - `docker-compose.yml`, which is a development database with a known password, reachable from your own machine only.
