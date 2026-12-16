@@ -2,7 +2,7 @@
 
 `.github/workflows/release-python.yml` publishes the package when a tag `python-v<version>` is pushed:
 1. it builds once and checks the distributions;
-2. it smoke-tests the built wheel on Python 3.10 and 3.14;
+2. it smoke-tests the built wheel on Python 3.10 and 3.14, and runs the test suite;
 3. it publishes to **TestPyPI**, then to **PyPI**.
 
 It uses PyPI's trusted publishing, so there are no API tokens anywhere: no repository secrets and no `~/.pypirc`.
@@ -79,6 +79,9 @@ deletion to yourself, and block force pushes. Then only you can start a release.
    - `SDK_VERSION` in `python/src/<module>/_version.py`. It is sent in the User-Agent, and the tests check it;
      update `tests/test_exporter.py` if it asserts the string. `tests/test_packaging.py` fails while the two differ.
    
+   In `python/README.md`, replace the "not on PyPI yet" install instructions with `pip install <name>`. The README is
+   published with the package, and the workflow stops if it still says so.
+
    In `CHANGELOG.md`, move the Python SDK entries from `## [Unreleased]` into a new
    `## [python-v<version>] - <YYYY-MM-DD>` section below it.
 3. **Wait for the pull request's checks:** "Python SDK" (tests on 3.10–3.14 and Windows, plus the end-to-end test)

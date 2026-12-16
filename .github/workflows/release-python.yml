@@ -1,7 +1,7 @@
 name: Release Python SDK
 
 # Pull requests: build the distributions, check them, and smoke-test the built wheel. Nothing is published.
-# A tag python-v<version>: the same, then publish to TestPyPI and, after that, to PyPI, by trusted
+# A tag python-v<version>: the same and the test suite, then publish to TestPyPI and, after that, to PyPI, by trusted
 # publishing (OIDC). No API tokens. Each publish job waits for its GitHub environment's approval.
 # The package name and version are read from python/pyproject.toml, never written here.
 # One-time setup and the release steps: python/RELEASING.md.
@@ -54,6 +54,14 @@ jobs:
             echo "::error::Tag $TAG does not match the version in python/pyproject.toml (expected python-v$VERSION)"
             exit 1
           fi
+      # It is part of the package, and a published version cannot be edited.
+      - name: The README must not say "not on PyPI yet"
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          if grep -n "not on PyPI yet" README.md; then
+            echo "::error::Remove this note before releasing (python/RELEASING.md)"
+            exit 1
+          fi
       - name: Build the sdist and the wheel
         run: python -m pip install --upgrade pip build twine && python -m build
       - name: Twine check
@@ -89,10 +97,26 @@ jobs:
           python -m venv "$RUNNER_TEMP/dev-venv"
           "$RUNNER_TEMP/dev-venv/bin/python" python/scripts/check_dist.py dist
 
+  # Pull requests run the tests in python.yml. A tag can be on any commit, so it runs them here.
+  test:
+    name: Tests
+    if: startsWith(github.ref, 'refs/tags/python-v')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
+      - run: python -m pytest -q
+
   publish-testpypi:
     name: Publish to TestPyPI
     if: startsWith(github.ref, 'refs/tags/python-v')
-    needs: [build, smoke]
+    needs: [build, smoke, test]
     runs-on: ubuntu-latest
     environment:
       name: testpypi
