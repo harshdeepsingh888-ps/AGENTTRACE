@@ -1,13 +1,58 @@
 # Changelog
 
 User-visible changes to every part of this repository: the server, the web UI, the TypeScript SDK (with
-`@agenttrace/cli` and the `replay-tests` GitHub Action), the Python SDK, and the examples and docs.
+`@obsyra/cli` and the `replay-tests` GitHub Action), the Python SDK, and the examples and docs.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Nothing has been published
 yet, so everything is under Unreleased; a release moves its entries into a section of its own (see
 [docs/RELEASING.md](docs/RELEASING.md) and [python/RELEASING.md](python/RELEASING.md)).
 
 ## [Unreleased]
+
+### Renamed from AgentTrace
+
+The project was called AgentTrace and is now **Obsyra**. Nothing had been published, so the old names are gone,
+with no aliases. Every entry below uses the new names.
+
+| What | Before | Now |
+| --- | --- | --- |
+| npm packages | `@agenttrace/sdk`, `@agenttrace/cli` | `@obsyra/sdk`, `@obsyra/cli` |
+| Python package and module | `agenttrace` | `obsyra` |
+| Commands | `agenttrace`, `python -m agenttrace` | `obsyra`, `python -m obsyra` |
+| TypeScript names | `createAgentTrace`, `agentTraceMiddleware`, `AgentTrace*` types | `createObsyra`, `obsyraMiddleware`, `Obsyra*` types |
+| Python names | `AgentTrace`, `agent_trace=`, `at=` (cassette tests), `agenttrace_cassette` | `Obsyra`, `obsyra=`, `obsyra=`, `obsyra_cassette` |
+| Environment variables | `AGENTTRACE_*` | `OBSYRA_*` |
+| Span attributes | `agenttrace.*` | `obsyra.*` |
+| Cassettes | format `agenttrace.cassette`, in `.agenttrace/` | format `obsyra.cassette`, in `.obsyra/` |
+| Docker image, Compose project, volumes and databases | `agenttrace…` | `obsyra…` |
+
+API keys (`at_…`) and the `/v1` paths are unchanged.
+
+If you ran it before the rename:
+
+- **Settings:** rename the variables in your `.env` and your agents' environment. The old names are ignored.
+- **Your own PostgreSQL keeps working,** with `DATABASE_URL` as it is. Migration 009 renames the keys in stored
+  spans, so recorded runs can still be replayed and compared. It reads every span once, so the first start takes longer
+  on a large database: 55 seconds for 200,000 spans (848 MB) when we measured it.
+- **Docker Compose starts with an empty database,** because its volume has a new name. To keep the traces of a
+  self-hosted server:
+  1. Before you update, back up the old database and stop it:
+
+     ```bash
+     docker compose -f docker-compose.full.yml exec postgres pg_dump -U postgres -d agenttrace -Fc -f /tmp/obsyra.dump
+     docker compose -f docker-compose.full.yml cp postgres:/tmp/obsyra.dump ./obsyra.dump
+     docker compose -f docker-compose.full.yml down
+     ```
+
+  2. Update, start the new version and restore the file ("Backups" in `docs/SELF_HOSTING.md`).
+  3. Run `docker compose -f docker-compose.full.yml restart server`, which applies migration 009.
+- **The development database** (`docker-compose.yml`) also starts empty, and is now called `obsyra`: change the end
+  of `DATABASE_URL` to match.
+- **The old volumes stay on disk** until you delete them, with everything in them:
+  `docker volume rm agenttrace-selfhost_agenttrace-data` for self-hosting, and
+  `docker volume rm agenttrace_agenttrace-pgdata` for development (it starts with the name of your clone's folder).
+- **Cassette files** recorded before the rename have to be pulled or recorded again.
+- **The web UI** asks for your key once more.
 
 ### Server
 
@@ -35,14 +80,14 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
   - Cache reads and writes are priced from `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens`; an unknown model or provider gives no estimate.
 - `costSource` (`"reported"` or `"estimated"`) on spans, trace summaries, diff rows, totals, deltas and `saved` (migration 007). There is no backfill: existing rows with a cost read as `"reported"`. (#17)
 - `GET /v1/pricing` returns `{ estimating, tableDate, overridesTableDate }`. (#17)
-- `AGENTTRACE_PRICES_FILE` merges a prices file over the built-in table; `AGENTTRACE_ESTIMATE_COSTS=false` (or `0`) turns estimation off. See `docs/COSTS.md`. (#17)
+- `OBSYRA_PRICES_FILE` merges a prices file over the built-in table; `OBSYRA_ESTIMATE_COSTS=false` (or `0`) turns estimation off. See `docs/COSTS.md`. (#17)
 - Cache writes are priced by lifetime when the span reports the split (Anthropic 5m/1h, OpenAI 30m/12h); otherwise every write pays the longest-lived write price. Prices files accept `cacheWriteShort`. (#20)
-- Service tier and speed pricing from `agenttrace.llm.service_tier` and `agenttrace.llm.speed`: OpenAI `priority`/`fast`, `ultrafast` and `flex`, and Anthropic fast mode. A tier or speed with no price gives no estimate. Prices files accept `tiers`. (#20)
+- Service tier and speed pricing from `obsyra.llm.service_tier` and `obsyra.llm.speed`: OpenAI `priority`/`fast`, `ultrafast` and `flex`, and Anthropic fast mode. A tier or speed with no price gives no estimate. Prices files accept `tiers`. (#20)
 - Cache writes on OpenAI models before GPT-5.6 (gpt-5.5, gpt-5.4, gpt-4o and others) are priced at the input rate of the tier the call ran on, as OpenAI bills them. (#20)
 - `costNote` on spans (migration 008): why an LLM span that reports token counts got no estimate, one of 11 codes (`no_model`, `no_token_count`, `cache_count_invalid`, `cache_exceeds_input`, `unknown_model`, `tier_invalid`, `tier_unpriced`, `long_context_unpriced`, `cache_read_unpriced`, `cache_write_unpriced`, `too_large`), checked in that order. Set by the server only; null when the span has a cost, for spans not estimated, and when estimation is off. No backfill. See [docs/INGESTION_API.md](docs/INGESTION_API.md#cost-notes). (#22)
 - Trace summaries count the LLM calls their cost leaves out: `llmSpanCount`, `unpricedLlmSpanCount` (calls that were made, with token counts and no cost, including those stored before cost notes or with estimation off) and `unpricedCostNote`, the most common reason. Worked out when the trace is read, so older traces have them too, with no schema change. (#24)
-- Span outlines (`?payloads=false`) carry `replayMode`, the span's `agenttrace.replay.mode` attribute, so a client can tell a replay's served step from a call that was made. (#26)
-- `AGENTTRACE_RETENTION_DAYS` deletes traces, with their spans, that started more than that many days ago: a minute after the server starts and then hourly. Unset or `0` keeps everything; a bad value stops the server at startup. See `docs/SELF_HOSTING.md`. (#31)
+- Span outlines (`?payloads=false`) carry `replayMode`, the span's `obsyra.replay.mode` attribute, so a client can tell a replay's served step from a call that was made. (#26)
+- `OBSYRA_RETENTION_DAYS` deletes traces, with their spans, that started more than that many days ago: a minute after the server starts and then hourly. Unset or `0` keeps everything; a bad value stops the server at startup. See `docs/SELF_HOSTING.md`. (#31)
 - `npm run traces:prune -- --older-than <days> [--project <id>] [--dry-run]` deletes old traces once, or says what it would delete. (#31)
 
 #### Changed
@@ -52,7 +97,7 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - Span payloads are stored as `json`, not `jsonb` (migration 006), so a value served in a replay keeps its key order. Rows stored before keep JSONB's order. (#5)
   - The migration rewrites the `spans` table under an exclusive lock: on a large existing table, plan for downtime.
 - Span input, output and attributes may nest at most 128 levels, and a span may have at most 256 attributes; past either limit `/v1/spans` answers 400 naming the field, and OTLP rejects only that span. (#9, #12)
-- Every setting (`AGENTTRACE_PRICES_FILE`, `AGENTTRACE_ESTIMATE_COSTS`, `PORT`, `INGEST_MAX_BODY_BYTES`) is checked before `MIGRATE_ON_START` runs. A bad value prints one line, `AgentTrace did not start: …`, and exits 1. (#17)
+- Every setting (`OBSYRA_PRICES_FILE`, `OBSYRA_ESTIMATE_COSTS`, `PORT`, `INGEST_MAX_BODY_BYTES`) is checked before `MIGRATE_ON_START` runs. A bad value prints one line, `Obsyra did not start: …`, and exits 1. (#17)
 - OTLP spans from `@traceloop/instrumentation-anthropic` 0.23.0–0.27.0 get `inputTokens` = `gen_ai.usage.input_tokens` + cache read + cache write, since that package reports Anthropic's count without the cache. (#20)
 
 #### Fixed
@@ -61,14 +106,14 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - OTLP spans that name their cache counts or served tier differently were priced as if every prompt token were uncached input. OTLP ingest now copies these to the canonical names when the canonical one is absent (`/v1/spans` stays canonical-only): (#20)
   - `gen_ai.usage.cache_write.input_tokens` and `ai.usage.inputTokenDetails.cacheWriteTokens` → `gen_ai.usage.cache_creation.input_tokens`;
   - `ai.usage.inputTokenDetails.cacheReadTokens` → `gen_ai.usage.cache_read.input_tokens`;
-  - `openai.response.service_tier` and `gen_ai.openai.response.service_tier` → `agenttrace.llm.service_tier`.
+  - `openai.response.service_tier` and `gen_ai.openai.response.service_tier` → `obsyra.llm.service_tier`.
 - The server keeps running when PostgreSQL restarts. It used to exit as soon as a connection closed; now it logs the lost connection and opens a new one, and only requests in progress fail. (#32)
 
 ### Web UI
 
 #### Added
 
-- The trace viewer (`packages/web`): a Connect page that checks the API key and explains a 401, an unreachable server or a URL that is not AgentTrace, and a trace list with status and name filters in the URL, Load more, and a Live toggle that polls every 3 s. (#4)
+- The trace viewer (`packages/web`): a Connect page that checks the API key and explains a 401, an unreachable server or a URL that is not Obsyra, and a trace list with status and name filters in the URL, Load more, and a Live toggle that polls every 3 s. (#4)
 - Trace detail: "Jump to first error", a virtualized span tree and waterfall (an ARIA tree with keyboard navigation and an orphans section), and a span panel with the error and stack, attributes, input and output. (#4)
 - LLM inputs and outputs read as transcripts for OpenAI Chat Completions, Anthropic Messages and OpenAI Responses, with Raw JSON a click away. Payloads are always rendered as text. (#4)
 - The API key is kept in `localStorage` and sent only in the `Authorization` header; Disconnect or any 401 removes it. (#4)
@@ -96,27 +141,27 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 
 #### Added
 
-- `@agenttrace/sdk`: `createAgentTrace`, `at.trace`, `at.span`, `at.wrap`, span handles (`setAttributes`, `setModel`, `setUsage`, `setOutput`) and `flush` / `shutdown` / `stats`, with background export (batched, gzip, retries) configured from `AGENTTRACE_API_KEY` and `AGENTTRACE_BASE_URL`. (#2)
-- `wrapOpenAI` and `wrapAnthropic` trace `chat.completions.create` and `messages.create`, streams included; an abandoned stream is marked `agenttrace.stream.incomplete`. (#2)
+- `@obsyra/sdk`: `createObsyra`, `at.trace`, `at.span`, `at.wrap`, span handles (`setAttributes`, `setModel`, `setUsage`, `setOutput`) and `flush` / `shutdown` / `stats`, with background export (batched, gzip, retries) configured from `OBSYRA_API_KEY` and `OBSYRA_BASE_URL`. (#2)
+- `wrapOpenAI` and `wrapAnthropic` trace `chat.completions.create` and `messages.create`, streams included; an abandoned stream is marked `obsyra.stream.incomplete`. (#2)
 - `wrapOpenAI` also traces `responses.create`, and `wrapAnthropic` traces `beta.messages.create`, `messages.stream()`, `beta.messages.stream()` and the beta tool runner without `stream: true`. (#3)
 - `at.replay` from a span: recorded `llm`, `tool` and `retrieval` calls before the replay point are served from the recording (OpenAI Chat Completions, Responses and Anthropic Messages, streaming included). (#5)
   - Inputs are matched by a canonical hash and every divergence is reported; after the point, a tool with a new input is blocked unless listed in `liveTools`.
   - Replay mode can throw `ReplaySetupError`, `ReplayDivergenceError` and `ReplayBlockedError`.
 - Full replay: `at.replay` without `fromSpanId`. (#6)
 - `at.record(fn)` returns a run as a cassette, in memory and with no API key. (#6)
-- `agentTraceMiddleware()` and `traceTools()` for the Vercel AI SDK (ai 7). See [docs/AI_SDK.md](docs/AI_SDK.md). (#6)
-- `@agenttrace/sdk/testing`: `cassetteTest`, `loadCassette`, `saveCassette` and `CassetteTestError`, which turn traces into tests. See [docs/TESTING.md](docs/TESTING.md). (#6)
+- `obsyraMiddleware()` and `traceTools()` for the Vercel AI SDK (ai 7). See [docs/AI_SDK.md](docs/AI_SDK.md). (#6)
+- `@obsyra/sdk/testing`: `cassetteTest`, `loadCassette`, `saveCassette` and `CassetteTestError`, which turn traces into tests. See [docs/TESTING.md](docs/TESTING.md). (#6)
 - Every `ReplayDivergence` has a `region`: `"before"`, `"point"` or `"after"`. (#6)
-- `@agenttrace/cli`, a new package with the bin `agenttrace` and no dependencies: (#6)
-  - `agenttrace pull <traceId>` downloads a cassette;
-  - `agenttrace inspect <file>` prints its span tree.
-- `actions/replay-tests`, a GitHub Action that runs cassette tests with `AGENTTRACE_RECORD=none`, writes a job summary and uploads the reports. (#6)
-- `@agenttrace/sdk` and `@agenttrace/cli` are MIT licensed. (#6)
+- `@obsyra/cli`, a new package with the bin `obsyra` and no dependencies: (#6)
+  - `obsyra pull <traceId>` downloads a cassette;
+  - `obsyra inspect <file>` prints its span tree.
+- `actions/replay-tests`, a GitHub Action that runs cassette tests with `OBSYRA_RECORD=none`, writes a job summary and uploads the reports. (#6)
+- `@obsyra/sdk` and `@obsyra/cli` are MIT licensed. (#6)
 - OpenAI cached prompt tokens are recorded as `gen_ai.usage.cache_read.input_tokens` (Chat Completions, streamed or not, and the Responses API), and the AI SDK integration records `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens`. A served call returns the recorded counts to the application. (#16)
 - The OpenAI and Anthropic wrappers record how a call was served: (#19)
   - `gen_ai.usage.cache_creation.input_tokens`, now also for OpenAI;
   - `openai.usage.cache_creation.ttl_30m_input_tokens` / `ttl_12h_input_tokens` and `anthropic.usage.cache_creation.ephemeral_5m_input_tokens` / `ephemeral_1h_input_tokens`;
-  - `agenttrace.llm.service_tier` (the tier the response reports, never `"auto"`) and `agenttrace.llm.speed` (Anthropic).
+  - `obsyra.llm.service_tier` (the tier the response reports, never `"auto"`) and `obsyra.llm.speed` (Anthropic).
 
 #### Changed
 
@@ -125,12 +170,12 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
   - Code that reads either field as a non-null value needs a check.
 - A wrapped LLM call's span ends when the caller reads the result (`await` or `.withResponse()`), not when the response arrives; a call whose result is never read sends no span. (#3)
 - An error span whose error has the inherited `name` `"Error"` records the error's class name instead. (#3)
-- A payload over `maxPayloadBytes` records a `sha256` of the whole value in its truncation marker (for values up to 8 × `maxPayloadBytes`), and a span whose output was set with `span.setOutput()` records `agenttrace.output.source: "set_output"`. (#5)
+- A payload over `maxPayloadBytes` records a `sha256` of the whole value in its truncation marker (for values up to 8 × `maxPayloadBytes`), and a span whose output was set with `span.setOutput()` records `obsyra.output.source: "set_output"`. (#5)
 - A streamed Anthropic tool call's input JSON is replayed as the exact text the model sent. (#6)
 - When the span queue is full, the oldest queued span is dropped to make room for the new one (it was the new one). (#9)
 - A full queue is reported as `queue_full` once each time it fills, to every logger, and again only after a flush leaves it below `maxQueueSize`. A custom `logger` got a call for every dropped span: 49,800 calls when 30,000 traces met a server that was down. `stats().droppedSpans` still counts each one. (#12)
 - At exit, with the server unreachable, the process no longer waits for every batch's retries: the `beforeExit` flush tries once, then drops and counts the queued spans, with one warning. A process with 2,000 spans queued took 27 s to exit; it now exits within a few seconds. (#9)
-- A span exports at most 224 of its own attributes, the first ones set. It records how many it left out in `agenttrace.dropped_attributes`, since the server takes 256 keys per span. (#9)
+- A span exports at most 224 of its own attributes, the first ones set. It records how many it left out in `obsyra.dropped_attributes`, since the server takes 256 keys per span. (#9)
 - Binary data is recorded as `"[Binary N bytes sha256:<64 hex>]"`, with the SHA-256 of its bytes, in both the TypeScript and the Python SDK. Before, two different binaries of the same length were recorded alike (`"[Binary N bytes]"`), so their inputs hashed equal and a replay could serve the wrong call. (#10)
   - Recordings with the old marker still replay without `input_mismatch`: their binaries are compared by length only. See [docs/REPLAY.md](docs/REPLAY.md).
   - Inputs with binary data now hash differently, so a span's input hash differs from one recorded before.
@@ -140,31 +185,31 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - A wrapped client broke `.asResponse()` followed by `response.json()`, and OpenAI's `chat.completions.parse()` and `responses.parse()` (`Body is unusable`); `responses.stream()` sent no span. (#3)
 - An OpenAI stream split with `tee()` lost its span. (#3)
 - In a streamed Anthropic response, a `message_delta` that carried `input_tokens` erased the earlier cache-creation count when it sent `cache_creation_input_tokens` as `null`. (#19)
-- `npx agenttrace` failed in a clone, even after `npm run build`, because npm does not link a command whose file is missing at install. The command is now a committed file that loads the built CLI. (#30)
+- `npx obsyra` failed in a clone, even after `npm run build`, because npm does not link a command whose file is missing at install. The command is now a committed file that loads the built CLI. (#30)
 
 ### Python SDK
 
 #### Added
 
-- A Python SDK in `python/` (package `agenttrace`, Python 3.10+, no runtime dependencies) with the TypeScript SDK's wire format, reserved attributes, truncation marker and replay semantics: `AgentTrace`, and `trace` / `span` / `wrap` as context managers and decorators, sync and async. (#7)
+- A Python SDK in `python/` (package `obsyra`, Python 3.10+, no runtime dependencies) with the TypeScript SDK's wire format, reserved attributes, truncation marker and replay semantics: `Obsyra`, and `trace` / `span` / `wrap` as context managers and decorators, sync and async. (#7)
 - `wrap_openai` (chat.completions, responses) and `wrap_anthropic` (messages), sync and async, streaming included. (#7)
-- `at.replay`, `at.areplay` and `at.record`; `at.record(fn)` works with no server and returns `RecordResult(cassette, trace_id, outcome)`. (#7)
-- `agenttrace.testing`: `cassette_test`, `acassette_test` and the `agenttrace_cassette` pytest fixture, controlled by `AGENTTRACE_RECORD` (`none`, the default, `missing` or `all`) and `AGENTTRACE_REPORT_DIR`. (#7)
+- `obs.replay`, `obs.areplay` and `obs.record`; `obs.record(fn)` works with no server and returns `RecordResult(cassette, trace_id, outcome)`. (#7)
+- `obsyra.testing`: `cassette_test`, `acassette_test` and the `obsyra_cassette` pytest fixture, controlled by `OBSYRA_RECORD` (`none`, the default, `missing` or `all`) and `OBSYRA_REPORT_DIR`. (#7)
 - Package metadata for PyPI: MIT license, classifiers, project URLs, and a typed wheel (`py.typed`). (#11)
 - OpenAI cached prompt tokens are recorded as `gen_ai.usage.cache_read.input_tokens`, and a served call returns them to the application. (#16)
-- The same served-call attributes as the TypeScript SDK: cache-write totals and TTL split, `agenttrace.llm.service_tier` and `agenttrace.llm.speed`. (#19)
-- The OpenAI Agents SDK (`openai-agents`): a run over a `wrap_openai`-wrapped `AsyncOpenAI` records an `llm` span per model call, with `Runner.run` and `Runner.run_streamed`, and function tools under `@at.wrap` record `tool` spans; `at.replay`, `at.record` and `acassette_test` work on the run. See the "OpenAI Agents SDK" section of `python/README.md`. (#25)
-- `python -m agenttrace pull <traceId> [-o <file>]` and `python -m agenttrace inspect <file>`: the TypeScript CLI's commands, with the same flags, messages, exit codes and output (a pulled cassette is byte for byte the file `@agenttrace/cli` writes), and no dependencies. See the "Command line" section of `python/README.md`. (#27)
+- The same served-call attributes as the TypeScript SDK: cache-write totals and TTL split, `obsyra.llm.service_tier` and `obsyra.llm.speed`. (#19)
+- The OpenAI Agents SDK (`openai-agents`): a run over a `wrap_openai`-wrapped `AsyncOpenAI` records an `llm` span per model call, with `Runner.run` and `Runner.run_streamed`, and function tools under `@obs.wrap` record `tool` spans; `obs.replay`, `obs.record` and `acassette_test` work on the run. See the "OpenAI Agents SDK" section of `python/README.md`. (#25)
+- `python -m obsyra pull <traceId> [-o <file>]` and `python -m obsyra inspect <file>`: the TypeScript CLI's commands, with the same flags, messages, exit codes and output (a pulled cassette is byte for byte the file `@obsyra/cli` writes), and no dependencies. See the "Command line" section of `python/README.md`. (#27)
 
 #### Changed
 
 - Binary data is recorded as `"[Binary N bytes sha256:<64 hex>]"`, as in the TypeScript SDK; recordings with the old marker still replay. (#10)
-- A span exports at most 224 of its own attributes and records how many it left out in `agenttrace.dropped_attributes`. Before, a span with more than 256 attributes made the server reject its whole batch. (#13)
+- A span exports at most 224 of its own attributes and records how many it left out in `obsyra.dropped_attributes`. Before, a span with more than 256 attributes made the server reject its whole batch. (#13)
 - When the queue is full, the oldest queued span is dropped (it was the new one), and `queue_full` is reported once per episode, until the queue has emptied again. (#13)
 - At interpreter exit, each pending batch is tried once; when one cannot be sent, the rest of the queue is dropped with one `export_failed` report. A plain `shutdown()` keeps its retries. (#13)
 - The sdist no longer ships `tests/` or `examples/`. (#11, #14)
 - Transport options (`extra_headers`, `extra_query`, `timeout`) are no longer part of a call's recorded input, matching the TypeScript SDK, so a header such as the OpenAI Agents SDK's versioned `User-Agent` no longer changes the input hash. `extra_body` is still recorded. Recordings made with `extra_headers` before this replay with `input_mismatch`. (#25)
-- The default server URL is `http://127.0.0.1:4000`; it was `http://localhost:4000`. On Windows, each request to a server in Docker through `localhost` took about 2 seconds longer. `AGENTTRACE_BASE_URL` is still used as given. (#30)
+- The default server URL is `http://127.0.0.1:4000`; it was `http://localhost:4000`. On Windows, each request to a server in Docker through `localhost` took about 2 seconds longer. `OBSYRA_BASE_URL` is still used as given. (#30)
 
 #### Fixed
 
@@ -181,11 +226,11 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
   - `examples/study-agent`, an AI SDK agent;
   - CI on Ubuntu and Windows.
 - `docs/SELF_HOSTING.md` (with reverse-proxy and backup instructions), `docs/OTLP.md`, a 60-second quickstart against the Docker stack, and a CI badge in the README. (#8)
-- Release automation: `.github/workflows/release.yml` publishes `@agenttrace/sdk` and `@agenttrace/cli` from a `v*` tag by trusted publishing, after a required reviewer approves in the `npm` environment; one-time steps are in `docs/RELEASING.md`. (#9, #12)
+- Release automation: `.github/workflows/release.yml` publishes `@obsyra/sdk` and `@obsyra/cli` from a `v*` tag by trusted publishing, after a required reviewer approves in the `npm` environment; one-time steps are in `docs/RELEASING.md`. (#9, #12)
 - `.github/workflows/release-python.yml` publishes the Python SDK from a `python-v*` tag to TestPyPI, then PyPI, by trusted publishing; steps are in `python/RELEASING.md`. (#11)
 - `examples/python-weather-agent`, the Python twin of `examples/basic-agent`, with `main.py`, `replay.py` and an offline cassette test. (#14)
-- A `## Python` section in the root README and an Install section in `python/README.md`, with the warning that `pip install agenttrace` installs an unrelated package. (#14)
-- `npm run demo:capture` regenerates the README screenshots and a new hero GIF (`docs/screenshots/demo.gif`). `AGENTTRACE_CAPTURE_CHROMIUM` points it at another Chromium build. (#15, #18)
+- A `## Python` section in the root README and an Install section in `python/README.md`, which install it from this repository. (#14)
+- `npm run demo:capture` regenerates the README screenshots and a new hero GIF (`docs/screenshots/demo.gif`). `OBSYRA_CAPTURE_CHROMIUM` points it at another Chromium build. (#15, #18)
 - `docs/COSTS.md`: how costs are estimated, the price sources and date, overrides, service tiers and the limits. (#17, #20)
 - `examples/python-openai-agents`, an OpenAI Agents SDK weather agent: `main.py` records a run in which the tool times out once, `replay.py <trace_id>` replays it from the failed tool call with the tool fixed and prints the diff link, and a committed cassette test replays it offline. It runs on a scripted fake model, with no network and no OpenAI key, and pins `openai-agents` 0.27.0 and `openai` 3.69.0. (#29)
 
@@ -195,9 +240,9 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 
 #### Fixed
 
-- Two Python blocks in `python/README.md` did not run: "LLM wrappers" did not import `OpenAI` and `Anthropic`, and "Replay" passed placeholder IDs that `at.replay` rejects. (#14)
+- Two Python blocks in `python/README.md` did not run: "LLM wrappers" did not import `OpenAI` and `Anthropic`, and "Replay" passed placeholder IDs that `obs.replay` rejects. (#14)
 - `main.py` in the Python example printed `python replay.py <id>`; it now prints the interpreter that ran it, so the hint uses the venv's Python. (#21)
 - The replay scripts in both examples printed a fixed "served from recording (0 ms, $0)"; they now print the served step's real duration. (#21)
-- The command `npm run example` prints to fetch its trace failed in PowerShell; on Windows it is now `curl.exe` with `$env:AGENTTRACE_API_KEY`. (#30)
-- The README has PowerShell forms of the `POSTGRES_PORT` and `TEST_DATABASE_URL` commands, and says that `npx agenttrace` needs a build in a clone. (#30)
-- The docs warn that `@agenttrace/sdk` and `@agenttrace/cli` on npm currently belong to an unrelated project. (#30)
+- The command `npm run example` prints to fetch its trace failed in PowerShell; on Windows it is now `curl.exe` with `$env:OBSYRA_API_KEY`. (#30)
+- The README has PowerShell forms of the `POSTGRES_PORT` and `TEST_DATABASE_URL` commands, and says that `npx obsyra` needs a build in a clone. (#30)
+- The docs say that `@obsyra/sdk` and `@obsyra/cli` are not published to npm yet. (#30)

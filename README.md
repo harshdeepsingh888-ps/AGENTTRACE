@@ -1,8 +1,8 @@
-# AgentTrace
+# Obsyra
 
 [![CI](https://github.com/harshdeepsingh888-ps/AGENTTRACE/actions/workflows/ci.yml/badge.svg)](https://github.com/harshdeepsingh888-ps/AGENTTRACE/actions/workflows/ci.yml)
 
-AgentTrace is a **replay-first debugger for AI agents**. It works with any
+Obsyra is a **replay-first debugger for AI agents**. It works with any
 agent framework, and TypeScript comes first.
 
 > Reproduce any agent failure from the exact step it broke, without paying again
@@ -25,7 +25,7 @@ See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 **Status:** Phases 1 to 5 are done.
 
 - **Storage:** the server stores spans and serves traces.
-- **Recording:** the TypeScript SDK, [`@agenttrace/sdk`](packages/sdk/README.md), records spans from your code.
+- **Recording:** the TypeScript SDK, [`@obsyra/sdk`](packages/sdk/README.md), records spans from your code.
   - OpenAI, Anthropic and Vercel AI SDK calls are traced automatically. You can also send
 spans with plain HTTP. The wire contract is in
 [docs/INGESTION_API.md](docs/INGESTION_API.md). The trace viewer shows
@@ -34,8 +34,8 @@ trace from any step, serving the steps before it from the recording, and
 the viewer compares the two runs: see [docs/REPLAY.md](docs/REPLAY.md).
 
 **Traces as tests:** a recorded run replays offline as a regression test, in CI too:
-- [`@agenttrace/sdk/testing`](docs/TESTING.md);
-- the [`agenttrace` CLI](packages/cli/README.md);
+- [`@obsyra/sdk/testing`](docs/TESTING.md);
+- the [`obsyra` CLI](packages/cli/README.md);
 - a [GitHub Action](actions/replay-tests/action.yml).
 
 ## 60-second quickstart
@@ -45,7 +45,7 @@ The first image build takes a few minutes. After that, getting from
 nothing to a replayed run takes under a minute. The example agent uses
 a scripted model, so no model API key is needed.
 
-1. Start AgentTrace and create a key:
+1. Start Obsyra and create a key:
 
    ```bash
    docker compose -f docker-compose.full.yml up -d --build --wait
@@ -55,11 +55,11 @@ a scripted model, so no model API key is needed.
 2. Set the key, then install:
 
    ```bash
-   export AGENTTRACE_API_KEY=<the at_... key>
+   export OBSYRA_API_KEY=<the at_... key>
    npm install
    ```
 
-   In PowerShell, set the key with `$env:AGENTTRACE_API_KEY = "<the at_... key>"` instead.
+   In PowerShell, set the key with `$env:OBSYRA_API_KEY = "<the at_... key>"` instead.
 
 3. Run the example agent:
 
@@ -133,7 +133,7 @@ You need Node.js 20.19 or later (or 22.12 or later) and Docker.
 ## Trace an agent with the SDK
 
 [`examples/basic-agent`](examples/basic-agent/src/agent.ts) is a small
-weather agent traced with [`@agenttrace/sdk`](packages/sdk/README.md). Its
+weather agent traced with [`@obsyra/sdk`](packages/sdk/README.md). Its
 OpenAI-compatible client is a fake, so it needs no OpenAI key. It runs:
 
 - an agent span, `weather-agent`;
@@ -145,11 +145,11 @@ With the server from the quickstart running, add the key from step 4 to
 `.env`:
 
 ```bash
-AGENTTRACE_API_KEY=at_...
+OBSYRA_API_KEY=at_...
 ```
 
 The example loads `.env` itself, with `process.loadEnvFile` (Node.js
-20.12 or later). On an older Node.js, export `AGENTTRACE_API_KEY` in your
+20.12 or later). On an older Node.js, export `OBSYRA_API_KEY` in your
 shell instead. Then run the example in a second terminal:
 
 ```bash
@@ -161,13 +161,13 @@ Answer: It's 14°C with light rain in Oslo, so yes, take an umbrella.
 Trace ID: e1d55672316a44ac0881f7b9636d65bb (5 spans sent, 0 dropped)
 
 Fetch it with:
-  curl -H "Authorization: Bearer $AGENTTRACE_API_KEY" http://localhost:4000/v1/traces/e1d55672316a44ac0881f7b9636d65bb
+  curl -H "Authorization: Bearer $OBSYRA_API_KEY" http://localhost:4000/v1/traces/e1d55672316a44ac0881f7b9636d65bb
 ```
 
 The curl command reads the key from your shell, so export it first
-(`export AGENTTRACE_API_KEY=at_...`). On Windows the example prints the
-PowerShell form instead, `curl.exe` with `$env:AGENTTRACE_API_KEY`; set the
-key with `$env:AGENTTRACE_API_KEY = "at_..."`.
+(`export OBSYRA_API_KEY=at_...`). On Windows the example prints the
+PowerShell form instead, `curl.exe` with `$env:OBSYRA_API_KEY`; set the
+key with `$env:OBSYRA_API_KEY = "at_..."`.
 
 The trace has status `ok`, 5 spans and 1 error. The first `get_weather`
 call failed, but the retry succeeded and the agent answered. Its 4 steps
@@ -180,10 +180,10 @@ An [AI SDK](https://ai-sdk.dev) agent is traced by a middleware on its
 model and a wrapper around its tools:
 
 ```ts
-import { agentTraceMiddleware, traceTools } from "@agenttrace/sdk";
+import { obsyraMiddleware, traceTools } from "@obsyra/sdk";
 import { generateText, wrapLanguageModel } from "ai";
 
-const model = wrapLanguageModel({ model: yourModel, middleware: agentTraceMiddleware() });
+const model = wrapLanguageModel({ model: yourModel, middleware: obsyraMiddleware() });
 const result = await at.trace("agent", () =>
   generateText({ model, tools: traceTools({ weather }), prompt: "Umbrella in Oslo?" }),
 );
@@ -308,13 +308,13 @@ replayed, the limitations and the whole API are in
 Record a run once, commit the cassette, and replay it offline in every test run:
 
 ```ts
-import { createAgentTrace } from "@agenttrace/sdk";
-import { cassetteTest } from "@agenttrace/sdk/testing";
+import { createObsyra } from "@obsyra/sdk";
+import { cassetteTest } from "@obsyra/sdk/testing";
 
 test("the weather agent", async () => {
-  const at = createAgentTrace({ enabled: false });
+  const at = createObsyra({ enabled: false });
   const { value } = await cassetteTest({
-    agentTrace: at,
+    obsyra: at,
     cassette: "test/cassettes/weather.cassette.json",
     run: () => runAgent(at, client),
   });
@@ -324,7 +324,7 @@ test("the weather agent", async () => {
 
 The test fails when the agent makes another call, with another input, or
 ends another way. No model is called. Record or re-record the cassette with
-`AGENTTRACE_RECORD=missing` or `all`. Both examples do this:
+`OBSYRA_RECORD=missing` or `all`. Both examples do this:
 - [`examples/basic-agent/test/weather.cassette.test.ts`](examples/basic-agent/test/weather.cassette.test.ts);
 - [`examples/study-agent`](examples/study-agent/README.md).
 
@@ -332,15 +332,14 @@ To turn a trace from the viewer into a test, pull it with the CLI. In a
 clone, run `npm install` and `npm run build` first:
 
 ```bash
-npx agenttrace pull <traceId>        # .agenttrace/cassettes/<name>-<id>.cassette.json
-npx agenttrace inspect <file>        # the span tree, in the terminal
+npx obsyra pull <traceId>        # .obsyra/cassettes/<name>-<id>.cassette.json
+npx obsyra inspect <file>        # the span tree, in the terminal
 ```
 
-> **Warning:** This project's npm packages are not published yet. `@agenttrace/sdk` and `@agenttrace/cli` on npm
-> currently belong to an **unrelated** project with the same name, so use them from a clone for now.
+> **Note:** `@obsyra/sdk` and `@obsyra/cli` are not published to npm yet, so use them from a clone for now.
 
 In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) does three things:
-- runs the tests with `AGENTTRACE_RECORD=none`;
+- runs the tests with `OBSYRA_RECORD=none`;
 - writes a summary of every replay to the job summary;
 - uploads the reports.
 
@@ -363,9 +362,6 @@ It isn't on PyPI yet, so install it from this repository:
 ```bash
 pip install "git+https://github.com/harshdeepsingh888-ps/AGENTTRACE#subdirectory=python"
 ```
-
-> **Warning:** `pip install agenttrace` currently installs an **unrelated** package that has the same name on
-> PyPI. Use the command above until this SDK is published.
 
 [`examples/python-weather-agent`](examples/python-weather-agent/README.md) is the Python twin of
 `examples/basic-agent`:
@@ -424,22 +420,22 @@ These traces show in the viewer, but they cannot be replayed. See [docs/OTLP.md]
 Run these commands in a second terminal, from the repository root.
 
 ```bash
-export AGENTTRACE_API_KEY="at_..."   # the key from step 4
+export OBSYRA_API_KEY="at_..."   # the key from step 4
 
 # Ingest the trace
 curl -s -X POST http://localhost:4000/v1/spans \
-  -H "Authorization: Bearer $AGENTTRACE_API_KEY" \
+  -H "Authorization: Bearer $OBSYRA_API_KEY" \
   -H "Content-Type: application/json" \
   --data-binary @examples/trace.json
 # {"accepted":3,"duplicates":0}
 
 # List traces, newest first
 curl -s "http://localhost:4000/v1/traces?limit=10" \
-  -H "Authorization: Bearer $AGENTTRACE_API_KEY"
+  -H "Authorization: Bearer $OBSYRA_API_KEY"
 
 # Fetch the trace with its span tree
 curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
-  -H "Authorization: Bearer $AGENTTRACE_API_KEY"
+  -H "Authorization: Bearer $OBSYRA_API_KEY"
 ```
 
 Sending the same batch again is safe: it returns
@@ -454,9 +450,9 @@ its root span. The detail response nests `get_weather` under `chat` under
 In PowerShell, use `curl.exe` and quote the `@` argument:
 
 ```powershell
-$env:AGENTTRACE_API_KEY = "at_..."
-curl.exe -s -X POST http://localhost:4000/v1/spans -H "Authorization: Bearer $env:AGENTTRACE_API_KEY" -H "Content-Type: application/json" --data-binary "@examples/trace.json"
-curl.exe -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H "Authorization: Bearer $env:AGENTTRACE_API_KEY"
+$env:OBSYRA_API_KEY = "at_..."
+curl.exe -s -X POST http://localhost:4000/v1/spans -H "Authorization: Bearer $env:OBSYRA_API_KEY" -H "Content-Type: application/json" --data-binary "@examples/trace.json"
+curl.exe -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H "Authorization: Bearer $env:OBSYRA_API_KEY"
 ```
 
 ## API
@@ -482,33 +478,33 @@ Every field, limit and status code is in
 | `DATABASE_URL` | (required) | PostgreSQL connection string |
 | `PORT` | `4000` | HTTP port |
 | `INGEST_MAX_BODY_BYTES` | `5242880` (5 MiB) | Largest `POST /v1/spans` body, measured after decompression |
-| `AGENTTRACE_ESTIMATE_COSTS` | `true` | `false` stops estimating the cost of LLM calls that report none. See [docs/COSTS.md](docs/COSTS.md) |
-| `AGENTTRACE_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [docs/COSTS.md](docs/COSTS.md#your-own-prices) |
-| `AGENTTRACE_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago. Checked hourly; `0` or unset keeps everything. `npm run traces:prune` deletes once. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#retention) |
+| `OBSYRA_ESTIMATE_COSTS` | `true` | `false` stops estimating the cost of LLM calls that report none. See [docs/COSTS.md](docs/COSTS.md) |
+| `OBSYRA_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [docs/COSTS.md](docs/COSTS.md#your-own-prices) |
+| `OBSYRA_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago. Checked hourly; `0` or unset keeps everything. `npm run traces:prune` deletes once. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#retention) |
 | `TEST_DATABASE_URL` | unset | Database for the integration and end-to-end tests. They are skipped when this is unset |
-| `AGENTTRACE_PERF` | unset | With `1`, the server's 2,000-span diff timing test holds its strict bound, a 300 ms median, instead of the default 2,000 ms. Use it on a quiet machine |
-| `AGENTTRACE_API_KEY` | unset | The SDK's API key. Read by the SDK and `npm run example` |
-| `AGENTTRACE_BASE_URL` | `http://localhost:4000` | The server the SDK sends spans to |
-| `AGENTTRACE_UI_DIR` | `packages/web/dist` | The built viewer the server serves |
-| `AGENTTRACE_DEV_API_URL` | `http://localhost:4000` | Where `npm run dev:web` proxies `/v1` |
+| `OBSYRA_PERF` | unset | With `1`, the server's 2,000-span diff timing test holds its strict bound, a 300 ms median, instead of the default 2,000 ms. Use it on a quiet machine |
+| `OBSYRA_API_KEY` | unset | The SDK's API key. Read by the SDK and `npm run example` |
+| `OBSYRA_BASE_URL` | `http://localhost:4000`; in Python, `http://127.0.0.1:4000` | The server the SDK sends spans to |
+| `OBSYRA_UI_DIR` | `packages/web/dist` | The built viewer the server serves |
+| `OBSYRA_DEV_API_URL` | `http://localhost:4000` | Where `npm run dev:web` proxies `/v1` |
 
-## How AgentTrace compares
+## How Obsyra compares
 
-AgentTrace sits next to tools that each solve part of this. The AgentTrace
+Obsyra sits next to tools that each solve part of this. The Obsyra
 column points at code in this repository. The other columns describe each
 project's documented focus as of December 2026. They are not a feature
 audit; check each project's docs.
 
-| | AgentTrace | Laminar | LangGraph time travel | Temporal |
+| | Obsyra | Laminar | LangGraph time travel | Temporal |
 | --- | --- | --- | --- | --- |
 | What it is | Tracing, replay from a step, and traces as tests, for agents in any framework | Open-source observability for LLM apps: OpenTelemetry-based tracing, and evals that can run in CI | Replaying and forking a LangGraph run from a saved checkpoint | Durable execution: workflows survive crashes by replaying their event history |
-| What you change in your code | Wrap the model clients and tools (`wrapOpenAI`, `wrapAnthropic`, `agentTraceMiddleware`, `traceTools`, `at.wrap`; in Python, `wrap_openai`, `wrap_anthropic`, `at.wrap`) | Add its SDK and instrumentation | Build the agent as a LangGraph graph, with a checkpointer | Write the agent as deterministic workflows and activities |
+| What you change in your code | Wrap the model clients and tools (`wrapOpenAI`, `wrapAnthropic`, `obsyraMiddleware`, `traceTools`, `at.wrap`; in Python, `wrap_openai`, `wrap_anthropic`, `obs.wrap`) | Add its SDK and instrumentation | Build the agent as a LangGraph graph, with a checkpointer | Write the agent as deterministic workflows and activities |
 | What a replay starts from | Recorded spans: each LLM and tool call's input and output ([cassette](packages/server/src/modules/tracing/cassette.ts)) | n/a | The graph state saved at each step | The workflow's event history |
 | Earlier steps on replay | Served from the recording, matched by input; a changed input is a divergence ([session.ts](packages/sdk/src/replay/session.ts)) | n/a | Not re-run: execution resumes from the checkpoint's state | Activity results come from history; workflow code re-runs deterministically |
 | Recorded runs as offline tests | `cassetteTest` ([testing.ts](packages/sdk/src/testing.ts)); in Python, `cassette_test` and a pytest fixture ([python/README.md](python/README.md#record-and-cassette-tests)) | Evals over datasets (a different idea: scores outputs, does not replay calls) | No | No |
 | Self-hosted | Yes: Node.js and PostgreSQL | Yes | Yes (the library) | Yes |
 
-Where AgentTrace is behind:
+Where Obsyra is behind:
 - It has SDKs for TypeScript and Python only.
 - It has no evals.
 - Its replay relies on your code: code that runs again must be deterministic, and a served call's side effects do not happen (see [docs/REPLAY.md](docs/REPLAY.md#limitations)).
@@ -551,15 +547,15 @@ the server's size limit.
 With the compose database:
 
 ```bash
-docker compose exec postgres createdb -U postgres agenttrace_test
-TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/agenttrace_test npm test
+docker compose exec postgres createdb -U postgres obsyra_test
+TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/obsyra_test npm test
 ```
 
 In PowerShell:
 
 ```powershell
-docker compose exec postgres createdb -U postgres agenttrace_test
-$env:TEST_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:5432/agenttrace_test"
+docker compose exec postgres createdb -U postgres obsyra_test
+$env:TEST_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:5432/obsyra_test"
 npm test
 ```
 
@@ -583,13 +579,13 @@ They fail on any console error or CSP violation. Their screenshots go to
 
 ```bash
 npx playwright install chromium    # once
-TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/agenttrace_test npm run test:e2e
+TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/obsyra_test npm run test:e2e
 ```
 
 In PowerShell, set the variable first:
 
 ```powershell
-$env:TEST_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:5432/agenttrace_test"
+$env:TEST_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:5432/obsyra_test"
 npm run test:e2e
 ```
 
@@ -599,7 +595,7 @@ skips the tests unless `E2E=1` is set too.)
 
 The README's screenshots and demo GIF in `docs/screenshots/` are made by
 `npm run demo:capture`, which needs Docker and Playwright's Chromium (or set
-`AGENTTRACE_CAPTURE_CHROMIUM` to another Chromium or Chrome). Two captures
+`OBSYRA_CAPTURE_CHROMIUM` to another Chromium or Chrome). Two captures
 give identical files: see
 [Regenerating the visuals](docs/launch/demo-script.md#regenerating-the-visuals).
 The older `npm run screenshots -w packages/web` writes the same three PNGs
@@ -612,10 +608,10 @@ it delegates to the right package.
 
 | Path | Contents |
 | --- | --- |
-| `packages/server/` | The API server, `@agenttrace/server` |
-| `packages/sdk/` | The TypeScript SDK, `@agenttrace/sdk` |
-| `packages/web/` | The trace viewer, `@agenttrace/web` (React, Vite) |
-| `packages/cli/` | The `agenttrace` command line, `@agenttrace/cli` |
+| `packages/server/` | The API server, `@obsyra/server` |
+| `packages/sdk/` | The TypeScript SDK, `@obsyra/sdk` |
+| `packages/web/` | The trace viewer, `@obsyra/web` (React, Vite) |
+| `packages/cli/` | The `obsyra` command line, `@obsyra/cli` |
 | `python/` | The Python SDK, with its pytest plugin for cassette tests |
 | `examples/basic-agent/` | An example agent traced with the SDK, a script that replays it, and its cassette test |
 | `examples/study-agent/` | A Vercel AI SDK agent on a local model, with cassette and replay tests |

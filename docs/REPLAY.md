@@ -13,9 +13,9 @@ often as needed, without paying for steps 1 to 6 again and without them
 behaving differently this time.
 
 ```ts
-import { createAgentTrace } from "@agenttrace/sdk";
+import { createObsyra } from "@obsyra/sdk";
 
-const at = createAgentTrace();
+const at = createObsyra();
 
 const result = await at.replay(
   { sourceTraceId: "4bf92f3577b34da6a3ce929d0e0e4736", fromSpanId: "a1b2c3d4e5f60718" },
@@ -146,12 +146,12 @@ spans are not gated.
 **The replay trace.** The replay is recorded like any run, with these
 attributes:
 
-- on its root span, `agenttrace.replay.source_trace_id` and
-  `agenttrace.replay.from_span_id`, from which the server links it to its
+- on its root span, `obsyra.replay.source_trace_id` and
+  `obsyra.replay.from_span_id`, from which the server links it to its
   source (`GET /v1/traces?replayOf=`);
-- on every span, `agenttrace.replay.mode` (`cached`, `live` or `blocked`),
-  `agenttrace.replay.source_span_id` when it was matched, and
-  `agenttrace.replay.divergence` when it diverged.
+- on every span, `obsyra.replay.mode` (`cached`, `live` or `blocked`),
+  `obsyra.replay.source_span_id` when it was matched, and
+  `obsyra.replay.divergence` when it diverged.
 
 A served span records the recorded output and model, and no token usage or
 cost: the replay trace's totals are what the replay itself spent. The diff
@@ -159,7 +159,7 @@ reports what the served steps cost in the recording as "saved".
 
 **The diff.** `GET /v1/diff?base=<source>&head=<replay>`, shown at
 `/diff?base=&head=` in the viewer, aligns the two traces span by span.
-For a replay, spans are paired through `agenttrace.replay.source_span_id`;
+For a replay, spans are paired through `obsyra.replay.source_span_id`;
 for two unrelated traces, by their place in the tree (kind, name and order
 among siblings). Each row is `same`, `changed` (with the fields that differ:
 name, status, error, input, output, model), `added` (only in the head),
@@ -180,7 +180,7 @@ differing row below it: the deepest place the runs first went apart.
   before the point can be served if:
   - its output is the function's return value: a span whose output was set
     with `span.setOutput()` cannot be served, since what the caller received
-    was not recorded (`agenttrace.output.source` is `set_output`);
+    was not recorded (`obsyra.output.source` is `set_output`);
   - its output was not cut by `maxPayloadBytes`;
   - content was captured (`captureContent` was not off).
 
@@ -259,7 +259,7 @@ or a plain object, and the program may behave differently.
 A call that failed in the recording throws an `Error` whose `name`,
 `message` and `stack` are the recorded ones. It is not an instance of the
 original class: catch it by `error.name`, not `instanceof`. It has
-`agenttraceReplayed: true`.
+`obsyraReplayed: true`.
 
 **LLM calls** traced with `wrapOpenAI` and `wrapAnthropic` are served as
 responses rebuilt from the recording:
@@ -278,7 +278,7 @@ responses rebuilt from the recording:
   input JSON text exactly as the model streamed it (spacing, `1.0`, key
   order), in one piece, so code that keeps the streamed text gets the same
   bytes. The SDK records that text next to the parsed `input`, under the
-  reserved key `agenttrace.input_json`, and never hands that key to your
+  reserved key `obsyra.input_json`, and never hands that key to your
   code. A call recorded without streaming, or by an SDK from before this
   key, has no such text: its input is written out with `JSON.stringify`.
 - The recorded model is kept, even if the request now names another.

@@ -1,6 +1,6 @@
-# AgentTrace ingestion and query API (v1)
+# Obsyra ingestion and query API (v1)
 
-This is the wire contract between AgentTrace SDKs and the server. The
+This is the wire contract between Obsyra SDKs and the server. The
 TypeScript SDK (roadmap Phase 2) is built from this document. Anything not
 written here is not part of the contract.
 
@@ -46,7 +46,7 @@ Authorization: Bearer at_<43 characters>
   cannot be shown again.
 - **Failure:** a missing header, a scheme other than `Bearer`, an unknown key
   or a revoked key all get `401 UNAUTHORIZED` with
-  `WWW-Authenticate: Bearer realm="agenttrace"`.
+  `WWW-Authenticate: Bearer realm="obsyra"`.
   - Unknown and revoked keys get the same message.
   - Authentication runs first, before the body is read and before route
     matching, so an unknown `/v1/...` path without a key is a 401, not a 404.
@@ -119,7 +119,7 @@ is not stored) when:
   cuts its payloads at 64 levels, so it never sends one;
 - its `attributes` have more than 256 keys. The SDK exports the first 224
   of a span's own attributes, and records how many it left out in
-  `agenttrace.dropped_attributes`.
+  `obsyra.dropped_attributes`.
 
 `POST /otlp/v1/traces` applies the same limits to each span it converts,
 but rejects only that span, in `partialSuccess`. See [OTLP.md](OTLP.md).
@@ -203,7 +203,7 @@ check for the key, not test whether the value is truthy.
 
 **Reserved key in an output.** The SDK records an Anthropic message that
 was streamed with each tool call's input twice: `input`, parsed, and
-`agenttrace.input_json`, the input JSON text exactly as the model
+`obsyra.input_json`, the input JSON text exactly as the model
 streamed it (its `input_json_delta` pieces joined). It is on the content
 block, in `tool_use`, `server_tool_use` and `mcp_tool_use` blocks:
 
@@ -216,7 +216,7 @@ block, in `tool_use`, `server_tool_use` and `mcp_tool_use` blocks:
       "id": "toolu_1",
       "name": "get_weather",
       "input": { "city": "Oslo", "temp": 1 },
-      "agenttrace.input_json": "{\"city\": \"Oslo\", \"temp\": 1.0}"
+      "obsyra.input_json": "{\"city\": \"Oslo\", \"temp\": 1.0}"
     }
   ]
 }
@@ -224,7 +224,7 @@ block, in `tool_use`, `server_tool_use` and `mcp_tool_use` blocks:
 
 A replay sends that text in its rebuilt stream, and never hands the key to
 the program. Other clients should not send keys starting with
-`agenttrace.` in payloads.
+`obsyra.` in payloads.
 
 #### Text that cannot be stored
 
@@ -242,7 +242,7 @@ The error's `field` gives the path, for example `input.messages[1].content`.
 
 #### Reserved attributes
 
-Attribute keys starting with `agenttrace.` belong to AgentTrace. The SDK
+Attribute keys starting with `obsyra.` belong to Obsyra. The SDK
 sets them, over an application attribute of the same name. Other clients
 should not send them unless they mean what is listed here. The table also
 lists the OpenTelemetry-style `gen_ai.usage.cache_*` attributes and the
@@ -252,16 +252,16 @@ send them with the meaning given here.
 
 | Key | On | Value |
 | --- | --- | --- |
-| `agenttrace.output.source` | Any span | `"set_output"` when the span's output was chosen with `span.setOutput()` rather than being the function's return value. Replay cannot serve such a span |
-| `agenttrace.truncated_fields` | Any span | The payload fields (`"input"`, `"output"`) replaced by a truncation marker because they were over the SDK's `maxPayloadBytes` |
-| `agenttrace.stream.incomplete` | LLM spans | `true` when the program stopped reading a streamed response before its end |
-| `agenttrace.replay.source_trace_id` | A replay's root span | The trace it replays (32 hex characters) |
-| `agenttrace.replay.from_span_id` | A replay's root span | The span it replays from (16 hex characters) |
-| `agenttrace.replay.mode` | Every span of a replay | `"cached"` (served from the recording), `"live"` or `"blocked"` (a tool call the replay refused to run) |
-| `agenttrace.replay.source_span_id` | Spans of a replay | The recorded span it was matched to |
-| `agenttrace.replay.divergence` | Spans of a replay | Why it differs from the recording: `"input_mismatch"`, `"unexpected_call"`, `"name_mismatch"` |
-| `agenttrace.llm.service_tier` | LLM spans | The service tier the provider says served the call, verbatim: OpenAI `"default"`, `"flex"`, `"priority"`, `"fast"`, `"ultrafast"`, `"scale"`; Anthropic `"standard"`, `"priority"`, `"batch"`. OpenAI's `"priority"` and `"fast"` are the same tier, Fast: priority processing was renamed Fast mode on 2026-07-30, and a Fast call to GPT-5.6 or an earlier model still reports `"priority"`. Never the tier requested, and never `"auto"`, which is a request value |
-| `agenttrace.llm.speed` | LLM spans | The speed mode Anthropic says served the call, verbatim: `"standard"` or `"fast"` |
+| `obsyra.output.source` | Any span | `"set_output"` when the span's output was chosen with `span.setOutput()` rather than being the function's return value. Replay cannot serve such a span |
+| `obsyra.truncated_fields` | Any span | The payload fields (`"input"`, `"output"`) replaced by a truncation marker because they were over the SDK's `maxPayloadBytes` |
+| `obsyra.stream.incomplete` | LLM spans | `true` when the program stopped reading a streamed response before its end |
+| `obsyra.replay.source_trace_id` | A replay's root span | The trace it replays (32 hex characters) |
+| `obsyra.replay.from_span_id` | A replay's root span | The span it replays from (16 hex characters) |
+| `obsyra.replay.mode` | Every span of a replay | `"cached"` (served from the recording), `"live"` or `"blocked"` (a tool call the replay refused to run) |
+| `obsyra.replay.source_span_id` | Spans of a replay | The recorded span it was matched to |
+| `obsyra.replay.divergence` | Spans of a replay | Why it differs from the recording: `"input_mismatch"`, `"unexpected_call"`, `"name_mismatch"` |
+| `obsyra.llm.service_tier` | LLM spans | The service tier the provider says served the call, verbatim: OpenAI `"default"`, `"flex"`, `"priority"`, `"fast"`, `"ultrafast"`, `"scale"`; Anthropic `"standard"`, `"priority"`, `"batch"`. OpenAI's `"priority"` and `"fast"` are the same tier, Fast: priority processing was renamed Fast mode on 2026-07-30, and a Fast call to GPT-5.6 or an earlier model still reports `"priority"`. Never the tier requested, and never `"auto"`, which is a request value |
+| `obsyra.llm.speed` | LLM spans | The speed mode Anthropic says served the call, verbatim: `"standard"` or `"fast"` |
 | `gen_ai.usage.cache_read.input_tokens` | LLM spans | Prompt tokens read from the provider's prompt cache, a non-negative integer. A part of `inputTokens`, not added to it |
 | `gen_ai.usage.cache_creation.input_tokens` | LLM spans | Prompt tokens written to the provider's prompt cache, a non-negative integer. A part of `inputTokens`, not added to it |
 | `anthropic.usage.cache_creation.ephemeral_5m_input_tokens` | LLM spans | The part of `gen_ai.usage.cache_creation.input_tokens` written to a 5-minute cache entry, a non-negative integer |
@@ -270,14 +270,14 @@ send them with the meaning given here.
 | `openai.usage.cache_creation.ttl_12h_input_tokens` | LLM spans | The part of `gen_ai.usage.cache_creation.input_tokens` written with a 12-hour retention, a non-negative integer |
 
 The server reads some of them. A trace whose root span has both
-`agenttrace.replay.source_trace_id` and `agenttrace.replay.from_span_id`,
+`obsyra.replay.source_trace_id` and `obsyra.replay.from_span_id`,
 each a well-formed ID, is a replay of that trace from that span
 ([`replayOf`](#trace-summary)). A malformed value is kept in the span's
 attributes and otherwise ignored; it never rejects the span. The diff pairs
-a replay's spans with recorded ones through `agenttrace.replay.source_span_id`
-and marks served ones by `agenttrace.replay.mode`. See
-[REPLAY.md](REPLAY.md). Cost estimates read `agenttrace.replay.mode`,
-`agenttrace.llm.service_tier`, `agenttrace.llm.speed` and the cache
+a replay's spans with recorded ones through `obsyra.replay.source_span_id`
+and marks served ones by `obsyra.replay.mode`. See
+[REPLAY.md](REPLAY.md). Cost estimates read `obsyra.replay.mode`,
+`obsyra.llm.service_tier`, `obsyra.llm.speed` and the cache
 attributes: see [COSTS.md](COSTS.md).
 
 **Token usage on LLM spans.** `inputTokens` is every prompt token of the
@@ -308,15 +308,15 @@ than the standard one. Each is present only when the response reports it
 | `anthropic.usage.cache_creation.ephemeral_1h_input_tokens` | Not reported | `usage.cache_creation.ephemeral_1h_input_tokens` | Not recorded |
 | `openai.usage.cache_creation.ttl_30m_input_tokens` | `usage.input_tokens_details.cache_write_tokens_details.ttl_30m_tokens` (Responses) | Not reported | Not recorded |
 | `openai.usage.cache_creation.ttl_12h_input_tokens` | `usage.input_tokens_details.cache_write_tokens_details.ttl_12h_tokens` (Responses) | Not reported | Not recorded |
-| `agenttrace.llm.service_tier` | `service_tier` of the Chat Completions response (a stream's last chunk that has it) or of the Responses object | `usage.service_tier` | Not recorded |
-| `agenttrace.llm.speed` | Not reported | `usage.speed` | Not recorded |
+| `obsyra.llm.service_tier` | `service_tier` of the Chat Completions response (a stream's last chunk that has it) or of the Responses object | `usage.service_tier` | Not recorded |
+| `obsyra.llm.speed` | Not reported | `usage.speed` | Not recorded |
 
 For an Anthropic stream these come from `message_start` and are updated
 by `message_delta`; a field a later event leaves out, or sends as `null`,
 keeps its earlier value, and the same holds for each key inside
 `cache_creation`.
 
-The Vercel AI SDK provider package AgentTrace was checked against does not
+The Vercel AI SDK provider package Obsyra was checked against does not
 hand these details to the application in a documented field, so the AI SDK
 integration records none of them ([AI_SDK.md](AI_SDK.md)). It does record
 the cache write total, from `inputTokens.cacheWrite`.
@@ -341,7 +341,7 @@ names in the tables above.
 | --- | --- |
 | `gen_ai.usage.cache_creation.input_tokens` | `gen_ai.usage.cache_write.input_tokens`, the OpenTelemetry GenAI conventions' newer name, which Anthropic's own spans use; else `ai.usage.inputTokenDetails.cacheWriteTokens`, from the Vercel AI SDK 6 and later |
 | `gen_ai.usage.cache_read.input_tokens` | `ai.usage.inputTokenDetails.cacheReadTokens`, from the Vercel AI SDK 6 and later |
-| `agenttrace.llm.service_tier` | `openai.response.service_tier`, "the service tier used for the response" in the [OpenTelemetry semantic conventions registry](https://opentelemetry.io/docs/specs/semconv/registry/attributes/openai/); else `gen_ai.openai.response.service_tier`, its deprecated name |
+| `obsyra.llm.service_tier` | `openai.response.service_tier`, "the service tier used for the response" in the [OpenTelemetry semantic conventions registry](https://opentelemetry.io/docs/specs/semconv/registry/attributes/openai/); else `gen_ai.openai.response.service_tier`, its deprecated name |
 
 A cache count is copied only from instrumentations whose input count
 includes the cache parts, as `inputTokens` must (the AI SDK's
@@ -485,7 +485,7 @@ traces stored before them have them too.
 | `costUsd` | number or null | Sum over the spans. `null` if no span recorded it |
 | `costSource` | string or null | `"estimated"` if any span's cost is an estimate, else `"reported"` if any span has a cost, else `null` |
 | `llmSpanCount` | integer | Spans of kind `"llm"` |
-| `unpricedLlmSpanCount` | integer | LLM spans that `costUsd` leaves out: calls that were made (no `agenttrace.replay.mode`, or `"live"`) and report a token count, but have no cost. Those stored with estimation on have a [`costNote`](#cost-notes); this also counts those stored before cost notes or with estimation off |
+| `unpricedLlmSpanCount` | integer | LLM spans that `costUsd` leaves out: calls that were made (no `obsyra.replay.mode`, or `"live"`) and report a token count, but have no cost. Those stored with estimation on have a [`costNote`](#cost-notes); this also counts those stored before cost notes or with estimation off |
 | `unpricedCostNote` | string or null | The [`costNote`](#cost-notes) most of those spans have, a tie going to the code that sorts first. `null` when none has one |
 | `replayOf` | object or null | For a replay recorded by `at.replay`: `{ "traceId", "spanId" }`, the trace it replays and the span it replays from, from its root span's [reserved attributes](#reserved-attributes). `null` otherwise, and until the root arrives |
 | `updatedAt` | string | When a new span last arrived. Retries do not change it |
@@ -535,7 +535,7 @@ The API never confirms that a trace exists outside the caller's project.
     `null` whenever the span has a cost, and for every span the server
     did not try to estimate: one that is not `"llm"`, reports a cost or
     no token counts, is a replay step that made no call
-    (`agenttrace.replay.mode` `"cached"` or `"blocked"`), or arrived
+    (`obsyra.replay.mode` `"cached"` or `"blocked"`), or arrived
     while estimation was off. Set by the server only, when it stores the
     span, like an estimate: a `costNote` in a request is ignored, and
     spans stored before cost notes existed have none.
@@ -565,7 +565,7 @@ for the prices behind them.
 | `cache_count_invalid` | Has a `gen_ai.usage.cache_read.input_tokens` or `gen_ai.usage.cache_creation.input_tokens` that is not a whole number of tokens, 0 or more |
 | `cache_exceeds_input` | Reports cache reads and writes that add up to more than `inputTokens`, which includes them |
 | `unknown_model` | Names a model the price table has no entry for, with that provider. Also a model id two providers share, sent without a provider |
-| `tier_invalid` | Has an `agenttrace.llm.service_tier` or `agenttrace.llm.speed` that is not text |
+| `tier_invalid` | Has an `obsyra.llm.service_tier` or `obsyra.llm.speed` that is not text |
 | `tier_unpriced` | Names a tier or speed the table has no prices for, for this model: for example Anthropic's Priority Tier, an unknown speed, or another tier at fast speed |
 | `long_context_unpriced` | Has a prompt long enough for long-context prices the table does not have, for this model and tier |
 | `cache_read_unpriced` | Read from the cache, and the table has no cache-read price for the model |
@@ -590,7 +590,7 @@ order, but every span node:
 | `hasInput` | boolean | `input` was recorded (possibly as `null`) |
 | `hasOutput` | boolean | `output` was recorded (possibly as `null`) |
 | `payloadBytes` | integer | Approximate size in bytes of the left-out `input`, `output` and `attributes` as JSON text. A hint, for example to warn before loading a huge payload; not an exact length |
-| `replayMode` | string or null | The span's [`agenttrace.replay.mode`](#reserved-attributes) attribute, the one attribute kept, so a replay's served and blocked steps can be told from calls that were made: a string as is, any other value as its JSON text (a JSON `null` is `"null"`). `null` only without one |
+| `replayMode` | string or null | The span's [`obsyra.replay.mode`](#reserved-attributes) attribute, the one attribute kept, so a replay's served and blocked steps can be told from calls that were made: a string as is, any other value as its JSON text (a JSON `null` is `"null"`). `null` only without one |
 
 The 404 rules are the same as without the parameter.
 
@@ -631,7 +631,7 @@ started. 404 in the same cases as [the trace](#get-v1tracestraceid).
 
 ```json
 {
-  "format": "agenttrace.cassette",
+  "format": "obsyra.cassette",
   "version": 1,
   "exportedAt": "2026-06-01T12:00:00.000Z",
   "trace": {
@@ -718,7 +718,7 @@ names the base, and `"unrelated"` otherwise. It decides how spans are
 paired:
 
 - **replay:** each head span with the recorded span it replayed
-  (`agenttrace.replay.source_span_id`), the first claim winning;
+  (`obsyra.replay.source_span_id`), the first claim winning;
 - **unrelated:** by place in the tree: kind, name, and how many siblings of
   that kind and name came before it.
 
@@ -730,7 +730,7 @@ base order. Each row:
 | --- | --- |
 | `key` | `"<base span id>:<head span id>"`, with `-` for a missing side. Unique in the diff |
 | `depth` | 0 for a root |
-| `base`, `head` | The span on each side, or `null`: IDs, name, kind, status, times, `durationMs`, sequence, `error` (`{ type, message }` or null), model, provider, tokens, cost and `costSource`, `hasInput`, `hasOutput` and `replayMode` (`agenttrace.replay.mode`, or null) |
+| `base`, `head` | The span on each side, or `null`: IDs, name, kind, status, times, `durationMs`, sequence, `error` (`{ type, message }` or null), model, provider, tokens, cost and `costSource`, `hasInput`, `hasOutput` and `replayMode` (`obsyra.replay.mode`, or null) |
 | `state` | See below |
 | `changes` | For `changed`: which of `name`, `status`, `error`, `input`, `output`, `model` differ |
 | `deltas` | head − base of `durationMs`, `inputTokens`, `outputTokens` and `costUsd`; `null` where a side is missing or did not record it. `costSource` is `"estimated"` when either cost is an estimate |
@@ -779,9 +779,9 @@ viewer shows the dates next to estimated costs.
 
 | Field | Meaning |
 | --- | --- |
-| `estimating` | `false` when `AGENTTRACE_ESTIMATE_COSTS=false` |
+| `estimating` | `false` when `OBSYRA_ESTIMATE_COSTS=false` |
 | `tableDate` | When the built-in list prices were checked, YYYY-MM-DD |
-| `overridesTableDate` | The `tableDate` of the server's own prices file (`AGENTTRACE_PRICES_FILE`), or `null` |
+| `overridesTableDate` | The `tableDate` of the server's own prices file (`OBSYRA_PRICES_FILE`), or `null` |
 
 See [docs/COSTS.md](COSTS.md).
 
@@ -793,7 +793,7 @@ call, and a tool call made from that LLM call, which timed out.
 
 ```bash
 curl -s -X POST http://localhost:4000/v1/spans \
-  -H "Authorization: Bearer $AGENTTRACE_API_KEY" \
+  -H "Authorization: Bearer $OBSYRA_API_KEY" \
   -H "Content-Type: application/json" \
   --data-binary @examples/trace.json
 ```
@@ -806,7 +806,7 @@ Running the same command again returns `{"accepted":0,"duplicates":3}`.
 
 ```bash
 curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
-  -H "Authorization: Bearer $AGENTTRACE_API_KEY"
+  -H "Authorization: Bearer $OBSYRA_API_KEY"
 ```
 
 ```json
