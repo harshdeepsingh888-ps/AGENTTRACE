@@ -18,6 +18,14 @@ import { MAX_JSON_DEPTH } from "../../shared/json";
 /** The bytes are not a valid protobuf message. The message is safe to return. */
 export class ProtobufDecodeError extends Error {}
 
+/** The request holds more spans than the caller takes. */
+export class TooManySpansError extends Error {}
+
+/** How many more spans may be decoded. */
+interface SpanBudget {
+  left: number;
+}
+
 const VARINT = 0;
 const FIXED64 = 1;
 const LENGTH_DELIMITED = 2;
@@ -373,11 +381,15 @@ function readSpan(reader: Reader): Span {
   return span;
 }
 
-function readScopeSpans(reader: Reader): ScopeSpans {
+function readScopeSpans(reader: Reader, budget: SpanBudget): ScopeSpans {
   const scopeSpans: ScopeSpans = { spans: [] };
   readFields(reader, (r, field, wireType) => {
     if (wireType !== LENGTH_DELIMITED) return false;
     if (field === 2) {
+      if (budget.left === 0) {
+        throw new TooManySpansError();
+      }
+      budget.left -= 1;
       scopeSpans.spans.push(readSpan(r.message()));
     } else if (field === 1) {
       const scope = (scopeSpans.scope ??= { name: "", version: "" });
@@ -394,12 +406,12 @@ function readScopeSpans(reader: Reader): ScopeSpans {
   return scopeSpans;
 }
 
-function readResourceSpans(reader: Reader): ResourceSpans {
+function readResourceSpans(reader: Reader, budget: SpanBudget): ResourceSpans {
   const resourceSpans: ResourceSpans = { scopeSpans: [] };
   readFields(reader, (r, field, wireType) => {
     if (wireType !== LENGTH_DELIMITED) return false;
     if (field === 2) {
-      resourceSpans.scopeSpans.push(readScopeSpans(r.message()));
+      resourceSpans.scopeSpans.push(readScopeSpans(r.message(), budget));
     } else if (field === 1) {
       const resource = (resourceSpans.resource ??= { attributes: [] });
       readFields(r.message(), (s, resourceField, resourceType) => {
@@ -415,13 +427,15 @@ function readResourceSpans(reader: Reader): ResourceSpans {
 
 /**
  * Decodes an ExportTraceServiceRequest; no bytes at all is an empty one.
- * Throws ProtobufDecodeError when the bytes are not a protobuf message.
+ * Throws ProtobufDecodeError when the bytes are not a protobuf message, and
+ * TooManySpansError at the first span past `maxSpans`, without reading on.
  */
-export function decodeExportRequest(body: Buffer): ExportTraceServiceRequest {
+export function decodeExportRequest(body: Buffer, maxSpans = Infinity): ExportTraceServiceRequest {
+  const budget: SpanBudget = { left: maxSpans };
   const request: ExportTraceServiceRequest = { resourceSpans: [] };
   readFields(new Reader(body, 0, body.length), (r, field, wireType) => {
     if (field !== 1 || wireType !== LENGTH_DELIMITED) return false;
-    request.resourceSpans.push(readResourceSpans(r.message()));
+    request.resourceSpans.push(readResourceSpans(r.message(), budget));
     return true;
   });
   return request;
