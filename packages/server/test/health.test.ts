@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import type { AddressInfo } from "node:net";
+import { createServer, type AddressInfo } from "node:net";
 import path from "node:path";
 import test from "node:test";
 
@@ -36,6 +36,30 @@ test("GET /healthz is 503 when the ping does not answer in time", async () => {
   const result = await get({ health: { ping: () => new Promise<void>(() => undefined), timeoutMs: 50 } }, "/healthz");
   assert.equal(result.status, 503);
   assert.ok(Date.now() - started < 2000);
+});
+
+test("a port already in use stops the server with one line, not \"listening\"", async (t) => {
+  const other = createServer().listen(0);
+  await new Promise<void>((resolve) => other.once("listening", resolve));
+  t.after(() => other.close());
+  const { port } = other.address() as AddressInfo;
+  const child = spawn(process.execPath, ["--import", "tsx", path.join("src", "server.ts")], {
+    env: {
+      ...process.env,
+      MIGRATE_ON_START: "",
+      DATABASE_URL: "postgres://postgres:postgres@127.0.0.1:9/reincarn8",
+      PORT: String(port),
+      // Its timer would keep the process alive if it were started.
+      REINCARN8_RETENTION_DAYS: "30",
+    },
+  });
+  let output = "";
+  child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
+  assert.equal(code, 1, output);
+  assert.match(output, new RegExp(`Reincarn8 did not start: port ${port} is already in use\\.`));
+  assert.doesNotMatch(output, /listening/);
 });
 
 test("MIGRATE_ON_START=1: when the migrations fail, the server does not start", async () => {

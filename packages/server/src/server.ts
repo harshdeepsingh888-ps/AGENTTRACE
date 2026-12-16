@@ -66,7 +66,6 @@ function startServer({ port, ingestMaxBodyBytes, pricing, retentionDays }: Serve
     console.log(
       `Retention: traces that started more than ${retentionDays} day${retentionDays === 1 ? "" : "s"} ago are deleted hourly, first a minute after start.`,
     );
-    startRetention({ pool, days: retentionDays });
   }
   const tracing = {
     repository: createTracingRepository(pool),
@@ -97,7 +96,20 @@ function startServer({ port, ingestMaxBodyBytes, pricing, retentionDays }: Serve
     health: { ping: checkDatabaseConnection },
   });
 
-  app.listen(port, () => {
+  // Express calls this on failure too, with the error.
+  app.listen(port, (error?: NodeJS.ErrnoException) => {
+    if (error !== undefined) {
+      const reason =
+        error.code === "EADDRINUSE"
+          ? `port ${port} is already in use. Stop the program that uses it, or set PORT to another port.`
+          : error.message;
+      console.error(`Reincarn8 did not start: ${reason}`);
+      process.exitCode = 1;
+      return;
+    }
+    if (retentionDays !== null) {
+      startRetention({ pool, days: retentionDays });
+    }
     console.log(
       ui.built
         ? `Reincarn8 listening on http://localhost:${port} (UI and API)`
