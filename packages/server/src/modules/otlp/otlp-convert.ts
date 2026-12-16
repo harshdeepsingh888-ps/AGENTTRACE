@@ -2,7 +2,8 @@ import { MAX_JSON_DEPTH, type JsonObject, type JsonValue } from "../../shared/js
 import { CACHE_CREATION_ATTRIBUTE, CACHE_READ_ATTRIBUTE, SERVICE_TIER_ATTRIBUTE } from "../pricing/estimate";
 
 /**
- * OTLP/HTTP JSON (ExportTraceServiceRequest) to the span wire format of
+ * OTLP/HTTP (an ExportTraceServiceRequest in its JSON form, which
+ * otlp-protobuf.ts also decodes protobuf to) to the span wire format of
  * POST /v1/spans, so OTLP spans go through the same validation, limits,
  * idempotency and locks. The mapping is the one migration 002 documents:
  *

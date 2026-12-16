@@ -1,4 +1,10 @@
-import express, { type ErrorRequestHandler, type RequestHandler, type Router } from "express";
+import express, {
+  type ErrorRequestHandler,
+  type Request,
+  type RequestHandler,
+  type Response,
+  type Router,
+} from "express";
 
 import { describeError } from "../../middleware/error.middleware";
 import { ValidationError } from "../../shared/errors";
@@ -7,6 +13,7 @@ import { MAX_SPANS_PER_BATCH, validateSpanBatch } from "../tracing/span-validati
 import type { IngestSpan } from "../tracing/types";
 import type { TracingRouterDeps } from "../tracing/tracing.routes";
 import { convertExportRequest, type WireSpan } from "./otlp-convert";
+import { decodeExportRequest, encodeExportResponse, encodeStatus, ProtobufDecodeError } from "./otlp-protobuf";
 
 export type OtlpRouterDeps = Pick<TracingRouterDeps, "ingestSpans" | "ingestMaxBodyBytes">;
 
@@ -18,21 +25,62 @@ const GRPC_INVALID_ARGUMENT = 3;
 const GRPC_UNAUTHENTICATED = 16;
 const GRPC_INTERNAL = 13;
 
-const PROTOBUF_MESSAGE =
-  "Obsyra accepts OTLP/HTTP in JSON only, not protobuf. Set OTEL_EXPORTER_OTLP_PROTOCOL=http/json " +
-  "(or OTEL_EXPORTER_OTLP_TRACES_PROTOCOL) on the exporter.";
+const JSON_TYPE = "application/json";
+const PROTOBUF_TYPE = "application/x-protobuf";
 
-/** 415 before the body is read: only JSON is parsed. */
-const requireJson: RequestHandler = (request, _response, next) => {
-  if (request.is("application/json")) {
+function isProtobuf(request: Request): boolean {
+  return request.is(PROTOBUF_TYPE) === PROTOBUF_TYPE;
+}
+
+/** 415 before the body is read: only OTLP/HTTP's two encodings are parsed. */
+const requireOtlpHttp: RequestHandler = (request, _response, next) => {
+  if (request.is([JSON_TYPE, PROTOBUF_TYPE])) {
     next();
     return;
   }
-  const message = request.is(["application/x-protobuf", "application/protobuf"])
-    ? PROTOBUF_MESSAGE
-    : 'Content-Type must be application/json (OTLP/HTTP JSON). Set OTEL_EXPORTER_OTLP_PROTOCOL=http/json on the exporter.';
+  const message =
+    `Content-Type must be ${PROTOBUF_TYPE} or ${JSON_TYPE} (OTLP/HTTP). ` +
+    "Set OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf or http/json on the exporter; gRPC is not supported.";
   next(Object.assign(new Error(message), { otlpStatus: 415 }));
 };
+
+/**
+ * Reads a protobuf body as bytes, with the limit and Content-Encoding
+ * support of express.json. body-parser passes on a corrupt gzip stream as a
+ * 400 with no `type`, which describeError would take for our own failure.
+ */
+function protobufBody(limit: number): RequestHandler {
+  const raw = express.raw({ limit, type: PROTOBUF_TYPE });
+  return (request, response, next) => {
+    raw(request, response, (error?: unknown) => {
+      const undecodable =
+        error instanceof Error && "status" in error && error.status === 400 && !("type" in error);
+      next(undecodable ? new ValidationError("Request body could not be decompressed") : error);
+    });
+  };
+}
+
+/** The request as the object its JSON form parses to. */
+function readExportRequest(request: Request): unknown {
+  if (!isProtobuf(request)) {
+    return request.body;
+  }
+  const body: unknown = request.body;
+  try {
+    return decodeExportRequest(Buffer.isBuffer(body) ? body : Buffer.alloc(0));
+  } catch (error) {
+    if (error instanceof ProtobufDecodeError) {
+      throw new ValidationError(
+        `The body must be an OTLP ExportTraceServiceRequest in protobuf: ${error.message}`,
+      );
+    }
+    throw error;
+  }
+}
+
+function sendProtobuf(response: Response, status: number, message: Buffer): void {
+  response.status(status).set("Content-Type", PROTOBUF_TYPE).send(message);
+}
 
 interface Accepted {
   spans: IngestSpan[];
@@ -76,7 +124,8 @@ function acceptSpans(wire: readonly WireSpan[]): Accepted {
 }
 
 /**
- * POST /otlp/v1/traces: OTLP/HTTP JSON trace export, authenticated with an
+ * POST /otlp/v1/traces: OTLP/HTTP trace export, in protobuf or JSON (the
+ * answer is in the request's encoding), authenticated with an
  * Obsyra API key (OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <key>").
  * Answers an ExportTraceServiceResponse: {} when every span was stored,
  * or partialSuccess with the rejected count and why.
@@ -86,11 +135,12 @@ export function createOtlpRouter(auth: RequestHandler, deps: OtlpRouterDeps): Ro
   router.use(auth);
   router.post(
     "/v1/traces",
-    requireJson,
-    express.json({ limit: deps.ingestMaxBodyBytes, type: "application/json" }),
+    requireOtlpHttp,
+    express.json({ limit: deps.ingestMaxBodyBytes, type: JSON_TYPE }),
+    protobufBody(deps.ingestMaxBodyBytes),
     async (request, response) => {
       const projectId = requireProjectId(request);
-      const converted = convertExportRequest(request.body);
+      const converted = convertExportRequest(readExportRequest(request));
       if (!converted.ok) {
         throw new ValidationError(converted.message);
       }
@@ -103,27 +153,32 @@ export function createOtlpRouter(auth: RequestHandler, deps: OtlpRouterDeps): Ro
       if (spans.length > 0) {
         await deps.ingestSpans(projectId, spans);
       }
+      const protobuf = isProtobuf(request);
       if (rejected.length === 0) {
-        response.status(200).json({});
+        if (protobuf) {
+          sendProtobuf(response, 200, encodeExportResponse());
+        } else {
+          response.status(200).json({});
+        }
         return;
       }
       const listed = rejected.slice(0, MAX_LISTED_REJECTIONS).join("; ");
       const more = rejected.length > MAX_LISTED_REJECTIONS ? `; and ${rejected.length - MAX_LISTED_REJECTIONS} more` : "";
-      response.status(200).json({
-        partialSuccess: {
-          // int64 in proto3 JSON: a decimal string.
-          rejectedSpans: String(rejected.length),
-          errorMessage: `${rejected.length} of ${converted.spans.length} spans were rejected: ${listed}${more}`,
-        },
-      });
+      const errorMessage = `${rejected.length} of ${converted.spans.length} spans were rejected: ${listed}${more}`;
+      if (protobuf) {
+        sendProtobuf(response, 200, encodeExportResponse({ rejectedSpans: rejected.length, errorMessage }));
+        return;
+      }
+      // int64 in proto3 JSON: a decimal string.
+      response.status(200).json({ partialSuccess: { rejectedSpans: String(rejected.length), errorMessage } });
     },
   );
   router.use(otlpErrorHandler);
   return router;
 }
 
-/** OTLP errors are a google.rpc.Status in JSON: { code, message }. */
-const otlpErrorHandler: ErrorRequestHandler = (error: unknown, _request, response, next) => {
+/** OTLP errors are a google.rpc.Status, { code, message }, in the request's encoding. */
+const otlpErrorHandler: ErrorRequestHandler = (error: unknown, request, response, next) => {
   if (response.headersSent) {
     next(error);
     return;
@@ -141,5 +196,9 @@ const otlpErrorHandler: ErrorRequestHandler = (error: unknown, _request, respons
   }
   const code =
     described.status === 401 ? GRPC_UNAUTHENTICATED : described.status >= 500 ? GRPC_INTERNAL : GRPC_INVALID_ARGUMENT;
+  if (isProtobuf(request)) {
+    sendProtobuf(response, described.status, encodeStatus({ code, message: described.message }));
+    return;
+  }
   response.status(described.status).json({ code, message: described.message });
 };

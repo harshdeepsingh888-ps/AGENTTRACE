@@ -225,14 +225,14 @@ test("an oversized body is a 413, the ingest limit of /v1/spans", async (t) => {
   assert.equal(batches.length, 0);
 });
 
-test("protobuf is a 415 that says to switch the exporter to http/json", async (t) => {
+test("another Content-Type is a 415 in JSON that names the two protocols that work", async (t) => {
   const { batches, post } = await startApp(t);
-  const response = await post("\n\u0002\b\u0001", { "content-type": "application/x-protobuf" });
-  assert.equal(response.status, 415);
-  assert.equal(response.body.code, 3);
-  assert.match(String(response.body.message), /OTEL_EXPORTER_OTLP_PROTOCOL=http\/json/);
-  const text = await post("hello", { "content-type": "text/plain" });
-  assert.equal(text.status, 415);
+  for (const contentType of ["application/grpc", "application/grpc+proto", "application/protobuf", "text/plain"]) {
+    const response = await post("\n\u0002\b\u0001", { "content-type": contentType });
+    assert.equal(response.status, 415, contentType);
+    assert.equal(response.body.code, 3);
+    assert.match(String(response.body.message), /OTEL_EXPORTER_OTLP_PROTOCOL=http\/protobuf or http\/json .+gRPC is not supported/);
+  }
   assert.equal(batches.length, 0);
 });
 
