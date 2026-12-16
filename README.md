@@ -1,6 +1,6 @@
 # Reincarn8
 
-[![CI](https://github.com/harshdeepsingh888-ps/AGENTTRACE/actions/workflows/ci.yml/badge.svg)](https://github.com/harshdeepsingh888-ps/AGENTTRACE/actions/workflows/ci.yml)
+[![CI](https://github.com/harshdeepsingh888-ps/reincarn8/actions/workflows/ci.yml/badge.svg)](https://github.com/harshdeepsingh888-ps/reincarn8/actions/workflows/ci.yml)
 
 Reincarn8 is a **replay-first debugger for AI agents**. It works with any
 agent framework, and TypeScript comes first.
@@ -349,7 +349,7 @@ In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) do
 - uploads the reports.
 
 ```yaml
-- uses: harshdeepsingh888-ps/AGENTTRACE/actions/replay-tests@master
+- uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@master
   with:
     command: npm test
 ```
@@ -365,7 +365,7 @@ dependencies.
 It isn't on PyPI yet, so install it from this repository:
 
 ```bash
-pip install "git+https://github.com/harshdeepsingh888-ps/AGENTTRACE#subdirectory=python"
+pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
 ```
 
 [`examples/python-weather-agent`](examples/python-weather-agent/README.md) is the Python twin of

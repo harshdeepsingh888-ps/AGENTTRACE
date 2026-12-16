@@ -42,7 +42,7 @@ These steps are yours to do once, on npmjs.com and on your machine. Nothing in t
    | Field | Value |
    | --- | --- |
    | Organization or user | `harshdeepsingh888-ps` |
-   | Repository | the repository's current name on GitHub; npm compares it with the one that runs the workflow |
+   | Repository | the repository's current name on GitHub (today `reincarn8`); npm compares it with the one that runs the workflow |
    | Workflow filename | `release.yml` |
    | Environment | `npm` |
 

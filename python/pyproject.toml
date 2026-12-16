@@ -35,11 +35,11 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/harshdeepsingh888-ps/AGENTTRACE"
-Documentation = "https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/python/README.md"
-Repository = "https://github.com/harshdeepsingh888-ps/AGENTTRACE"
-Issues = "https://github.com/harshdeepsingh888-ps/AGENTTRACE/issues"
-Changelog = "https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/CHANGELOG.md"
+Homepage = "https://github.com/harshdeepsingh888-ps/reincarn8"
+Documentation = "https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/python/README.md"
+Repository = "https://github.com/harshdeepsingh888-ps/reincarn8"
+Issues = "https://github.com/harshdeepsingh888-ps/reincarn8/issues"
+Changelog = "https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.6", "build>=1.2", "twine>=5", "openai>=1.40", "anthropic>=0.34", "httpx>=0.27",

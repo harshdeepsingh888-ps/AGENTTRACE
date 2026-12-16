@@ -14,12 +14,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/harshdeepsingh888-ps/AGENTTRACE.git",
+    "url": "git+https://github.com/harshdeepsingh888-ps/reincarn8.git",
     "directory": "packages/cli"
   },
-  "homepage": "https://github.com/harshdeepsingh888-ps/AGENTTRACE/tree/master/packages/cli#readme",
+  "homepage": "https://github.com/harshdeepsingh888-ps/reincarn8/tree/master/packages/cli#readme",
   "bugs": {
-    "url": "https://github.com/harshdeepsingh888-ps/AGENTTRACE/issues"
+    "url": "https://github.com/harshdeepsingh888-ps/reincarn8/issues"
   },
   "bin": {
     "reincarn8": "bin/reincarn8.js"
