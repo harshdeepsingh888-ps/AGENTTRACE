@@ -44,6 +44,8 @@ Authorization: Bearer at_<43 characters>
 - **Creating a key:** `npm run keys:create -- --project "<name>"`. This
   creates the project if it does not exist yet. The key is printed once and
   cannot be shown again.
+- **Revoking a key:** `npm run keys:revoke -- --prefix at_XXXXXXXX`, with the
+  first 11 characters of the key.
 - **Failure:** a missing header, a scheme other than `Bearer`, an unknown key
   or a revoked key all get `401 UNAUTHORIZED` with
   `WWW-Authenticate: Bearer realm="reincarn8"`.
