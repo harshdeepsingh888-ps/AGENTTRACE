@@ -404,7 +404,7 @@ Any OpenTelemetry exporter can send traces to `POST /otlp/v1/traces`. This inclu
 
 ```bash
 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4000/otlp/v1/traces
-OTEL_EXPORTER_OTLP_PROTOCOL=http/json
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf   # or http/json
 OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<your API key>
 ```
 

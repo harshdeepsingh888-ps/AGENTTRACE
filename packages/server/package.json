@@ -9,7 +9,7 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
-    "test": "tsx --test test/migrate.test.ts test/span-validation.test.ts test/api-keys.test.ts test/auth.middleware.test.ts test/limits.test.ts test/cursor.test.ts test/trace-tree.test.ts test/trace-diff.test.ts test/pricing.test.ts test/tracing-query.test.ts test/tracing.api.test.ts test/sdk-contract.test.ts test/web-ui.test.ts test/health.test.ts test/otlp.test.ts test/tracing.integration.test.ts test/cost-estimates.integration.test.ts test/retention.integration.test.ts test/db-restart.integration.test.ts test/rename-migration.integration.test.ts",
+    "test": "tsx --test test/migrate.test.ts test/span-validation.test.ts test/api-keys.test.ts test/auth.middleware.test.ts test/limits.test.ts test/cursor.test.ts test/trace-tree.test.ts test/trace-diff.test.ts test/pricing.test.ts test/tracing-query.test.ts test/tracing.api.test.ts test/sdk-contract.test.ts test/web-ui.test.ts test/health.test.ts test/otlp.test.ts test/otlp-protobuf.test.ts test/tracing.integration.test.ts test/cost-estimates.integration.test.ts test/retention.integration.test.ts test/db-restart.integration.test.ts test/rename-migration.integration.test.ts",
     "db:migrate": "tsx src/config/migrate.ts",
     "keys:create": "tsx src/scripts/create-key.ts",
     "traces:prune": "tsx src/scripts/prune-traces.ts"
@@ -21,6 +21,11 @@
     "pg": "^8.13.3"
   },
   "devDependencies": {
+    "@opentelemetry/api": "^1.9.1",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.223.2",
+    "@opentelemetry/exporter-trace-otlp-proto": "^0.223.2",
+    "@opentelemetry/resources": "^2.12.1",
+    "@opentelemetry/sdk-trace-base": "^2.12.1",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.1",
     "@types/node": "^22.13.14",

@@ -75,6 +75,7 @@ If you ran it before the rename:
 - `POST /otlp/v1/traces`: OTLP/HTTP JSON ingestion with Bearer auth, GenAI semantic conventions and Vercel AI SDK attribute mapping. (#8, #12)
   - Each span is validated on its own; rejected spans are reported in `partialSuccess` and the rest are stored. A full success answers `{}`.
   - Errors (400/401/413/415) are `google.rpc.Status`. OTLP traces cannot be replayed: their cassette request is a 409 `not_replayable`.
+- `POST /otlp/v1/traces` also accepts protobuf (`http/protobuf`), which the official Python exporter and most other exporters send by default. The answers are then in protobuf too. (#36)
 - Estimated costs: an `llm` span with a model and both token counts but no `costUsd` gets a cost from the built-in list-price table when it is stored, on `/v1/spans` and OTLP. (#17)
   - A reported cost always wins, `0` included. Served and blocked replay steps get no estimate.
   - Cache reads and writes are priced from `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens`; an unknown model or provider gives no estimate.
