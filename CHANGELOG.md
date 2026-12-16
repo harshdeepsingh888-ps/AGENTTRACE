@@ -26,7 +26,8 @@ with no aliases. Every entry below uses the new names. (#33, #38)
 | Cassettes | format `agenttrace.cassette`, in `.agenttrace/` | format `reincarn8.cassette`, in `.reincarn8/` |
 | Docker image, Compose project, volumes and databases | `agenttrace…` | `reincarn8…` |
 
-API keys (`at_…`) and the `/v1` and `/otlp` paths are unchanged.
+API keys (`at_…`) and the `/v1` and `/otlp` paths are unchanged. The GitHub repository is now
+`harshdeepsingh888-ps/reincarn8`; links to the old address redirect. (#39)
 
 > **Note:** For a short time, unreleased builds used the name Obsyra. If you ran one, follow the same steps with that
 > name: `OBSYRA_*` variables, `obsyra…` Docker volumes and databases, and `.obsyra/` cassettes are no longer used.

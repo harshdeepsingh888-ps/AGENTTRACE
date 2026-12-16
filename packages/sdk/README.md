@@ -1,6 +1,6 @@
 # @reincarn8/sdk
 
-The TypeScript SDK for [Reincarn8](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/README.md). It records your agent's
+The TypeScript SDK for [Reincarn8](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md). It records your agent's
 steps, LLM calls and tool calls as spans, and sends them to a Reincarn8
 server in the background.
 
@@ -32,7 +32,7 @@ npm install /path/to/reincarn8/packages/sdk
 ## Quickstart
 
 Start the server and create an API key (see the
-[root README](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/README.md#quickstart)), then set:
+[root README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart)), then set:
 
 ```bash
 export REINCARN8_API_KEY="at_..."
@@ -72,7 +72,7 @@ This records one trace: a `support-agent` span with two children,
 `search_docs` and `chat gpt-4o-mini`.
 
 For a complete agent that runs without an OpenAI key, see
-[examples/basic-agent](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/examples/basic-agent/src/agent.ts) (`npm run
+[examples/basic-agent](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/examples/basic-agent/src/agent.ts) (`npm run
 example` from the root).
 
 ## API
@@ -222,7 +222,7 @@ takes the same path. To trace a streaming tool loop, run the runner without
 
 The SDK does not compute a cost: `costUsd` stays empty unless you set it.
 The server estimates one from the model's list price, using the tokens and
-the attributes above: see [docs/COSTS.md](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/docs/COSTS.md).
+the attributes above: see [docs/COSTS.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/COSTS.md).
 
 The client is patched in place and returned. Wrapping the same client twice
 has no further effect. The calls return exactly what they return
@@ -309,7 +309,7 @@ only there, a call can throw `ReplayDivergenceError` (it differs from the
 recording before the replay point) or `ReplayBlockedError` (a tool not in
 `liveTools` would run with a new input after it). Options, results, what
 can be replayed and the limitations are in
-[docs/REPLAY.md](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/docs/REPLAY.md).
+[docs/REPLAY.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/REPLAY.md).
 
 Without `fromSpanId`, the whole run is replayed: every recorded `llm`,
 `tool` and `retrieval` call is served, and your own code runs again.
@@ -336,7 +336,7 @@ const result = await generateText({
 
 The middleware records each model call, streamed or not, as an `llm`
 span. `traceTools` records each tool's `execute` as a `tool` span. Both
-replay. See [docs/AI_SDK.md](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/docs/AI_SDK.md).
+replay. See [docs/AI_SDK.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/AI_SDK.md).
 
 ## Traces as tests
 
@@ -356,7 +356,7 @@ const { value } = await cassetteTest({
 Record the cassette once with `REINCARN8_RECORD=missing`. After that, the
 test fails with `CassetteTestError` when a call, the outcome or the output
 changes. It works under `node:test`, vitest and jest. See
-[docs/TESTING.md](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/docs/TESTING.md).
+[docs/TESTING.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/TESTING.md).
 
 ## Configuration
 

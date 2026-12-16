@@ -1,6 +1,6 @@
 # reincarn8 (Python)
 
-The Python SDK for [Reincarn8](https://github.com/harshdeepsingh888-ps/AGENTTRACE), a **replay-first debugger for
+The Python SDK for [Reincarn8](https://github.com/harshdeepsingh888-ps/reincarn8), a **replay-first debugger for
 AI agents**. It records your agent's steps as spans, wraps OpenAI and Anthropic clients, and replays a recorded run
 from any step, without paying again for the steps before it.
 
@@ -14,7 +14,7 @@ from any step, without paying again for the steps before it.
 The SDK is not on PyPI yet. Install it from this repository:
 
 ```bash
-pip install "git+https://github.com/harshdeepsingh888-ps/AGENTTRACE#subdirectory=python"
+pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
 ```
 
 From a clone, install it in editable mode instead: `pip install -e python` from the repository root.
@@ -280,7 +280,7 @@ python -m reincarn8 --help
 
 ## Example
 
-[`examples/python-weather-agent`](https://github.com/harshdeepsingh888-ps/AGENTTRACE/blob/master/examples/python-weather-agent/README.md) mirrors `examples/basic-agent`.
+[`examples/python-weather-agent`](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/examples/python-weather-agent/README.md) mirrors `examples/basic-agent`.
 `main.py` records a run in which the weather API times out once and is retried. `replay.py <trace_id>` then
 replays it from the failed call with the API fixed, and prints the link to the diff. Its cassette test replays
 offline with the pytest plugin. The model is a scripted fake, so it needs no network and no OpenAI key.

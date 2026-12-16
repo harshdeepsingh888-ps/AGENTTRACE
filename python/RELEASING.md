@@ -13,7 +13,7 @@ same workflow runs the build, `twine check --strict` and the wheel smoke test, a
 **Names used below.** The package name and version come from `python/pyproject.toml` (`[project] name` and
 `version`). Nothing in the workflow names the package, so a rename only changes `pyproject.toml`. Below:
 - `<name>` is that name (today `reincarn8`);
-- `<owner>/<repo>` is this GitHub repository (today `harshdeepsingh888-ps/AGENTTRACE`).
+- `<owner>/<repo>` is this GitHub repository (today `harshdeepsingh888-ps/reincarn8`).
 
 ## One-time setup (by hand)
 
@@ -40,7 +40,7 @@ On **PyPI**, go to [Your account → Publishing](https://pypi.org/manage/account
 | --- | --- |
 | PyPI Project Name | `<name>` |
 | Owner | `<owner>` (today `harshdeepsingh888-ps`) |
-| Repository name | `<repo>` (today `AGENTTRACE`) |
+| Repository name | `<repo>` (today `reincarn8`) |
 | Workflow name | `release-python.yml` |
 | Environment name | `pypi` |
 

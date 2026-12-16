@@ -1,6 +1,6 @@
 # @reincarn8/cli
 
-The command line for [Reincarn8](https://github.com/harshdeepsingh888-ps/AGENTTRACE):
+The command line for [Reincarn8](https://github.com/harshdeepsingh888-ps/reincarn8):
 - download a recorded trace as a cassette file;
 - print a cassette as a tree of spans.
 
