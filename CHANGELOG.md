@@ -118,6 +118,8 @@ If you ran it before the rename:
 - A corrupt or cut-short compressed body caused a 500 on `/v1/spans` and OTLP; it is now a 400. (#37)
 - An OTLP export with far more than 1000 spans held up the whole server for seconds before its 400. The spans are now counted before they are converted. (#37)
 - When its port was already in use, the server said it was listening and then exited with code 0. It now says that the port is in use and exits with code 1. (#40)
+- **Security:** a client with a valid API key could crash the server with one malformed gzip body on `/v1/spans` or `/otlp/v1/traces`. `body-parser` is updated to 2.4.0 ([GHSA-27r3-jxmh-p828](https://github.com/advisories/GHSA-27r3-jxmh-p828)). (#44)
+- Invalid percent-encoding in a path, such as `/v1/traces/%ff`, caused a 500; it is now a 400. (#44)
 
 ### Web UI
 

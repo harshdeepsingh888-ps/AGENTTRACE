@@ -1,5 +1,6 @@
 import express, { Router } from "express";
 
+import { requireSupportedEncoding } from "../../middleware/content-encoding";
 import { createTracingController, type TracingControllerDeps } from "./tracing.controller";
 
 export interface TracingRouterDeps extends TracingControllerDeps {
@@ -15,7 +16,7 @@ export function createTracingRouter(deps: TracingRouterDeps): Router {
   // Span batches carry whole LLM prompts and responses, far beyond
   // express.json's 100kb default, so this route gets its own parser and
   // limit. Oversized bodies become a 413 in the error middleware.
-  router.post("/spans", express.json({ limit: deps.ingestMaxBodyBytes }), controller.ingestSpans);
+  router.post("/spans", requireSupportedEncoding, express.json({ limit: deps.ingestMaxBodyBytes }), controller.ingestSpans);
   router.get("/traces", controller.listTraces);
   router.get("/traces/:traceId", controller.getTrace);
   router.get("/traces/:traceId/spans/:spanId", controller.getSpan);
