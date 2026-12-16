@@ -87,6 +87,16 @@ docker compose -f docker-compose.full.yml run --rm server npm run db:migrate
 
 Neither returns versions, error messages or configuration. The image's `HEALTHCHECK` uses `/healthz`.
 
+## Revoking a key
+
+An API key can read and write every trace in its project, so revoke one that leaks. There is no command for it yet; set `revoked_at` in the database. `at_XXXXXXXX` is the key's first 11 characters, which `keys:create` printed as its prefix:
+
+```bash
+docker compose -f docker-compose.full.yml exec postgres psql -U postgres -d reincarn8 -c "UPDATE api_keys SET revoked_at = now() WHERE key_prefix = 'at_XXXXXXXX'"
+```
+
+It prints `UPDATE 1`, and the key gets a 401 from the next request on. Then create a new key for the same project name.
+
 ## Backups
 
 Everything Reincarn8 stores is in PostgreSQL: projects, API key hashes, traces and spans.
