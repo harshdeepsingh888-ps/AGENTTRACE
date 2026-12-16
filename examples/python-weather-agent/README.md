@@ -26,7 +26,7 @@ The model is a scripted fake: a real `openai.OpenAI` client whose HTTP requests 
 
 ## 1. Install
 
-You need Python 3.10 or later. Run these from this folder. They install the SDK from this
+You need Python 3.10 or later. Run these from the repository root. They install the SDK from this
 repository's `python/` folder, plus `openai` (for the client the fake answers) and `pytest`.
 
 PowerShell:
